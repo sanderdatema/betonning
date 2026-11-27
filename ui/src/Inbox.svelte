@@ -378,11 +378,6 @@
       {/if}
     {#if openQuestions.length}
       <section class="open-questions">
-        <div class="oq-head">
-          <MessageCircleQuestion size={15} />
-          <span>{$t("inbox.openQuestions")}</span>
-          <span class="oq-count">{openTotal}</span>
-        </div>
         <ul class="oq-list">
           {#each openQuestions as q (q.id)}
             <li class="oq-row" class:oq-done={q.answeredIndex != null}>
@@ -539,28 +534,6 @@
   /* --- Open vragen (BETON-219) --------------------------------------------- */
   .open-questions {
     border-bottom: 1px solid var(--border);
-  }
-  .oq-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-5);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-secondary);
-  }
-  .oq-count {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-radius: var(--radius-full);
-    padding: 0 var(--space-2);
-    font-size: var(--text-xs);
-    font-weight: 700;
-    min-width: 18px;
-    text-align: center;
-    letter-spacing: 0;
   }
   .oq-list {
     list-style: none;
