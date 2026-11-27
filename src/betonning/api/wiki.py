@@ -12,7 +12,7 @@ from ..outbound import outbound
 
 import sqlite3
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .. import db as db_module, credential_policy
 from ..deps import current_human, current_user, get_db, require_project, require_item
@@ -95,8 +95,8 @@ def _get_revision(
     page = wiki_repo.get_by_slug(conn, project_id, slug)
     if page is None:
         raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
-    rev = wiki_repo.get_revision(conn, revision_id)
-    if rev is None or rev["page_id"] != page["id"]:
+    rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
+    if rev is None:
         raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
     prev = wiki_repo.predecessor_revision(conn, page["id"], rev["created_at"], rev["id"])
     return {
@@ -117,8 +117,8 @@ def _restore_revision(
     page = wiki_repo.get_by_slug(conn, project_id, slug)
     if page is None:
         raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
-    rev = wiki_repo.get_revision(conn, revision_id)
-    if rev is None or rev["page_id"] != page["id"]:
+    rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
+    if rev is None:
         raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
     with db_module.transaction(conn):
         if wiki_review.needs_review(conn, project_id, slug, author_id):
@@ -138,7 +138,7 @@ def _delete_page(conn: sqlite3.Connection, project_id: int | None, slug: str) ->
         wiki_repo.delete(conn, row["id"])
 
 
-def _context(conn: sqlite3.Connection, project_id: int | None, ticket_ref: str | None = None) -> Response:
+def _context(conn: sqlite3.Connection, project_id: int | None, ticket_ref: str | None = None, query: str | None = None) -> Response:
     ticket_context = None
     if ticket_ref is not None:
         if project_id is None:
@@ -151,7 +151,7 @@ def _context(conn: sqlite3.Connection, project_id: int | None, ticket_ref: str |
             raise HTTPException(404, "Onbekend ticket in dit project")
         ticket_context = dict(item)
         ticket_context["project_key"] = ticket_ref.rsplit("-", 1)[0]
-    md = wiki_repo.context_markdown(conn, project_id, ticket_context=ticket_context)
+    md = wiki_repo.context_markdown(conn, project_id, ticket_context=ticket_context, query=query)
     return Response(content=md, media_type="text/markdown; charset=utf-8")
 
 
@@ -178,11 +178,12 @@ def create_global(
 @router.get("/wiki/context")
 def context_global(
     ticket_ref: str | None = None,
+    query: str | None = Query(None, max_length=4000),
     conn: sqlite3.Connection = Depends(get_db),
     _: sqlite3.Row = Depends(current_user),
 ) -> Response:
     """De globale memory als één markdown-blob (voor agents)."""
-    return _context(conn, None, ticket_ref)
+    return _context(conn, None, ticket_ref, query)
 
 
 @router.get("/wiki/index")
@@ -285,11 +286,12 @@ def create_project(
 def context_project(
     key: str,
     ticket_ref: str | None = None,
+    query: str | None = Query(None, max_length=4000),
     conn: sqlite3.Connection = Depends(get_db),
     _: sqlite3.Row = Depends(current_user),
 ) -> Response:
     """De memory voor een project: globale + projectpagina's samengevoegd."""
-    return _context(conn, _project_id(conn, key), ticket_ref)
+    return _context(conn, _project_id(conn, key), ticket_ref, query)
 
 
 @router.get("/projects/{key}/wiki/{slug}")

@@ -257,6 +257,15 @@ async def lifespan(app: FastAPI):
                 )
             )
         )
+    if env("HEGEMONE_HINDSIGHT_URL", ""):
+        from . import hindsight_sync, hindsight_tickets
+
+        tasks.append(asyncio.create_task(hindsight_sync.sync_loop(app.state.db_path, stop)))
+        tasks.append(asyncio.create_task(hindsight_tickets.ticket_loop(
+            app.state.db_path, stop, lambda: app.state.installation_runtime.wiki,
+            debounce_seconds=app.state.wiki_compile_debounce,
+            interval_seconds=app.state.wiki_compile_interval,
+        )))
     tasks.append(asyncio.create_task(installation_runtime.supervise(app, stop)))
     # MCP-server (BETON-24) draait mee in de app op /mcp; z'n streamable-http
     # session-manager moet in de lifespan lopen. Alleen als gemount (mcp geïnstalleerd).

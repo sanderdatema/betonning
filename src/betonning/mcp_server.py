@@ -169,14 +169,14 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs):
 
 
 async def load_memory(
-    project: str | None = None, ctx: Context | None = None, *, ticket_ref: str | None = None
+    project: str | None = None, ctx: Context | None = None, *, ticket_ref: str | None = None, query: str | None = None
 ) -> str:
     """Laad actuele memory: globaal, of globaal + ``project``. Guardrails zijn bindend.
-    Optioneel ``ticket_ref`` in dat project prioriteert gerelateerde pagina’s.
+    Optioneel ``ticket_ref`` prioriteert ticketkennis; ``query`` zoekt relevante kennis via Hindsight.
     """
     async with _client(_resolve_key(ctx)) as client:
         resp = await client.get(f"{_wiki_base(project)}/context",
-                                params={"ticket_ref": ticket_ref} if ticket_ref is not None else None)
+                                params={k: v for k, v in {"ticket_ref": ticket_ref, "query": query}.items() if v is not None} or None)
         resp.raise_for_status()
         return resp.text
 

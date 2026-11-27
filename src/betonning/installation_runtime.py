@@ -77,6 +77,7 @@ def prepare(app, row, *, test_provider=None) -> Snapshot:
         flags[name] = app.state.runtime_overrides.get(injected, truth(value) if value is not None else settings[setting])
         if injected in app.state.runtime_overrides or value is not None:
             overrides.append(setting)
+    values['BETONNING_WIKI_COMPILE_ENABLED'] = '1' if flags['wiki'] else '0'
     return Snapshot(row['revision'] if row else 0, values, clients['llm'], clients['embedding'],
                     flags['triage'], flags['wiki'], status, overrides)
 
@@ -153,7 +154,7 @@ async def supervise(app, stop):
                         app.state.db_path, local_stop, provider, embedder,
                         debounce_seconds=app.state.triage_debounce,
                         interval_seconds=app.state.triage_interval, budget=budget), snapshot.values)))
-                if snapshot.llm is not None and snapshot.wiki:
+                if snapshot.llm is not None and snapshot.wiki and not config.env('HEGEMONE_HINDSIGHT_URL'):
                     running.append(asyncio.create_task(guarded(wiki_compiler.wiki_compile_loop(
                         app.state.db_path, local_stop, provider,
                         debounce_seconds=app.state.wiki_compile_debounce,

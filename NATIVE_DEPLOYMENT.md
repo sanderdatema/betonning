@@ -59,3 +59,45 @@ the service. It does not overwrite live data or undo schema migrations. Review
 migration compatibility before deployment; any database restore is a separate,
 deliberate operation using the matching backup. Previous releases and staging
 bundles are retained for operator inspection; prune them deliberately as needed.
+
+## Hindsight on the application host
+
+Run the Hindsight API and its official Control Plane as separate services on the
+application host. Bind both to loopback. The Control Plane is an operator interface
+with access to all banks. Operators can forward its port over their authenticated
+SSH connection and open `http://localhost:9999/dashboard`. Keep the API token and
+model credentials in private service configuration. Hegemone uses
+`HEGEMONE_HINDSIGHT_URL=http://127.0.0.1:8888` and supports a server-side
+`HEGEMONE_HINDSIGHT_API_KEY`.
+
+Start the Control Plane with the same release as the API, for example:
+
+```sh
+npx @vectorize-io/hindsight-control-plane@1.3.0 --hostname 127.0.0.1 --port 9999 --api-url http://127.0.0.1:8888
+```
+
+Use the application to edit or remove migrated source documents so the review
+history, permissions and links stay consistent. Budget disk space for both
+datastores, the migration snapshot and backups. Back up the Hindsight database
+alongside Hegemone's application data. See the upstream service and database
+requirements in the [Hindsight installation guide](https://hindsight.vectorize.io/developer/installation).
+
+### Transfer and recovery
+
+1. Export to a new private file outside the checkout with
+   `python tools/migrate_wiki.py export --source <application-origin> <snapshot>`.
+   The snapshot includes complete original text, metadata, revisions and a digest.
+   An unrestricted read credential is required to include archived projects.
+2. Set the loopback Hindsight URL for the transfer process. Run
+   `python tools/migrate_wiki.py import <snapshot>`; a retry reuses originals
+   that already match. Run `verify <snapshot>` to compare the stored originals.
+3. Pause wiki writes for the final export and comparison. Enable the Hindsight
+   URL on the application service. Run `finalize --source <application-origin>
+   <snapshot>` with an unrestricted administrative credential with memory write
+   access. This verifies the server's copy before clearing local bodies. Keep
+   the verified snapshot and service backups.
+4. Before switching back, pause writes, drain pending deliveries and export a
+   fresh snapshot from the current application. Run `rehydrate --source
+   <application-origin> <fresh-snapshot>` while Hindsight is still available.
+   Verify the restored content before removing the service setting. Recover
+   an unavailable source service from its matching backup first.

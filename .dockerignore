@@ -42,6 +42,7 @@
 !src/betonning/api/triage_chat.py
 !src/betonning/api/users.py
 !src/betonning/api/wiki.py
+!src/betonning/api/wiki_migration.py
 !src/betonning/api/wiki_review.py
 !src/betonning/api_error_codes.py
 !src/betonning/api_errors.json
@@ -56,6 +57,9 @@
 !src/betonning/embeddings.py
 !src/betonning/execution_adapter.py
 !src/betonning/execution_errors.py
+!src/betonning/hindsight.py
+!src/betonning/hindsight_sync.py
+!src/betonning/hindsight_tickets.py
 !src/betonning/installation_config.py
 !src/betonning/installation_runtime.py
 !src/betonning/llm.py
@@ -124,6 +128,9 @@
 !src/betonning/migrations/057_project_auto_lock.sql
 !src/betonning/migrations/058_item_progress.sql
 !src/betonning/migrations/059_session_handoff.sql
+!src/betonning/migrations/060_hindsight.sql
+!src/betonning/migrations/061_hindsight_ticket_sources.sql
+!src/betonning/migrations/062_hindsight_source_length.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -162,6 +169,7 @@
 !src/betonning/repo/users.py
 !src/betonning/repo/webhook_tests.py
 !src/betonning/repo/wiki.py
+!src/betonning/repo/wiki_migration.py
 !src/betonning/repo/wiki_review.py
 !src/betonning/resource_limits.py
 !src/betonning/security.py
