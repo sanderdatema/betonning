@@ -1153,7 +1153,9 @@ button.danger-quiet:hover {
 }
 .col-name {
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-sm);
   font-weight: 600;
   text-transform: uppercase;
@@ -1232,7 +1234,7 @@ button.danger-quiet:hover {
    volle kolombreedte. Uitklappen (`.closed` zónder `.collapsed`) laat 'm weer
    meedelen als gewone kolom binnen dezelfde rij (geen aparte cel/rij). */
 .column.collapsed {
-  flex: 0 0 168px;
+  flex: 0 0 max-content;
   min-width: 0;
   max-width: 100%;
   padding-bottom: 6px;
