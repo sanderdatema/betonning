@@ -34,6 +34,17 @@ def batch(conn, history, after, limit):
     return result
 
 
+def _move_body(conn, table, identifier, body, digest):
+    # Permit precisely this row during the verified storage update and its length trigger.
+    conn.create_function("verified_storage_move", 2,
+                         lambda target, key: (target, key) == (table, identifier))
+    try:
+        conn.execute(f"UPDATE {table} SET body_md=?,hindsight_digest=? WHERE id=?",
+                     (body, digest, identifier))
+    finally:
+        conn.create_function("verified_storage_move", 2, lambda target, key: False)
+
+
 def finalize(conn, history, identifier, expected, *, rehydrate=False):
     # Verify the entire source document, including protected status and provenance.
     entries = batch(conn, history, identifier - 1, 1)
@@ -57,8 +68,7 @@ def finalize(conn, history, identifier, expected, *, rehydrate=False):
             raise ValueError("Pending source write.")
         if rehydrate:
             if raw["hindsight_digest"] == digest:
-                conn.execute(f"UPDATE {table} SET body_md=?,hindsight_digest=NULL WHERE id=?",
-                             (row["body_md"], identifier))
+                _move_body(conn, table, identifier, row["body_md"], None)
             elif raw["hindsight_digest"] is not None or raw["body_md"] != row["body_md"]:
                 raise ValueError("Source changed.")
             return
@@ -68,4 +78,4 @@ def finalize(conn, history, identifier, expected, *, rehydrate=False):
             raise ValueError("Source changed.")
         if not history and wiki.serialize(raw) != row:
             raise ValueError("Page metadata changed.")
-        conn.execute(f"UPDATE {table} SET hindsight_digest=?,body_md='' WHERE id=?", (digest, identifier))
+        _move_body(conn, table, identifier, "", digest)

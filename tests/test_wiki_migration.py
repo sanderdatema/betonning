@@ -1,19 +1,24 @@
 """A cutover or rollback may only replace byte-identical, fully verified sources."""
 
 import hashlib
+import sqlite3
 
 import pytest
 
 from betonning import hindsight
-from betonning.repo import wiki, wiki_migration
+from betonning.repo import projects, wiki, wiki_migration
 
 
-def test_verified_source_transfer_and_rollback(conn, monkeypatch):
-    page = wiki.create(conn, project_id=None, slug="example", title="Example", body_md=" \nsource\t")
+@pytest.mark.parametrize("archived", [False, True])
+def test_verified_source_transfer_and_rollback(conn, monkeypatch, archived):
+    pid = projects.create(conn, key="DEMO", name="Demo")["id"] if archived else None
+    page = wiki.create(conn, project_id=pid, slug="example", title="Example", body_md=" \nsource\t")
     data = wiki_migration.batch(conn, False, 0, 1)[0]["row"]
     revision = wiki_migration.batch(conn, True, 0, 1)[0]["row"]
-    copies = {("hegemone-global", f"page-{page['id']}"): data,
-              ("hegemone-global-history", f"revision-{revision['id']}"): revision}
+    if archived:
+        conn.execute("UPDATE projects SET archived_at=CURRENT_TIMESTAMP WHERE id=?", (pid,))
+    copies = {(hindsight.bank_id(pid), f"page-{page['id']}"): data,
+              (hindsight.bank_id(pid, history=True), f"revision-{revision['id']}"): revision}
     monkeypatch.setattr(hindsight, "read_document", lambda bank, doc: copies.get((bank, doc)))
     digest = hashlib.sha256(data["body_md"].encode()).hexdigest()
     with pytest.raises(ValueError, match="Snapshot digest"):
@@ -27,6 +32,9 @@ def test_verified_source_transfer_and_rollback(conn, monkeypatch):
         wiki_migration.finalize(conn, history, row["id"], digest, rehydrate=True)
         raw = conn.execute(f"SELECT body_md,hindsight_digest FROM {table} WHERE id=?", (row["id"],)).fetchone()
         assert tuple(raw) == (row["body_md"], None)
+        if archived:
+            with pytest.raises(sqlite3.IntegrityError, match="archived_project_readonly"):
+                conn.execute(f"UPDATE {table} SET body_md='edited' WHERE id=?", (row["id"],))
 
 
 def test_bulk_export_rejects_project_limited_keys(client, auth, conn):

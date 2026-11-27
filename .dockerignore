@@ -131,6 +131,7 @@
 !src/betonning/migrations/060_hindsight.sql
 !src/betonning/migrations/061_hindsight_ticket_sources.sql
 !src/betonning/migrations/062_hindsight_source_length.sql
+!src/betonning/migrations/063_archived_verified_wiki_storage.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json

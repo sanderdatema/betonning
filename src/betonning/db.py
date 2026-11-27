@@ -49,6 +49,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
         check_same_thread=False,
         isolation_level=None,  # autocommit; we beheren transacties expliciet
     )
+    conn.create_function("verified_storage_move", 2, lambda table, identifier: False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
