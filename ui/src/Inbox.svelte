@@ -381,11 +381,11 @@
         <ul class="oq-list">
           {#each openQuestions as q (q.id)}
             <li class="oq-row" class:oq-done={q.answeredIndex != null}>
-              <button class="oq-item" onclick={() => toggleBody(q.id)} aria-expanded={bodyOpen.has(q.id)} aria-controls={`question-body-${q.id}`}>
+              <button class="oq-item" onclick={() => openQuestion(q)}>
                 <span class="oq-line">
                   <span class="row-ref">{q.ref}</span>
                   {#if q.state}<span class="oq-state">{q.state}</span>{/if}
-                  <span class="chev" class:open={bodyOpen.has(q.id)}><ChevronRight size={15} /></span>
+                  <span class="chev"><ChevronRight size={15} /></span>
                 </span>
                 <span class="oq-title">{q.title}</span>
                 <span class="oq-preview">{q.answeredIndex == null ? q.body_md : answeredLabel(q, $locale)}</span>
