@@ -118,7 +118,7 @@ describe("shortcutAction (BETON-56/64)", () => {
   it("globale navigatie i/v/w", () => {
     expect(shortcutAction({ key: "i" })).toEqual({ type: "open-inbox" });
     expect(shortcutAction({ key: "v" })).toEqual({ type: "toggle-view" });
-    expect(shortcutAction({ key: "w" })).toEqual({ type: "open-wiki" });
+    expect(shortcutAction({ key: "w" })).toBeNull();
   });
   it("drawer vorige/volgende [ ]", () => {
     expect(shortcutAction({ key: "[" })).toEqual({ type: "prev-item" });

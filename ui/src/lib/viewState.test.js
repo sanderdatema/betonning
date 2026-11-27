@@ -23,12 +23,12 @@ import {
 
 describe("basis-content-view", () => {
   it("kent precies bord/lijst/wiki/activiteit/overzicht", () => {
-    expect(VIEWS).toEqual(["board", "list", "wiki", "activity", "overview"]);
+    expect(VIEWS).toEqual(["board", "list", "activity", "overview"]);
   });
 
   it("isView herkent alleen geldige views", () => {
     expect(isView("board")).toBe(true);
-    expect(isView("wiki")).toBe(true);
+    expect(isView("wiki")).toBe(false);
     expect(isView("activity")).toBe(true);
     expect(isView("overview")).toBe(true);
     expect(isView("inbox")).toBe(false); // inbox is een overlay, geen view
@@ -37,7 +37,7 @@ describe("basis-content-view", () => {
 
   it("readView valideert en valt terug op het bord", () => {
     expect(readView("list")).toBe("list");
-    expect(readView("wiki")).toBe("wiki");
+    expect(readView("wiki")).toBe("board");
     expect(readView(null)).toBe(DEFAULT_VIEW);
     expect(readView("onzin")).toBe(DEFAULT_VIEW);
     // Oude persistente waarden (board/list) blijven geldig.
@@ -47,7 +47,7 @@ describe("basis-content-view", () => {
   it("hidesProjectFilters dekt alle niet-project-views", () => {
     // De board-zoekbalk en de filter-pills horen alleen bij bord/lijst; de
     // andere views hebben hun eigen navigatie of gaan over álle projecten.
-    expect(hidesProjectFilters("wiki")).toBe(true);
+    expect(hidesProjectFilters("wiki")).toBe(false);
     expect(hidesProjectFilters("activity")).toBe(true);
     expect(hidesProjectFilters("overview")).toBe(true);
     expect(hidesProjectFilters("board")).toBe(false);

@@ -130,7 +130,6 @@ export const SHORTCUTS = [
   { key: "?", label: "Deze hulp", type: "toggle-hints", scope: "global" },
   { key: "i", label: "Inbox", type: "open-inbox", scope: "global" },
   { key: "v", label: "Wissel bord/lijst", type: "toggle-view", scope: "global" },
-  { key: "w", label: "Wiki", type: "open-wiki", scope: "global" },
   { key: "x", label: "Selecteren aan/uit", type: "toggle-select", scope: "card" },
   { key: "a", label: "Toewijzen", type: "quick-assign", scope: "card" },
   { key: "s", label: "Status wijzigen", type: "quick-state", scope: "card" },
