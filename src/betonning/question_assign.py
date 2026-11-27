@@ -45,6 +45,7 @@ def reassign_silently(
     assignee_id: int | None,
     *,
     actor_id: int | None,
+    observe_execution: bool = True,
 ) -> None:
     """Zet de assignee en schrijf het `item.updated`-event ZONDER fanout.
 
@@ -57,6 +58,7 @@ def reassign_silently(
     events_repo.record(
         conn,
         type="item.updated",
+        observe_execution=observe_execution,
         item_id=item["id"],
         actor_id=actor_id,
         payload={

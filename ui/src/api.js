@@ -298,6 +298,7 @@ export const api = {
   comment: (ref, body_md) => req("POST", `/items/${ref}/comments`, { body_md }),
   // Vraagmodule (BETON-219). Beantwoorden: body = precies één van {text} of
   // {option_index}. Open vragen gericht aan de ingelogde user.
+  handoffCopied: (commentId) => req("POST", `/comments/${commentId}/handoff-copied`),
   answerQuestion: (commentId, body) => req("POST", `/comments/${commentId}/answer`, body),
   withdrawQuestion: (commentId, reason) => req("POST", `/comments/${commentId}/withdraw`, { reason }),
   resumeExecution: (ref, executionId, body) => req("POST", `/items/${ref}/executions/${executionId}/resume`, body),

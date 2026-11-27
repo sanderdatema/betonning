@@ -178,6 +178,14 @@ class ItemCreate(BaseModel):
     plan_md: str | None = Field(default=None, max_length=60000)
 
 
+class SessionHandoff(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str = Field(min_length=1, max_length=1000)
+    target: str = Field(min_length=1, max_length=500)
+    prompt: str = Field(min_length=1, max_length=60000)
+
+
 class CommentCreate(BaseModel):
     # BETON-426: een onbekend veld geeft 422 i.p.v. stil te verdwijnen.
     model_config = ConfigDict(extra="forbid")
@@ -185,6 +193,7 @@ class CommentCreate(BaseModel):
     body_md: str = Field(min_length=1, max_length=60000)
     # Vraagmodule (BETON-219): kind='question' + optionele meerkeuze-opties.
     kind: Literal["comment", "question"] = "comment"
+    session_handoff: SessionHandoff | None = None
     # `question_options` is de naam in het antwoord; die mag hier ook (BETON-426).
     options: list[str] | None = Field(
         default=None, validation_alias=AliasChoices("options", "question_options")

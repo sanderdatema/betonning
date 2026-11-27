@@ -53,6 +53,7 @@ def serialize(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         # Vraagmodule (BETON-219): een 'question'-comment draagt opties + de
         # antwoord-metadata. Bij een gewone comment zijn deze null/'comment'.
         "kind": row["kind"],
+        "session_handoff": json.loads(row["session_handoff"]) if row["session_handoff"] else None,
         "question_options": json.loads(options) if options else None,
         "answered_at": row["answered_at"],
         "answered_by": _handle(conn, row["answered_by"]),
@@ -79,16 +80,18 @@ def create(
     body_md: str,
     kind: str = "comment",
     question_options: list[str] | None = None,
+    session_handoff: dict | None = None,
 ) -> sqlite3.Row:
     cur = conn.execute(
-        "INSERT INTO comments (item_id, author_id, body_md, kind, question_options) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO comments (item_id, author_id, body_md, kind, question_options, session_handoff) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
         (
             item_id,
             author_id,
             body_md,
             kind,
             json.dumps(question_options) if question_options is not None else None,
+            json.dumps(session_handoff) if session_handoff is not None else None,
         ),
     )
     return conn.execute(

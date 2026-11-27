@@ -512,3 +512,19 @@ def test_archived_project_keeps_task_immutable_without_preventing_stop_or_recove
     value=context(client,work)
     assert value['item']['state']=='in-progress'
     assert value['attempts'][0]['ended_at'] is not None
+
+
+def test_handoff_copy_does_not_resume_execution(client, auth, conn, configured):
+    work = configured
+    response = client.post(f"/api/v1/items/{work['ref']}/comments", headers=work['agent_headers'], json={
+        'kind': 'question', 'body_md': '@person Copy this prompt.',
+        'session_handoff': {'reason': 'Capability unavailable', 'target': 'Another session', 'prompt': 'Read context and check permissions.'},
+    })
+    assert response.status_code == 201, response.text
+    before = conn.execute('SELECT status FROM execution_requests WHERE id=?', (work['id'],)).fetchone()[0]
+    deliveries = conn.execute('SELECT count(*) FROM webhook_deliveries').fetchone()[0]
+    response = client.post(f"/api/v1/comments/{response.json()['id']}/handoff-copied", headers=auth)
+    assert response.status_code == 200, response.text
+    assert conn.execute('SELECT status FROM execution_requests WHERE id=?', (work['id'],)).fetchone()[0] == before
+    assert conn.execute('SELECT count(*) FROM execution_runs').fetchone()[0] == 0
+    assert conn.execute('SELECT count(*) FROM webhook_deliveries').fetchone()[0] == deliveries

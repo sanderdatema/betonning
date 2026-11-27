@@ -1080,6 +1080,19 @@ async def ask_question(
         )
 
 
+async def request_session_handoff(ref: str, question_md: str, reason: str, target: str, prompt: str, ctx: Context | None = None) -> dict:
+    """Ask a human to copy a standalone prompt into another agent/session.
+
+    Give the concrete reason and target. The prompt should instruct the receiving
+    session to read the current item, comments, plan and applicable rules, and
+    check its available permissions. This does not authorize execution or change
+    state. Copying returns assignment without notifying an agent by webhook.
+    """
+    payload = {"body_md": question_md, "kind": "question", "session_handoff": {"reason": reason, "target": target, "prompt": prompt}}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", f"/api/v1/items/{ref}/comments", json=payload)
+
+
 async def propose_guardrail(
     ref: str,
     guardrail_md: str = "",
@@ -1414,6 +1427,7 @@ def build_server():
         get_inbox,
         # Vraagmodule (BETON-219)
         ask_question,
+        request_session_handoff,
         withdraw_question,
         get_open_questions,
         # Guardrails (BETON-420): voorstellen mag een agent; activeren en

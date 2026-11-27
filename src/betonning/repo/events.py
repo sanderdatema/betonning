@@ -38,18 +38,19 @@ def record(
     item_id: int | None = None,
     actor_id: int | None = None,
     payload: dict | None = None,
+    observe_execution: bool = True,
 ) -> sqlite3.Row:
     """Log een event. Geeft de opgeslagen rij terug."""
     if not conn.in_transaction:
         from .. import db
         with db.transaction(conn):
-            return record(conn, type=type, item_id=item_id, actor_id=actor_id, payload=payload)
+            return record(conn, type=type, item_id=item_id, actor_id=actor_id, payload=payload, observe_execution=observe_execution)
     cur = conn.execute(
         "INSERT INTO events (type, item_id, actor_id, payload) VALUES (?, ?, ?, ?)",
         (type, item_id, actor_id, json.dumps(payload or {})),
     )
     event = conn.execute("SELECT * FROM events WHERE id = ?", (cur.lastrowid,)).fetchone()
-    if item_id is not None and not type.startswith("execution.") and type not in ("question.answered", "question.withdrawn"):
+    if observe_execution and item_id is not None and not type.startswith("execution.") and type not in ("question.answered", "question.withdrawn"):
         from . import execution
         execution.observe_item(conn, item_id)
     return event

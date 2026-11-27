@@ -96,7 +96,7 @@ class SessionUpdatesMCP(FastMCP):
             watch = existing[1]
         # A first question may be answered before its result reaches the client.
         # Establish its baseline before asking, not after a possible answer.
-        if name == 'ask_question' and _canonical(arguments.get('ref')) is not None:
+        if name in ('ask_question', 'request_session_handoff') and _canonical(arguments.get('ref')) is not None:
             ref = _canonical(arguments['ref'])
             async with watch.lock:
                 if ref not in watch.cursors:

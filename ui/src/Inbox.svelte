@@ -14,7 +14,7 @@
   // tot één rij met samenvatting + ongelezen-telling. Uitklappen toont de losse
   // events; klik opent het ticket via het bestaande navigateRef-pad. Gelezen-
   // markering gebruikt een watermark per ticket.
-  import { t, locale } from "./lib/i18n.js";
+  import { t, t as uiText, locale } from "./lib/i18n.js";
   import { api } from "./api.js";
   import { formatTimestamp, absoluteTime } from "./lib/board.js";
   import {
@@ -199,6 +199,18 @@
       answerBusy = 0;
     }
   }
+  async function copyHandoff(q) {
+    if (answerBusy) return;
+    answerBusy = q.id;
+    try {
+      await navigator.clipboard.writeText(q.session_handoff.prompt);
+      await api.handoffCopied(q.id);
+      await loadQuestions();
+      onseen();
+    } catch (e) {
+      answerError = { ...answerError, [q.id]: `${$uiText("detail.handoffCopyFailed")} ${e.message || ""}` };
+    } finally { answerBusy = 0; }
+  }
   function toggleBody(id) {
     const next = new Set(bodyOpen);
     if (next.has(id)) next.delete(id);
@@ -377,27 +389,34 @@
               <button class="oq-item" onclick={() => toggleBody(q.id)} aria-expanded={bodyOpen.has(q.id)} aria-controls={`question-body-${q.id}`}>
                 <span class="oq-line">
                   <span class="row-ref">{q.ref}</span>
-                  <span class="oq-title">{q.title}</span>
                   {#if q.state}<span class="oq-state">{q.state}</span>{/if}
                   <span class="chev" class:open={bodyOpen.has(q.id)}><ChevronRight size={15} /></span>
                 </span>
+                <span class="oq-title">{q.title}</span>
                 <span class="oq-preview">{q.answeredIndex == null ? q.body_md : answeredLabel(q, $locale)}</span>
               </button>
               {#if bodyOpen.has(q.id)}
               <div class="oq-detail" id={`question-body-${q.id}`}>
                 <div class="oq-body open">{q.body_md}</div>
-                {#if isOptionQuestion(q)}
+                {#if q.session_handoff}
+                  <strong>{$uiText("detail.handoff")}</strong>
+                  <p><strong>{$uiText("detail.handoffReason")}:</strong> {q.session_handoff.reason}</p>
+                  <p><strong>{$uiText("detail.handoffTarget")}:</strong> {q.session_handoff.target}</p>
+                  <p><strong>{$uiText("detail.handoffPrompt")}:</strong></p>
+                  <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{q.session_handoff.prompt}</pre>
+                  <button class="oq-opt" disabled={answerBusy !== 0} onclick={() => copyHandoff(q)}>{$uiText("detail.handoffCopy")}</button>
+                {:else if isOptionQuestion(q)}
                   <button class="link oq-more" onclick={() => openQuestion(q)}>{$t("inbox.openTicket")}</button>
                 {/if}
-                {#if !isOptionQuestion(q)}
+                {#if !q.session_handoff && !isOptionQuestion(q)}
                   <button class="link oq-more" onclick={() => openQuestion(q)}>{$t("inbox.answerTicket")}</button>
-                {:else if q.answeredIndex != null && changing !== q.id}
+                {:else if !q.session_handoff && q.answeredIndex != null && changing !== q.id}
                   <div class="oq-answered">
                     <Check size={14} />
                     <span>{answeredLabel(q, $locale)}</span>
                     <button class="link oq-more" onclick={() => (changing = q.id)}>{$t("inbox.change")}</button>
                   </div>
-                {:else}
+                {:else if !q.session_handoff}
                   <div class="oq-options">
                     {#each q.options as opt, i}
                       <button
@@ -520,7 +539,6 @@
   /* --- Open vragen (BETON-219) --------------------------------------------- */
   .open-questions {
     border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--accent) 5%, transparent);
   }
   .oq-head {
     display: flex;
@@ -531,7 +549,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--accent);
+    color: var(--text-secondary);
   }
   .oq-count {
     background: var(--accent);
@@ -547,7 +565,7 @@
   .oq-list {
     list-style: none;
     margin: 0;
-    padding: 0 0 var(--space-2);
+    padding: 0;
   }
   .oq-item {
     display: flex;
@@ -564,10 +582,10 @@
     border-left: 3px solid var(--accent);
     cursor: pointer;
     color: inherit;
-    padding: var(--space-3) var(--space-5);
+    padding: var(--space-4) var(--space-5);
   }
   .oq-item:hover {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
   }
   .oq-line {
     display: flex;
@@ -583,14 +601,11 @@
     white-space: nowrap;
   }
   .oq-row {
-    border-left: 3px solid var(--accent);
-  }
-  .oq-row.oq-done {
-    border-left-color: var(--border);
+    border-top: 1px solid var(--border);
   }
   .oq-row .oq-item {
     border-left: none;
-    padding-bottom: var(--space-3);
+    padding-bottom: var(--space-4);
   }
   .oq-detail {
     display: flex;

@@ -1172,6 +1172,19 @@
     }
   }
 
+  async function copyHandoff(c) {
+    if (projectReadOnly || answerBusy) return;
+    answerBusy = true;
+    try {
+      await navigator.clipboard.writeText(c.session_handoff.prompt);
+      await api.handoffCopied(c.id);
+      await load();
+      onchanged?.();
+    } catch (e) {
+      error = `${$uiText("detail.handoffCopyFailed")} ${e.message || ""}`;
+    } finally { answerBusy = false; }
+  }
+
   async function answerWith(questionId, body) {
     if (projectReadOnly) return;
     if (answerBusy) return;
@@ -2822,7 +2835,7 @@
                       <div class="cmt-meta">
                         <span class="cmt-author">{qs.isQuestion ? $uiText("detail.questionFrom", {author: c.author ?? "?"}) : `@${c.author ?? "?"}`}</span>
                         <span class="cmt-time" title={absoluteTime(c.created_at, $locale)}>{formatTimestamp(c.created_at, undefined, $locale)}</span>
-                        {#if qs.isQuestion && qs.answered}<span class="q-tag">{$uiText("detail.answered")}</span>{/if}
+                        {#if qs.isQuestion && qs.answered}<span class="q-tag">{$uiText(c.session_handoff ? "detail.handoffCopied" : "detail.answered")}</span>{/if}
                         {#if qs.isQuestion && qs.withdrawn}<span class="q-tag">{$uiText("detail.withdrawn")} {qs.withdrawnReason ?? ""}</span>{/if}
                         {#if me && c.author === me.handle && editingCommentId !== c.id}
                           <span class="cmt-actions">
@@ -2876,7 +2889,18 @@
                             {col.collapsed ? $uiText("detail.showAll", { count: commentLineCount(c.body_md) }) : $uiText("detail.showLess")}
                           </button>
                         {/if}
-                        {#if qs.isQuestion && qs.answered}
+                        {#if c.session_handoff}
+                          <div class="q-answer">
+                            <strong>{$uiText("detail.handoff")}</strong>
+                            <p><strong>{$uiText("detail.handoffReason")}:</strong> {c.session_handoff.reason}</p>
+                            <p><strong>{$uiText("detail.handoffTarget")}:</strong> {c.session_handoff.target}</p>
+                            <p><strong>{$uiText("detail.handoffPrompt")}:</strong></p>
+                            <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{c.session_handoff.prompt}</pre>
+                            {#if !qs.answered && !qs.withdrawn && me?.kind === "human"}
+                              <button class="primary sm" disabled={projectReadOnly || answerBusy} onclick={() => copyHandoff(c)}>{$uiText("detail.handoffCopy")}</button>
+                            {/if}
+                          </div>
+                        {:else if qs.isQuestion && qs.answered}
                           {@const chosen = qs.answerOptionIndex ?? matchedOptionIndex(qs.options, qs.answerText)}
                           <div class="q-answer">
                             {#if editingAnswerId === c.id}

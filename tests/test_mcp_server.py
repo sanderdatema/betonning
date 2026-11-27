@@ -1456,3 +1456,14 @@ def test_update_item_progress_via_mcp(mcp_env):
     assert _run(mcp_server.get_item(ref))["progress_percent"] == 42
     _run(server.call_tool("update_item", {"ref": ref, "progress_percent": None}))
     assert _run(mcp_server.get_item(ref))["progress_percent"] is None
+
+
+def test_request_session_handoff_roundtrip(mcp_env, monkeypatch):
+    ref = _run(mcp_server.create_item("SOS", "Session handoff"))["ref"]
+    conn = db_module.connect(mcp_env.state.db_path)
+    _, key = users_repo.create(conn, handle="worker", display_name="Worker", kind="agent")
+    conn.close()
+    monkeypatch.setattr(mcp_server, "_client", lambda k=None: httpx.AsyncClient(transport=httpx.ASGITransport(app=mcp_env), base_url="http://test", headers={"Authorization": f"Bearer {key}"}))
+    q = _run(mcp_server.request_session_handoff(ref, "Please copy this prompt.", "Capability unavailable", "Other session", "Read current context and check permissions."))
+    assert q["session_handoff"]["target"] == "Other session"
+    assert _run(mcp_server.get_item(ref))["comments"][0]["session_handoff"]["prompt"] == "Read current context and check permissions."

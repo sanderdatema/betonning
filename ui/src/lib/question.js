@@ -105,6 +105,7 @@ export function openQuestionRows(questions) {
       // een afgesloten ticket staat.
       state: q.item.state ?? null,
       body_md: q.body_md,
+      session_handoff: q.session_handoff,
       options: q.question_options || [],
       created_at: q.created_at,
     }))

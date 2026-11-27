@@ -1239,6 +1239,8 @@ def add_comment(
     # of dubbele optie is misbruik → 422. Iedereen mag een vraag STELLEN, maar
     # een AGENT mag hem alleen aan een mens RICHTEN (BETON-307, BRAND-257) —
     # een mens die vraagt blijft ongemoeid, ook zonder mention/human-assignee.
+    if body.session_handoff is not None and (body.kind != "question" or body.options is not None or user["kind"] != "agent"):
+        raise HTTPException(status_code=422, detail="Session handoff requires an agent question without options")
     options = _validate_question(body.kind, body.options, body.body_md)
     if body.kind == "question" and user["kind"] == "agent":
         _require_concise_agent_question(body.body_md, options)
@@ -1256,6 +1258,10 @@ def add_comment(
         if dup is not None:
             return comments_repo.serialize(conn, dup)
     with db_module.transaction(conn):
+        if body.kind == "question":
+            open_questions = comments_repo.open_questions_for_item(conn, item["id"])
+            if (body.session_handoff and open_questions) or any(q["session_handoff"] for q in open_questions):
+                raise HTTPException(status_code=409, detail="Resolve open questions before creating a session handoff or another question")
         row = comments_repo.create(
             conn,
             item_id=item["id"],
@@ -1263,6 +1269,7 @@ def add_comment(
             body_md=body.body_md,
             kind=body.kind,
             question_options=options,
+            session_handoff=body.session_handoff.model_dump() if body.session_handoff else None,
         )
         if body.kind == "question" and user["kind"] == "agent":
             # BETON-431: een open vraag aan een mens hoort bij die mens op het
@@ -2002,6 +2009,8 @@ def answer_question(
     if question["withdrawn_at"] is not None:
         raise HTTPException(status_code=409, detail="Vraag is ingetrokken")
 
+    if question["session_handoff"]:
+        raise HTTPException(status_code=409, detail="Use the session handoff copy action")
     answer_text, answer_index = _resolve_answer(question, body)
 
     with db_module.transaction(conn):
@@ -2089,6 +2098,37 @@ def answer_question(
     return comments_repo.serialize(conn, comments_repo.get_required(conn, comment_id))
 
 
+@router.post("/comments/{comment_id}/handoff-copied")
+def handoff_copied(
+    comment_id: int,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_human),
+) -> dict:
+    """Record a clipboard handoff and return the assignment without fanout."""
+    with db_module.transaction(conn):
+        question = comments_repo.get(conn, comment_id)
+        if question is None:
+            raise HTTPException(status_code=404, detail="Unknown comment")
+        if question["kind"] != "question" or not question["session_handoff"]:
+            raise HTTPException(status_code=422, detail="Not a session handoff")
+        if question["answered_at"] is not None:
+            return comments_repo.serialize(conn, question)
+        if question["withdrawn_at"] is not None:
+            raise HTTPException(status_code=409, detail="Question withdrawn")
+        item = items_repo.get_required(conn, question["item_id"])
+        requester = users_repo.get(conn, question["author_id"]) if question["author_id"] is not None else None
+        if not question_assign.is_active_human(conn, item["assignee_id"]) or requester is None or requester["kind"] != "agent" or not requester["active"]:
+            raise HTTPException(status_code=409, detail="Assignment has changed")
+        others = [q for q in comments_repo.open_questions_for_item(conn, item["id"]) if q["id"] != comment_id]
+        if others:
+            raise HTTPException(status_code=409, detail="Resolve the other open questions first")
+        comments_repo.mark_answered(conn, comment_id, answered_by=user["id"], answer_text="")
+        events_repo.record(conn, type="question.handoff_copied", item_id=item["id"], actor_id=user["id"], payload={"comment_id": comment_id}, observe_execution=False)
+        if question["author_id"] is not None and question_assign.is_active_human(conn, item["assignee_id"]):
+            question_assign.reassign_silently(conn, item, question["author_id"], actor_id=user["id"], observe_execution=False)
+    return comments_repo.serialize(conn, comments_repo.get_required(conn, comment_id))
+
+
 @router.post("/comments/{comment_id}/withdraw")
 def withdraw_question(
     comment_id: int,
@@ -2166,6 +2206,8 @@ def update_answer(
         raise HTTPException(status_code=422, detail="Deze comment is geen vraag")
     if question["answered_at"] is None:
         raise HTTPException(status_code=422, detail="Vraag is nog niet beantwoord")
+    if question["session_handoff"]:
+        raise HTTPException(status_code=409, detail="Session handoffs cannot be edited")
     if user["kind"] != "human" and question["answered_by"] != user["id"]:
         raise HTTPException(
             status_code=403, detail="Alleen de antwoorder of een mens wijzigt het antwoord"

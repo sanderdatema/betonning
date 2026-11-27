@@ -90,9 +90,24 @@ use the question module and leave the ticket in `todo`. Recheck status and
 assignment when resuming. Receiving a notification alone does not authorize work
 or a status change; execution restrictions and stand-down instructions prevail.
 
+### Continuing in another session
+
+Use `request_session_handoff` to ask a person to copy a standalone prompt into
+another agent or session. Include the reason, destination and prompt; the prompt
+should ask the receiving session to read the current item, comments, plan and
+applicable rules, and check its own permissions. This request grants no authority
+to start work. Resolve other open questions before requesting a session handoff.
+
+REST clients can create the same question with `kind: "question"` and a
+`session_handoff` object containing `reason`, `target` and `prompt`. After a
+successful clipboard copy, a human client calls
+`POST /api/v1/comments/{id}/handoff-copied`. This records the copy and returns
+the assignment without an execution wakeup or webhook; retries are idempotent.
+It does not confirm that the prompt was pasted or that work started.
+
 ### Session-local reply hints
 
-MCP follows only tickets opened with `get_item` or addressed by `ask_question`
+MCP follows only tickets opened with `get_item` or addressed by `ask_question` or `request_session_handoff`
 in that MCP session (up to 32 recently used tickets). A later successful tool
 result includes a short hint for new human comments or answers on those tickets.
 Structured results also carry `_session_updates` and `_session_notice`; their
