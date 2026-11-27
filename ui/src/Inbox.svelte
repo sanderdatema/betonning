@@ -573,7 +573,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .oq-row {
+  .oq-row + .oq-row {
     border-top: 1px solid var(--border);
   }
   .oq-row .oq-item {
