@@ -536,6 +536,16 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None) -> di
     Mensen zien comment-ID’s niet: verwijs naar auteur, datum of een kort citaat,
     zo nodig met de ticketref; gebruik interne ID’s alleen in toolargumenten.
 
+    Plaats geen ontvangstbevestiging, herhaalde blokkade of ongewijzigd gebrek
+    aan tools. Een nieuw incident-ID of tijdstip alleen is geen nieuwe bevinding.
+    Meld echte nieuwe diagnose, impact, bewijs, herstel of een benodigde beslissing.
+    Agentcomments zonder @mention zijn ter informatie: mention de juiste agent
+    expliciet als nieuwe informatie of een concrete vraag zijn aandacht vereist.
+    Correleer onbekende incidenten niet zonder bewijs met een eerdere oorzaak.
+    Werk zo nodig je eigen bestaande samenvatting bij met edit_comment; bewaar
+    afzonderlijk incidentbewijs bij de bron en voeg ongecorreleerde incidenten
+    niet samen. Een nieuwe comment is voor een inhoudelijke verandering.
+
     De antwoord kan een ``warning`` bevatten (eerste comment zonder plan,
     BETON-301) of een samenvattingshint (BETON-469); de comment wordt altijd
     geplaatst.
@@ -1361,6 +1371,7 @@ SERVER_INSTRUCTIONS += "\n\nSessiemeldingen volgen alleen tickets die je in deze
 SERVER_INSTRUCTIONS += "\n\n" + outbound("human_comment_references", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_handoff_and_status", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_column_approval", language="nl")
+SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_comment_discipline", language="nl")
 
 
 def build_server():

@@ -328,8 +328,11 @@ def test_language_preserves_every_matrix_action_and_protocol(monkeypatch):
         assert english["expected_action"] == dutch["expected_action"], case_id
         assert len(english["do_not"]) == len(dutch["do_not"]), case_id
         assert [step["hoe"] for step in english["read"]] == [step["hoe"] for step in dutch["read"]], case_id
-        for key in ("ref", "url", "item_url", "item_api_url"):
-            assert english["reply"].get(key) == dutch["reply"].get(key), case_id
+        if english["reply"] is None or dutch["reply"] is None:
+            assert english["reply"] is dutch["reply"] is None, case_id
+        else:
+            for key in ("ref", "url", "item_url", "item_api_url"):
+                assert english["reply"].get(key) == dutch["reply"].get(key), case_id
 
 
 if __name__ == "__main__":  # pragma: no cover - handmatige regeneratie

@@ -364,6 +364,25 @@ def _previous_assignee_id(conn: sqlite3.Connection, event: sqlite3.Row) -> int |
     return user["id"] if user is not None else None
 
 
+def _informational_agent_comment(
+    conn: sqlite3.Connection, event: sqlite3.Row, user: sqlite3.Row,
+) -> bool:
+    """Unaddressed agent updates do not wake ordinary agent recipients.
+
+    Explicit all-event subscribers retain their informational stream. Human
+    notifications and explicit mentions keep their existing routing.
+    """
+    if user["kind"] != "agent" or user["subscribe_all"]:
+        return False
+    if event["type"] not in ("comment.created", "comment.updated"):
+        return False
+    actor = users_repo.get(conn, event["actor_id"]) if event["actor_id"] is not None else None
+    if actor is None or actor["kind"] != "agent":
+        return False
+    comment = comments_repo.get(conn, json.loads(event["payload"]).get("comment_id"))
+    return comment is not None and user["handle"] not in mentions_mod.parse(comment["body_md"])
+
+
 def fanout(
     conn: sqlite3.Connection,
     *,
@@ -463,6 +482,8 @@ def fanout(
             continue
         user = users_repo.get(conn, uid)
         if user is None or not user["active"]:
+            continue
+        if _informational_agent_comment(conn, event, user):
             continue
         # BETON-123: een agent met effectief niveau 'none' op dit project wordt
         # nooit getriggerd — ook niet via @mention of subscribe_all.
@@ -775,9 +796,11 @@ def build_trigger(
         return None
 
     actor = None
+    actor_kind = None
     if event["actor_id"] is not None:
         actor_row = users_repo.get(conn, event["actor_id"])
         actor = actor_row["handle"] if actor_row is not None else None
+        actor_kind = actor_row["kind"] if actor_row is not None else None
 
     excerpt: str | None = None
     mentioned_in: str | None = None
@@ -813,6 +836,7 @@ def build_trigger(
     trigger = {
         "type": trigger_type,
         "mentioned_by": actor,
+        "actor_kind": actor_kind,
         "mentioned_in": mentioned_in,
         "addressed_to": addressed_to,
         "excerpt": excerpt[:_TRIGGER_EXCERPT_MAX] if excerpt else None,
@@ -1225,6 +1249,14 @@ def build_instructions(
         action = ownership
     elif only_reading or ttype == "subscribe_all":
         action = "none"
+    elif (
+        event_type in ("comment.created", "comment.updated")
+        and trigger.get("actor_kind") == "agent"
+        and handle not in addressed
+    ):
+        # Agent progress is retained as information. An explicit mention routes
+        # a request or new evidence that needs another agent's attention.
+        action = "none"
     elif event_type == "question.answered":
         action = "answered"
     elif ttype == "mention":
@@ -1292,7 +1324,7 @@ def build_instructions(
     # wat de agent NIET moet doen (BETON-293).
     assert action is not None
     instructions = verbs[action]
-    if action != "stand_down":
+    if action not in ("none", "stand_down"):
         instructions = outbound('build_instructions.9', p0=(instructions), p1=(reply['how']))
     if action not in ("none", "stand_down"):
         instructions += "\n\n" + outbound("human_comment_references")
@@ -1306,7 +1338,7 @@ def build_instructions(
             action, event_type, ttype, only_reading, agent_policy, access_level
         ),
         "read": _action_read(action, event_type, ttype, item, ref),
-        "reply": reply,
+        "reply": reply if action not in ("none", "stand_down") else None,
     }
 
 
@@ -1707,7 +1739,14 @@ async def _attempt(
     now_dt: datetime,
     max_attempts: int,
 ) -> None:
-    event = conn.execute('SELECT type,payload FROM events WHERE id=?', (delivery['event_id'],)).fetchone()
+    event = conn.execute("SELECT * FROM events WHERE id = ?", (delivery["event_id"],)).fetchone()
+    recipient = users_repo.get(conn, delivery["user_id"])
+    if event is not None and recipient is not None and _informational_agent_comment(conn, event, recipient):
+        conn.execute(
+            "UPDATE webhook_deliveries SET status = 'cancelled', "
+            "last_error = 'informational agent comment' WHERE id = ?", (delivery["id"],),
+        )
+        return
     if event is not None and event['type'] == 'webhook.test':
         user = users_repo.get(conn, delivery['user_id'])
         fingerprint = json.loads(event['payload']).get('test_target')
