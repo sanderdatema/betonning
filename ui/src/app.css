@@ -2161,6 +2161,8 @@ button.danger-quiet:hover {
 }
 .sheet {
   width: 100%;
+  max-height: 100dvh;
+  overflow-y: auto;
   background: var(--surface);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--shadow-lg);
@@ -2364,7 +2366,9 @@ button.danger-quiet:hover {
     flex-wrap: wrap;
   }
   .search {
-    flex: 1 1 auto;
+    /* Keep the filter on this row when the search clear button appears. */
+    flex: 1 1 0;
+    min-width: 0;
     max-width: none;
     --scope-w: 118px;
   }
@@ -2409,6 +2413,11 @@ button.danger-quiet:hover {
   input:not([type="checkbox"]):not([type="radio"]),
   textarea {
     min-height: 40px;
+  }
+  /* Editable fields below 16px cause iOS Safari to zoom the visual viewport. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(.title-edit),
+  textarea {
+    font-size: max(16px, 1em);
   }
   .icon-btn {
     min-height: 40px;
@@ -2479,4 +2488,13 @@ button.danger-quiet:hover {
   margin: 0 6px 0 0;
   flex: 0 0 auto;
   cursor: pointer;
+}
+
+/* Touch users cannot hover to discover a column's creation action. */
+@media (hover: none) and (pointer: coarse) {
+  .col-add {
+    opacity: 1;
+    width: 40px;
+    height: 40px;
+  }
 }
