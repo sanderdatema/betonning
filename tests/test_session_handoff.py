@@ -10,6 +10,11 @@ def test_handoff_returns_assignment_without_webhook(client, auth, conn, project)
     agent = {"Authorization": f"Bearer {key}"}
     assert client.patch("/api/v1/items/SOS-1", json={"assignee": "worker"}, headers=auth).status_code == 200
     payload = {"body_md": "@person Please continue in another session.", "kind": "question", "session_handoff": {"reason": "Capability unavailable", "target": "Worker session", "prompt": "Read the item and rules; check permissions."}}
+    missing = client.post("/api/v1/items/SOS-1/comments", headers=agent,
+                          json={**payload, "body_md": "Please continue in another session."})
+    assert missing.status_code == 422
+    assert "request_session_handoff" in missing.json()["detail"]
+    assert "question_md" in missing.json()["detail"]
     created = client.post("/api/v1/items/SOS-1/comments", json=payload, headers=agent)
     assert created.status_code == 201, created.text
     q = created.json()

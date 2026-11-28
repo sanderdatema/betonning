@@ -231,7 +231,7 @@ def _require_concise_agent_question(body_md: str, options: list[str] | None) -> 
 
 
 def _require_human_addressee(
-    conn: sqlite3.Connection, item: sqlite3.Row, body_md: str
+    conn: sqlite3.Connection, item: sqlite3.Row, body_md: str, *, handoff: bool = False
 ) -> None:
     """De vraagmodule is alleen voor vragen aan een MENS (BETON-307).
 
@@ -260,6 +260,9 @@ def _require_human_addressee(
         )
         if assignee is None or assignee["kind"] == "human":
             return
+    if handoff:
+        raise HTTPException(422, "Retry request_session_handoff with the human recipient's @handle "
+                            "in question_md. Use target for the destination session.")
     raise HTTPException(
         status_code=422,
         detail=(
@@ -1244,7 +1247,7 @@ def add_comment(
     options = _validate_question(body.kind, body.options, body.body_md)
     if body.kind == "question" and user["kind"] == "agent":
         _require_concise_agent_question(body.body_md, options)
-        _require_human_addressee(conn, item, body.body_md)
+        _require_human_addressee(conn, item, body.body_md, handoff=body.session_handoff is not None)
     # Idempotency-vangnet (BETON-217): een double-submit (key-repeat op
     # Cmd+Enter, client-retry) plaatste dezelfde comment 4× binnen 12ms — elke
     # kopie fant uit naar agents, die dan dubbel antwoorden. Exact dezelfde

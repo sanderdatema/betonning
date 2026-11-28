@@ -1083,7 +1083,11 @@ async def ask_question(
 async def request_session_handoff(ref: str, question_md: str, reason: str, target: str, prompt: str, ctx: Context | None = None) -> dict:
     """Ask a human to copy a standalone prompt into another agent/session.
 
-    Give the concrete reason and target. The prompt should instruct the receiving
+    Address the human who will copy the prompt with an explicit @handle in
+    question_md when the ticket is assigned to an agent. target names the
+    destination session (for example "local coding session"). On an addressee
+    error retry this same tool with the human mention in question_md.
+    The prompt should instruct the receiving
     session to read the current item, comments, plan and applicable rules, and
     check its available permissions. This does not authorize execution or change
     state. Copying returns assignment without notifying an agent by webhook.
