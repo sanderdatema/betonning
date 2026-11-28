@@ -1375,10 +1375,12 @@ def _telegram_text(conn: sqlite3.Connection, event: sqlite3.Row) -> str:
     ref = item["ref"]
     title = html.escape(item["title"] or "")
     link = f"{_public_url()}/#{ref}"
-    reflink = f'<a href="{html.escape(link)}">{ref}</a>'
     # BETON-313: de telegram-waardige events krijgen een eigen kop; de rest valt
     # terug op het generieke actor+werkwoord-sjabloon.
     headline = _telegram_headline(conn, event, actor)
+    if headline is not None and ev["type"] in ("comment.created", "comment.updated"):
+        link = f"{_public_url()}/{item['project']}/{item['seq']}#cmt-{ev['payload']['comment_id']}"
+    reflink = f'<a href="{html.escape(link)}">{ref}</a>'
     if headline is not None:
         return f"{headline} {reflink}: {title}\n{link}"
     verb = outbound(_TG_VERBS.get(ev["type"], "telegram.verb.2"))

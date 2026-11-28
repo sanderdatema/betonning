@@ -1217,7 +1217,7 @@ def test_telegram_delivered_to_api(client, auth, conn, project, receiver, monkey
     monkeypatch.setenv("BETONNING_PUBLIC_URL", "http://box.local")
     _telegram_user(conn, "persont", chat_id="99887")
     # Een telegram-waardig event (BETON-313): een vraag gericht aan persont.
-    client.post(
+    question = client.post(
         "/api/v1/items/SOS-1/comments",
         json={"body_md": "Akkoord? @persont", "kind": "question"},
         headers=auth,
@@ -1230,8 +1230,9 @@ def test_telegram_delivered_to_api(client, auth, conn, project, receiver, monkey
     assert "SOS-1" in body["text"]
     assert "vraag" in body["text"].lower()
     # De notificatie bevat een deep-link naar het ticket.
-    assert "http://box.local/#SOS-1" in body["text"]
-    assert 'href="http://box.local/#SOS-1"' in body["text"]
+    link = f"http://box.local/SOS/1#cmt-{question.json()['id']}"
+    assert body["text"].endswith(link)
+    assert f'href="{link}"' in body["text"]
     assert _deliveries_for(conn, "persont")[0]["status"] == "delivered"
 
 

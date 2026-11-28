@@ -373,7 +373,7 @@
   });
   // BETON-273: comment-id waar de drawer na openen naartoe scrollt (bv. de vraag
   // van een open-vraag-notificatie). De drawer wist 'm via onscrolled.
-  let selectedCommentTarget = $state(null);
+  let selectedCommentTarget = $state(initialRoute.commentId ?? null);
   let newColumn = $state("");
   // Voorinvulling voor NewItem (BETON-373: "Dupliceer" vanuit de Drawer).
   let newItemInitial = $state({});
@@ -987,7 +987,10 @@
   function readRoute() {
     if (typeof location === "undefined") return { project: null, ref: null, query: {} };
     const fromPath = parsePath(location.pathname, location.search);
-    if (fromPath.project) return fromPath;
+    if (fromPath.project) {
+      const anchor = fromPath.ref && /^#cmt-([1-9]\d*)$/.exec(location.hash);
+      return { ...fromPath, commentId: anchor ? Number(anchor[1]) : null };
+    }
     return { ...parseHashRef(location.hash), query: {} };
   }
 
@@ -1033,7 +1036,8 @@
   // view/filters/scope/sort herstellen naar wat ze waren toen die entry werd
   // gepusht (ontbrekend veld = de default van dat moment, BETON-358).
   async function onPopState() {
-    const r = parsePath(location.pathname, location.search);
+    const r = readRoute();
+    selectedCommentTarget = r.commentId ?? null;
     const next = resolveProject(projects, r.project);
     filters = { ...DEFAULT_FILTERS, ...filtersFromQuery(r.query) };
     activeView = isView(r.query.view) ? r.query.view : DEFAULT_VIEW;
