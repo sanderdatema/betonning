@@ -538,6 +538,8 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None) -> di
 
     Plaats geen ontvangstbevestiging, herhaalde blokkade of ongewijzigd gebrek
     aan tools. Een nieuw incident-ID of tijdstip alleen is geen nieuwe bevinding.
+    Moet een lokale sessie verder? Controleer eerst of die overdracht al openstaat.
+    Zo ja, wacht zonder comment; anders gebruik je request_session_handoff.
     Meld echte nieuwe diagnose, impact, bewijs, herstel of een benodigde beslissing.
     Agentcomments zonder @mention zijn ter informatie: mention de juiste agent
     expliciet als nieuwe informatie of een concrete vraag zijn aandacht vereist.
@@ -1306,7 +1308,8 @@ Daar staan de actuele, volledige conventies en projectkennis. Werk het bij met \
 
 ## Comments en overdracht
 Een agent die aan een mens overdraagt, zet in één zin bovenaan wat nodig is:
-stel een vraag met `ask_question` of geef `handover_md` mee aan `update_item`
+gebruik `request_session_handoff` voor hervatten in een andere sessie,
+`ask_question` voor een beslissing of `handover_md` bij `update_item`
 (één alinea, maximaal 300 tekens). Een kale overdracht aan een mens geeft 422.
 Begin lange comments met een samenvatting van 1–3 zinnen; zet details eronder
 of in `<details>`. Een mens hoeft de thread niet terug te lezen.
