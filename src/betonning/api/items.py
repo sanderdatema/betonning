@@ -1261,6 +1261,14 @@ def add_comment(
         if dup is not None:
             return comments_repo.serialize(conn, dup)
     with db_module.transaction(conn):
+        if body.kind == "comment" and user["kind"] == "agent":
+            latest = comments_repo.latest_for_item(conn, item["id"])
+            if (latest and latest["author_id"] == user["id"] and latest["kind"] == "comment"
+                    and latest["id"] != body.reviewed_comment_id):
+                pending = comments_repo.open_questions_for_item(conn, item["id"])
+                if pending:
+                    raise HTTPException(409, outbound("comment.pending_review",
+                        question=pending[-1]["body_md"][:300], previous=latest["body_md"][:300]))
         if body.kind == "question":
             open_questions = comments_repo.open_questions_for_item(conn, item["id"])
             if (body.session_handoff and open_questions) or any(q["session_handoff"] for q in open_questions):

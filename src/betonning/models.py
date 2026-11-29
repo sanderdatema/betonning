@@ -193,6 +193,7 @@ class CommentCreate(BaseModel):
     body_md: str = Field(min_length=1, max_length=60000)
     # Vraagmodule (BETON-219): kind='question' + optionele meerkeuze-opties.
     kind: Literal["comment", "question"] = "comment"
+    reviewed_comment_id: int | None = Field(default=None, gt=0)
     session_handoff: SessionHandoff | None = None
     # `question_options` is de naam in het antwoord; die mag hier ook (BETON-426).
     options: list[str] | None = Field(

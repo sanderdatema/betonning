@@ -191,6 +191,13 @@ def open_questions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def latest_for_item(conn: sqlite3.Connection, item_id: int):
+    return conn.execute(
+        "SELECT id, author_id, kind, body_md FROM comments WHERE item_id=? ORDER BY id DESC LIMIT 1",
+        (item_id,),
+    ).fetchone()
+
+
 def open_questions_for_item(
     conn: sqlite3.Connection, item_id: int
 ) -> list[sqlite3.Row]:

@@ -1,4 +1,8 @@
 {
+  "comment.pending_review": {
+    "nl": "Reactie niet geplaatst. Open vraag: {question} | Je laatste reactie: {previous}. Lees het hele ticket via get_item. Wacht bij dezelfde blokkade. Alleen bij nieuwe diagnose, impact of herstel: geef reviewed_comment_id van de gelezen laatste reactie mee.",
+    "en": "Comment not posted. Open question: {question} | Your last comment: {previous}. Read the full ticket with get_item. Wait if the blocker is unchanged. Only for new diagnosis, impact or recovery, supply reviewed_comment_id from the latest comment you read."
+  },
   "triage.preview_changed": {
     "en": "The reviewed fields changed. Request a new preview before confirming.",
     "nl": "De beoordeelde velden zijn gewijzigd. Vraag een nieuwe preview voordat je bevestigt."

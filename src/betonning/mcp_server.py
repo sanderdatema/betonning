@@ -530,7 +530,7 @@ async def move_item(ref: str, state: str, ctx: Context | None = None) -> dict:
     return await _set_state(ref, state, ctx)
 
 
-async def comment_item(ref: str, body_md: str, ctx: Context | None = None) -> dict:
+async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, reviewed_comment_id: int | None = None) -> dict:
     """Plaats een comment (markdown) onder een ticket, bv. een afsluit-comment bij
     ``done`` (wat, welke bestanden, tests). ``@handle`` notificeert die persoon.
     Mensen zien comment-ID’s niet: verwijs naar auteur, datum of een kort citaat,
@@ -548,7 +548,10 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None) -> di
     afzonderlijk incidentbewijs bij de bron en voeg ongecorreleerde incidenten
     niet samen. Een nieuwe comment is voor een inhoudelijke verandering.
 
-    De antwoord kan een ``warning`` bevatten (eerste comment zonder plan,
+    Na een contextconflict: lees get_item en geef alleen bij wezenlijk nieuw bewijs
+    het id van de gelezen laatste reactie mee als reviewed_comment_id.
+
+    Het antwoord kan een ``warning`` bevatten (eerste comment zonder plan,
     BETON-301) of een samenvattingshint (BETON-469); de comment wordt altijd
     geplaatst.
     """
@@ -567,8 +570,11 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None) -> di
                     c.get("author") != "triage" for c in item.get("comments") or []
                 )
             )
+        payload = {"body_md": body_md}
+        if reviewed_comment_id is not None:
+            payload["reviewed_comment_id"] = reviewed_comment_id
         comment = await _call(
-            client, "POST", f"/api/v1/items/{ref}/comments", json={"body_md": body_md}
+            client, "POST", f"/api/v1/items/{ref}/comments", json=payload
         )
         warnings = []
         if no_plan_first:

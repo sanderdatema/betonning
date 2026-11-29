@@ -165,3 +165,20 @@ def test_explicit_all_event_subscribers_and_humans_keep_delivery(
     asyncio.run(dispatch())
     assert set(sent) == {subscriber["id"], human["id"]}
     assert conn.execute("SELECT status FROM webhook_deliveries WHERE user_id=?", (worker["id"],)).fetchone()[0] == "cancelled"
+
+
+def test_agent_must_review_thread_before_followup_while_question_pending(client, auth, conversation):
+    ref, reporter, _ = conversation
+    path = f"/api/v1/items/{ref}/comments"
+    question = client.post(path, headers=reporter, json={"kind": "question", "body_md": "@person Check locally?"})
+    assert question.status_code == 201
+    previous = client.post(path, headers=reporter, json={"body_md": "No local tools."}).json()
+    update = {"body_md": "Next run, same blocker."}
+    for extra in ({}, {"reviewed_comment_id": question.json()["id"]}):
+        blocked = client.post(path, headers=reporter, json={**update, **extra})
+        assert blocked.status_code == 409
+        assert "Check locally?" in blocked.json()["detail"]
+        assert "No local tools." in blocked.json()["detail"]
+    assert len(client.get(f"/api/v1/items/{ref}", headers=auth).json()["comments"]) == 2
+    assert client.post(path, headers=reporter, json={"body_md": "Recovery verified.",
+                       "reviewed_comment_id": previous["id"]}).status_code == 201
