@@ -198,6 +198,13 @@ def latest_for_item(conn: sqlite3.Connection, item_id: int):
     ).fetchone()
 
 
+def latest_agent_note(conn: sqlite3.Connection, item_id: int, author_id: int):
+    return conn.execute(
+        "SELECT body_md FROM comments WHERE item_id=? AND author_id=? AND kind='comment' "
+        "ORDER BY id DESC LIMIT 1", (item_id, author_id),
+    ).fetchone()
+
+
 def open_questions_for_item(
     conn: sqlite3.Connection, item_id: int
 ) -> list[sqlite3.Row]:

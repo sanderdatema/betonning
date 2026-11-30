@@ -182,3 +182,20 @@ def test_agent_must_review_thread_before_followup_while_question_pending(client,
     assert len(client.get(f"/api/v1/items/{ref}", headers=auth).json()["comments"]) == 2
     assert client.post(path, headers=reporter, json={"body_md": "Recovery verified.",
                        "reviewed_comment_id": previous["id"]}).status_code == 201
+
+
+def test_another_authors_question_does_not_reset_comment_review(client, auth, conn, conversation):
+    ref, reporter, _ = conversation
+    path = f"/api/v1/items/{ref}/comments"
+    first = client.post(path, headers=reporter, json={"body_md": "Cannot inspect the source here."})
+    _, key = users.create(conn, handle="investigator", display_name="Investigator", kind="agent")
+    question = client.post(path, headers={"Authorization": f"Bearer {key}"},
+                           json={"kind": "question", "body_md": "@person Can you provide the source?"})
+    assert first.status_code == question.status_code == 201
+    for extra in ({}, {"reviewed_comment_id": first.json()["id"]}):
+        retry = client.post(path, headers=reporter, json={"body_md": "New run, still blocked.", **extra})
+        assert retry.status_code == 409
+        assert "Cannot inspect the source" in retry.json()["detail"]
+    assert len(client.get(f"/api/v1/items/{ref}", headers=auth).json()["comments"]) == 2
+    assert client.post(path, headers=reporter, json={"body_md": "Source inspected; recovery confirmed.",
+                       "reviewed_comment_id": question.json()["id"]}).status_code == 201

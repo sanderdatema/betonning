@@ -1278,12 +1278,12 @@ def add_comment(
     with db_module.transaction(conn):
         if body.kind == "comment" and user["kind"] == "agent":
             latest = comments_repo.latest_for_item(conn, item["id"])
-            if (latest and latest["author_id"] == user["id"] and latest["kind"] == "comment"
-                    and latest["id"] != body.reviewed_comment_id):
+            if latest and latest["id"] != body.reviewed_comment_id:
                 pending = comments_repo.open_questions_for_item(conn, item["id"])
-                if pending:
+                previous = comments_repo.latest_agent_note(conn, item["id"], user["id"]) if pending else None
+                if previous:
                     raise HTTPException(409, outbound("comment.pending_review",
-                        question=pending[-1]["body_md"][:300], previous=latest["body_md"][:300]))
+                        question=pending[-1]["body_md"][:300], previous=previous["body_md"][:300]))
         if body.kind == "question":
             open_questions = comments_repo.open_questions_for_item(conn, item["id"])
             if (body.session_handoff and open_questions) or any(q["session_handoff"] for q in open_questions):
