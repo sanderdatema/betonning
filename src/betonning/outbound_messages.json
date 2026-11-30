@@ -1,4 +1,8 @@
 {
+  "comment.long_format": {
+    "nl": "Gebruik bij meer dan 800 tekens een korte eerste alinea (max. 300 tekens) met de uitkomst of benodigde actie. Zet na een lege regel de technische onderbouwing in één ingeklapt blok: <details><summary>Onderbouwing</summary> ... </details>.",
+    "en": "For comments over 800 characters, start with a short paragraph (max. 300 characters) stating the outcome or action needed. After a blank line, put the technical evidence in one collapsed block: <details><summary>Evidence</summary> ... </details>."
+  },
   "comment.pending_review": {
     "nl": "Reactie niet geplaatst. Open vraag: {question} | Je laatste reactie: {previous}. Lees het hele ticket via get_item. Wacht bij dezelfde blokkade. Alleen bij nieuwe diagnose, impact of herstel: geef reviewed_comment_id van de gelezen laatste reactie mee.",
     "en": "Comment not posted. Open question: {question} | Your last comment: {previous}. Read the full ticket with get_item. Wait if the blocker is unchanged. Only for new diagnosis, impact or recovery, supply reviewed_comment_id from the latest comment you read."

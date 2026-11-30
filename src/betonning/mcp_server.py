@@ -22,7 +22,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 import time
 from pathlib import Path
 from typing import Annotated
@@ -551,9 +550,9 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
     Na een contextconflict: lees get_item en geef alleen bij wezenlijk nieuw bewijs
     het id van de gelezen laatste reactie mee als reviewed_comment_id.
 
-    Het antwoord kan een ``warning`` bevatten (eerste comment zonder plan,
-    BETON-301) of een samenvattingshint (BETON-469); de comment wordt altijd
-    geplaatst.
+    Boven 800 tekens: schrijf de uitkomst of benodigde actie in de eerste alinea
+    (max. 300 tekens). Zet na een lege regel de overige Markdown in één gesloten
+    <details><summary>Onderbouwing</summary> ... </details>-blok.
     """
     async with _client(_resolve_key(ctx)) as client:
         # BETON-430: de eerste comment van een agent op een eigen ticket zonder
@@ -579,10 +578,6 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
         warnings = []
         if no_plan_first:
             warnings.append(_NO_PLAN_COMMENT_WARNING)
-        if me.get("kind") != "human" and len(body_md) > 800:
-            first = re.split(r"\n\s*\n", body_md.strip(), maxsplit=1)[0]
-            if len(first) > 300:
-                warnings.append("Begin met een samenvatting van 1–3 zinnen; details daaronder of in `<details>`.")
         if warnings:
             comment["warning"] = "\n".join(warnings)
         return comment
@@ -1317,8 +1312,8 @@ Een agent die aan een mens overdraagt, zet in één zin bovenaan wat nodig is:
 gebruik `request_session_handoff` voor hervatten in een andere sessie,
 `ask_question` voor een beslissing of `handover_md` bij `update_item`
 (één alinea, maximaal 300 tekens). Een kale overdracht aan een mens geeft 422.
-Begin lange comments met een samenvatting van 1–3 zinnen; zet details eronder
-of in `<details>`. Een mens hoeft de thread niet terug te lezen.
+Boven 800 tekens: begin met de uitkomst of actie in maximaal 300 tekens.
+Zet na een lege regel alle onderbouwing in één ingeklapt `<details>`-blok. Een mens hoeft de thread niet terug te lezen.
 
 Ticketwerk doe je met de MCP-tools (thin wrappers om de Betonning-API): \
 `list_items` (wat ligt er), `get_item` (detail incl. comments/relaties/subtaken), \

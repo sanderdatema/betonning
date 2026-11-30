@@ -215,6 +215,19 @@ def _validate_question(
     return trimmed
 
 
+def _require_readable_agent_comment(body_md: str) -> None:
+    text = body_md.strip().replace("\r\n", "\n")
+    if len(text) <= 800:
+        return
+    parts = re.split(r"\n[ \t]*\n", text, maxsplit=1)
+    details = parts[-1].strip()
+    if (len(parts) == 2 and len(parts[0]) <= 300 and details.startswith("<details>")
+            and details.rstrip().endswith("</details>")
+            and details.lower().count("</details>") == 1):
+        return
+    raise HTTPException(422, outbound("comment.long_format"))
+
+
 def _require_concise_agent_question(body_md: str, options: list[str] | None) -> None:
     """Houd de menselijke vraag inclusief antwoordopties kort, vóór elke write."""
     text = body_md.strip()
@@ -1237,6 +1250,8 @@ def add_comment(
     # BETON-302: noodstop — op een gelockt item zwijgen agents volledig. Ná de
     # gesloten-guard, want die is specifieker (een gesloten ticket kan een agent
     # zelf heropenen; een slot niet).
+    if user["kind"] == "agent" and body.kind == "comment":
+        _require_readable_agent_comment(body.body_md)
     _require_unlocked(item, user, conn, body.body_md, body.kind)
     # Vraagmodule (BETON-219): opties horen alleen bij een 'question'; een lege
     # of dubbele optie is misbruik → 422. Iedereen mag een vraag STELLEN, maar
@@ -1922,6 +1937,8 @@ def update_comment(
     # Géén `body_md` meegeven: een edit is geen nieuw bericht en hoort niet in
     # de wachtrij.
     _require_unlocked(item, user, kind=comment["kind"])
+    if user["kind"] == "agent" and comment["kind"] == "comment":
+        _require_readable_agent_comment(body.body_md)
     if user["kind"] == "agent" and comment["kind"] == "question":
         _require_concise_agent_question(
             body.body_md, json.loads(comment["question_options"] or "null")

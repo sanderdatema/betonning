@@ -30,14 +30,17 @@ export default async function itemActions(page,base='http://127.0.0.1:5192') {
     assert((await decision.innerText()).includes(lang==='en'?'Waiting for your answer':'Wacht op jouw antwoord'),'Directed question absent');
     const blocked=page.locator('.card[data-ref="DEMO-2"]');
     assert((await blocked.innerText()).includes(lang==='en'?'Blocked by DEMO-3':'Geblokkeerd door DEMO-3'),'Blocker absent');
-    assert((await blocked.locator('.card-rel').first().innerText()).includes(lang==='en'?'blocked by':'geblokkeerd door'),'Relation label not localized');
-    assert((await page.locator('.card[data-ref="DEMO-3"]').innerText()).includes('@coding-agent'),'Queue absent');
+    assert((await blocked.locator('.card-rel').filter({hasText:'DEMO-3'}).innerText()).includes(lang==='en'?'blocked by':'geblokkeerd door'),'Relation label not localized');
+    assert(await page.locator('.card[data-ref="DEMO-3"] .avatar[title="@coding-agent"]').isVisible(),'Queue absent');
     assert(await page.locator('.card[data-ref="DEMO-4"] .item-action').count()===0,'Delivery falsely implies execution');
-    await blocked.getByRole('button',{name:lang==='en'?'1 other relations':'1 overige relaties',exact:true}).click();
+    await blocked.locator('.card-rel').filter({hasText:'DEMO-1'}).click();
+    await page.locator('.dw-title').filter({hasText:'Decision'}).waitFor();
+    await page.keyboard.press('Escape');await page.locator('.drawer-dialog').waitFor({state:'detached'});
+    await blocked.locator('.card-title').click();
     await page.locator('.drawer-dialog').waitFor();
     assert((await page.locator('.dw-title-area').innerText()).includes(lang==='en'?'Blocked by DEMO-3':'Geblokkeerd door DEMO-3'),'Drawer summary absent');
     await page.keyboard.press('Escape');await page.locator('.drawer-dialog').waitFor({state:'detached'});
-    await blocked.locator('.card-rel').first().click();
+    await blocked.locator('.card-rel').filter({hasText:'DEMO-3'}).click();
     await page.locator('.dw-title').filter({hasText:'Queued task'}).waitFor();
     await page.keyboard.press('Escape');
   }

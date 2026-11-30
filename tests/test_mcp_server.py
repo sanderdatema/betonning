@@ -1134,11 +1134,17 @@ def test_propose_guardrail_places_a_concept(mcp_env):
     assert fresh["comments"] == []
 
 
-@pytest.mark.parametrize("body, warns", [("x" * 801, True), ("Korte samenvatting.\n\n" + "x" * 801, False), ("x" * 800, False)])
-def test_lange_agent_comment_krijgt_samenvattingshint(agent_env, body, warns):
-    ref = _run(mcp_server.create_item("SOS", "Uitleg", plan_md="Stappen"))["ref"]
+def test_long_agent_comment_requires_summary_and_folded_details(agent_env):
+    ref = _run(mcp_server.create_item("SOS", "Report", plan_md="Review"))["ref"]
+    wall = "x" * 801
+    with pytest.raises(RuntimeError, match="422"):
+        _run(mcp_server.comment_item(ref, wall))
+    assert _run(mcp_server.get_item(ref))["comments"] == []
+    body = "Review complete.\n\n<details><summary>Evidence</summary>\n\n" + wall + "\n\n</details>"
     comment = _run(mcp_server.comment_item(ref, body))
-    assert ("samenvatting" in comment.get("warning", "")) is warns
+    assert comment["body_md"] == body
+    with pytest.raises(RuntimeError, match="422"):
+        _run(mcp_server.edit_comment(ref, comment["id"], wall))
 
 
 def test_human_lange_comment_geen_samenvattingshint(agent_env):
@@ -1163,13 +1169,6 @@ def test_update_item_geeft_handover_door(agent_env, monkeypatch):
     assert _run(mcp_server.get_item(ref))["comments"][0]["body_md"] == "**Nodig van @person:** Wil je de knop testen?"
     question = _run(mcp_server.ask_question(ref, "Werkt de knop?"))
     assert question["kind"] == "question"
-
-
-def test_plan_en_samenvattingshint_blijven_beide_bewaard(agent_env):
-    ref = _run(mcp_server.create_item("SOS", "Uitleg"))["ref"]
-    comment = _run(mcp_server.comment_item(ref, "x" * 900))
-    assert "plan_md" in comment["warning"]
-    assert "samenvatting" in comment["warning"]
 
 
 # --- BETON-466: mute_item / unmute_item -----------------------------------
