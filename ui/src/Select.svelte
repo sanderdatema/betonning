@@ -33,6 +33,7 @@
     action = false,
     searchable = false,
     searchLabel = "",
+    onopen,
   } = $props();
 
   const EMPTY = "__betonning_empty__";
@@ -90,7 +91,13 @@
 </script>
 
 {#if searchable}
-  <Popover.Root bind:open onOpenChange={(next) => { if (next) { query = ""; active = 0; } }}>
+  <Popover.Root bind:open onOpenChange={(next) => {
+    if (next) {
+      query = "";
+      active = 0;
+      onopen?.();
+    }
+  }}>
     <Popover.Trigger class={`select-trigger ${klass}`.trim()} aria-label={ariaLabel} {id} {title} {disabled}>
       <span class="select-trigger-label">{selectedLabel}</span>
       <ChevronDown size={16} aria-hidden="true" />
@@ -126,7 +133,10 @@
               onclick={() => choose(o)}
             >
               <span class="select-check">{#if toInner(o.value) === toInner(value)}<Check size={14} aria-hidden="true" />{/if}</span>
-              {o.label}
+              <span class="option-label">{o.label}</span>
+              {#if o.marker}
+                <span class="option-marker" role="img" aria-label={o.marker} title={o.marker}></span>
+              {/if}
             </button>
           {/snippet}
           {#each searchOptions as o (o.value)}{@render option(o)}{/each}
@@ -209,6 +219,14 @@
     font-weight: 400;
   }
   .searchable-options .select-item[aria-selected="true"] { font-weight: 600; }
+  .option-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .option-marker {
+    margin-inline-start: auto;
+    flex: 0 0 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
   .searchable-options .search-active { background: var(--surface-2); }
   .search-empty { margin: var(--space-2); color: var(--text-tertiary); }
 </style>

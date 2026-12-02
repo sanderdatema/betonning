@@ -84,6 +84,21 @@ def serialize(row: sqlite3.Row) -> dict:
     }
 
 
+def with_todo_or_backlog(conn: sqlite3.Connection) -> set[int]:
+    rows = conn.execute(
+        f"""SELECT p.id
+            FROM projects p
+            WHERE p.archived_at IS NULL AND EXISTS (
+                SELECT 1 FROM items i
+                JOIN states s ON s.id = i.state_id
+                WHERE i.project_id = p.id AND i.archived_at IS NULL
+                  AND s.name IN ('todo', 'backlog')
+                  AND {states_repo.state_open_sql('s')}
+            )""",
+    )
+    return {row["id"] for row in rows}
+
+
 def auto_lock_enabled(conn: sqlite3.Connection, project_id: int) -> bool:
     row = conn.execute(
         "SELECT auto_lock_enabled FROM projects WHERE id = ?", (project_id,)

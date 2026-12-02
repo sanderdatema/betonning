@@ -19,6 +19,32 @@ def test_create_and_list_project(client, auth):
     assert [p["key"] for p in r.json()] == ["SOS"]
 
 
+def test_projects_mark_todo_or_backlog(client, auth):
+    _make_project(client, auth)
+
+    def has_work():
+        return client.get("/api/v1/projects", headers=auth).json()[0]["has_todo_or_backlog"]
+
+    def add_item(state):
+        response = client.post(
+            "/api/v1/projects/SOS/items",
+            json={"title": "Example ticket", "state": state},
+            headers=auth,
+        )
+        assert response.status_code == 201
+        return response.json()["ref"]
+
+    add_item("deferred")
+    add_item("done")
+    assert has_work() is False
+
+    for state in ("todo", "backlog"):
+        ref = add_item(state)
+        assert has_work() is True
+        assert client.delete(f"/api/v1/items/{ref}", headers=auth).status_code == 204
+        assert has_work() is False
+
+
 def test_create_project_requires_auth(client):
     r = client.post("/api/v1/projects", json={"key": "X", "name": "X"})
     assert r.status_code == 401

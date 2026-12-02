@@ -10,7 +10,13 @@ import { isQuiet } from "./overview.js";
 // hoofdletters/cijfers).
 export const OVERVIEW_VALUE = "__overview__";
 
-const toOption = (p) => ({ value: p.key, label: `${p.key} — ${p.name}` });
+const toOption = (p, locale) => ({
+  value: p.key,
+  label: `${p.key} — ${p.name}`,
+  ...(p.has_todo_or_backlog && !p.archived_at
+    ? { marker: translate(locale, "project.pendingWork") }
+    : {}),
+});
 
 // Stil-regel is die van het Overzicht (BETON-475). Het geopende project blijft
 // in de actieve groep, anders verdwijnt de huidige keuze naar onderaan. Een
@@ -31,7 +37,7 @@ function splitQuiet(projects, current, now) {
 export function projectPickerOptions(projects, current = null, now = Date.now(), locale = "nl") {
   return [
     { value: OVERVIEW_VALUE, label: translate(locale, "project.overview") },
-    ...splitQuiet(projects, current, now).active.map(toOption),
+    ...splitQuiet(projects, current, now).active.map((p) => toOption(p, locale)),
   ];
 }
 
@@ -39,8 +45,8 @@ export function projectPickerOptions(projects, current = null, now = Date.now(),
 export function projectPickerGroups(projects, current = null, now = Date.now(), locale = "nl") {
   const { quiet, archived } = splitQuiet(projects, current, now);
   return [
-    ...(quiet.length ? [{ label: translate(locale, "project.quiet"), options: quiet.map(toOption) }] : []),
-    ...(archived.length ? [{ label: translate(locale, "projects.archived"), options: archived.map(toOption) }] : []),
+    ...(quiet.length ? [{ label: translate(locale, "project.quiet"), options: quiet.map((p) => toOption(p, locale)) }] : []),
+    ...(archived.length ? [{ label: translate(locale, "projects.archived"), options: archived.map((p) => toOption(p, locale)) }] : []),
   ];
 }
 

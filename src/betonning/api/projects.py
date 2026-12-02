@@ -55,8 +55,10 @@ def list_projects(
     if allowed is not None:
         rows = [row for row in rows if row["key"] in allowed]
     activity = overview_repo.last_activity(conn)
+    with_work = projects_repo.with_todo_or_backlog(conn)
     for r in rows:
         r["last_activity_at"] = activity.get(r["id"])
+        r["has_todo_or_backlog"] = r["id"] in with_work
     return rows
 
 

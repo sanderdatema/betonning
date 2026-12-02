@@ -755,11 +755,18 @@
     );
   }
 
+  function refreshProjects() {
+    const session = me;
+    api.projects(true).then((all) => {
+      if (me === session) projects = all;
+    }).catch(() => {});
+  }
+
   function onLiveEvent(event) {
     // De open drawer luistert op liveTick — altijd tikken, óók als het board
     // zelf niet wijzigt (de drawer kan een cross-project ticket tonen).
     liveTick += 1;
-    if (event?.type?.startsWith("project.")) api.projects(true).then((all) => { projects = all; }).catch(() => {});
+    if (event?.type?.startsWith("project.")) refreshProjects();
     if (event && sideEffectRelevant(event.type)) refreshSideEffectsSoon();
 
     if (canApplyIncremental()) {
@@ -1527,6 +1534,7 @@
         value={projectPickerValue(activeView, current)}
         options={projectPickerOptions(projects, current, undefined, $locale)}
         groups={projectPickerGroups(projects, current, undefined, $locale)}
+        onopen={refreshProjects}
         onchange={pickProject}
       />
     </div>
