@@ -276,7 +276,7 @@ def test_create_item_agent_without_plan_gets_next_step(agent_env):
     """BETON-430: een agent die zonder plan_md aanmaakt krijgt een herinnering."""
     item = _run(mcp_server.create_item("SOS", "Zonder plan"))
     assert 'update_item("SOS-1", plan_md=' in item["next_step"]
-    assert "BETON-301" in item["next_step"]
+    assert "change_reason" in item["next_step"]
 
 
 def test_create_item_agent_with_plan_gets_no_next_step(agent_env):
@@ -294,9 +294,22 @@ def test_first_comment_on_own_planless_ticket_warns_agent(agent_env):
     ref = _run(mcp_server.create_item("SOS", "Eigen"))["ref"]
     first = _run(mcp_server.comment_item(ref, "eerste"))
     assert "plan_md" in first["warning"]
-    assert "BETON-301" in first["warning"]
+    assert "expected_content_revision" in first["warning"]
     second = _run(mcp_server.comment_item(ref, "tweede"))
     assert "warning" not in second
+
+
+def test_agent_revision_after_comment(agent_env):
+    ref = _run(mcp_server.create_item("SOS", "Task", plan_md="Original"))["ref"]
+    _run(mcp_server.comment_item(ref, "Reviewed"))
+    version = _run(mcp_server.get_item(ref))["content_revision"]
+    _run(mcp_server.update_item(
+        ref, plan_md="Corrected", expected_content_revision=version,
+        change_reason="Correct a typo",
+    ))
+    latest = _run(mcp_server.list_item_revisions(ref))["revisions"][0]
+    assert latest["changes"]["plan_md"] == {"from": "Original", "to": "Corrected"}
+    assert latest["reason"] == "Correct a typo"
 
 
 def test_first_comment_with_plan_does_not_warn(agent_env):
@@ -978,7 +991,7 @@ def test_list_items_docstring_advertises_has_plan():
 
 def test_update_item_docstring_advertises_plan_field():
     """update_item is waar plan_md daadwerkelijk gezet wordt — de docstring moet
-    het BETON-218-veld en de BETON-301-lock uitleggen."""
+    het planveld en de revisiecontrole uitleggen."""
     doc = mcp_server.update_item.__doc__ or ""
     assert "plan_md" in doc
     assert "get_plan" in doc

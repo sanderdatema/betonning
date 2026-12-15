@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from typing import NotRequired, TypedDict
@@ -188,6 +189,7 @@ def serialize(
         "seq": row["seq"],
         "title": row["title"],
         "description_md": row["description_md"],
+        "content_revision": row["content_revision"],
         "state": state,
         "priority": row["priority"],
         # BETON-311: werklast (hoeveel tokens); leeg = nog niet geschat.
@@ -715,6 +717,7 @@ _PATCHABLE = {
     "due_date": "due_date",
     "deferred_from_state_id": "deferred_from_state_id",
     "plan_md": "plan_md",
+    "content_revision": "content_revision",
 }
 
 
@@ -1621,3 +1624,27 @@ def get_required(conn: sqlite3.Connection, row_id: int) -> sqlite3.Row:
     if row is None:
         raise LookupError("Item ontbreekt na de verwachte bewerking")
     return row
+
+
+def record_content_revision(
+    conn: sqlite3.Connection, *, item_id: int, revision: int, actor_id: int,
+    reason: str, changes: dict,
+) -> None:
+    """Keep old and new text in the same transaction as the item update."""
+    conn.execute(
+        "INSERT INTO item_content_revisions (item_id, revision, actor_id, reason, changes) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (item_id, revision, actor_id, reason, json.dumps(changes)),
+    )
+
+
+def content_revisions(conn: sqlite3.Connection, item_id: int) -> list[dict]:
+    return [
+        {"revision": row["revision"], "actor": handle_of(conn, row["actor_id"]),
+         "created_at": row["created_at"], "reason": row["reason"],
+         "changes": json.loads(row["changes"])}
+        for row in conn.execute(
+            "SELECT * FROM item_content_revisions WHERE item_id = ? ORDER BY revision DESC",
+            (item_id,),
+        )
+    ]

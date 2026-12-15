@@ -240,19 +240,11 @@ def list_for_item(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
 
 
 def count_for_item(conn: sqlite3.Connection, item_id: int) -> int:
-    """Aantal comments op één item (BETON-301/302), voor de omschrijving/plan-
-    lock en de noodstop-drempel.
+    """Discussiecomments die reden en revisiecontrole voor agentedits vereisen.
 
-    Telt ALLE comments mee, ook vragen (`kind='question'`) — zodra er íets van
-    een gesprek is, is de omschrijving publiek geworden en is een stille
-    herschrijving even verwarrend als bij een gewone comment.
-
-    **Uitzondering: comments van de `triage`-user tellen niet mee.** Triage
-    plaatst vaak al binnen seconden na aanmaken een automatische classificatie-
-    comment (BETON-189) — dat is geen discussie, en zou anders de BETON-218-
-    planworkflow (plan_md zetten ná aanmaken) op zowat elk getriaged item
-    blokkeren nog vóórdat er ooit een plan geschreven is. Een echte reactie
-    van een mens of een andere agent bevriest wél."""
+    Vragen tellen mee; automatische classificaties van `triage` niet.
+    Deze telling staat los van de noodstop: die telt alleen geklets.
+    """
     row = conn.execute(
         "SELECT COUNT(*) AS n FROM comments c "
         "LEFT JOIN users u ON u.id = c.author_id "
@@ -266,7 +258,7 @@ def count_chatter(conn: sqlite3.Connection, item_id: int) -> int:
     """Aantal comments dat meetelt voor de **noodstop** (BETON-302/339).
 
     Bewust géén hergebruik van `count_for_item`: die telt voor de BETON-301-
-    bevriezing van omschrijving/plan, en dáár tellen vragen wél mee (zie de
+    revisiecontrole van omschrijving/plan, en dáár tellen vragen wél mee (zie de
     docstring hierboven — zodra er iets van een gesprek is, is de omschrijving
     publiek geworden). Eén functie voor beide zou betekenen dat een wijziging
     aan de ene poort de andere stilzwijgend meeverzet.

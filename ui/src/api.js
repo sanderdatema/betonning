@@ -253,6 +253,7 @@ export const api = {
   item: (ref) => req("GET", `/items/${ref}`),
   // Plan/handover (BETON-218): apart, lazy — zit niet in de item-serialisatie.
   getPlan: (ref) => req("GET", `/items/${ref}/plan`),
+  contentRevisions: (ref) => req("GET", `/items/${ref}/revisions`),
   // Volgers + per-item mute (BETON-245): afgeleide subscribers-union (assignee +
   // eerdere participants + subscribe_all) elk met een muted-vlag; muten haalt een
   // user uit de fanout van dít item.

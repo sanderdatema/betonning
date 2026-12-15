@@ -246,6 +246,7 @@
     error = "";
     loading = true;
     await loadLatest(ref);
+    if (showPlan && !editingPlan) await loadPlan();
   }
 
   $effect(() => {
@@ -271,6 +272,8 @@
     // Plan-state hoort bij het vorige item (BETON-218) — reset en laad lazy.
     showPlan = false;
     planMd = null;
+    revisions = null;
+    openRevision = null;
     editingPlan = false;
     // Guardrail-formulier hoort bij het vorige item (BETON-420).
     editingGuardrail = false;
@@ -316,14 +319,14 @@
   $effect(() => {
     if (liveTick !== lastLive) {
       lastLive = liveTick;
-      if (item && !editingTitle && !editingDesc && editingCommentId == null) load();
+      if (item && !editingTitle && !editingDesc && !editingPlan && editingCommentId == null) load();
     }
   });
 
   let quickHandoffs = $derived(handoffTargets(item, me, users, quickAssignmentSelection(me?.handle, $quickAssignmentPreferences)));
   let triageNote = $derived(triagePendingNote(item, $locale));
 
-  async function patch(body) {
+  async function patch(body, contentRevision = item?.content_revision) {
     if (projectReadOnly) return;
     // Optimistische property-edit (BETON-62): pas de lokale state meteen aan en
     // draai terug bij een fout — zelfde patroon als applyMove op het board.
@@ -333,15 +336,21 @@
     // Optimistic concurrency (BETON-44): stuur het gelezen updated_at mee zodat
     // de server een tussentijdse wijziging van iemand anders detecteert.
     try {
-      await api.updateItem(ref, withPrecondition(body, prev));
+      const contentEdit = "description_md" in body || "plan_md" in body;
+      await api.updateItem(ref, contentEdit
+        ? { ...body, expected_content_revision: contentRevision }
+        : withPrecondition(body, prev));
       await load();
       onchanged?.();
+      return true;
     } catch (e) {
       const conflict = conflictMessage(e, $locale);
       if (conflict) {
         // Iemand anders was ons voor; herlaad de verse versie en waarschuw.
-        error = conflict;
         await load();
+        if ("description_md" in body) descRevision = item?.content_revision;
+        if ("plan_md" in body) await loadPlan();
+        error = conflict;
         onchanged?.();
       } else {
         error = e.message;
@@ -350,6 +359,7 @@
     } finally {
       busy = false;
     }
+    return false;
   }
 
   function startTitle() {
@@ -366,19 +376,41 @@
     editingTitle = false;
   }
 
+  let descRevision = $state(null);
+  let planRevision = $state(null);
+  let revisions = $state(null);
+  let openRevision = $state(null);
+  let revisionError = $state("");
+
+  async function toggleRevision(revision) {
+    if (openRevision === revision) { openRevision = null; return; }
+    openRevision = revision;
+    revisions = null;
+    revisionError = "";
+    const target = ref;
+    try {
+      const result = await api.contentRevisions(target);
+      if (target === ref) revisions = result.revisions;
+    } catch (e) {
+      if (target === ref) revisionError = e.message;
+    }
+  }
+
   function startDesc() {
     if (projectReadOnly) return;
     descDraft = item.description_md || "";
+    descRevision = item.content_revision;
     editingDesc = true;
     descMentionMatches = [];
     descHashMatches = [];
   }
   async function saveDesc() {
-    editingDesc = false;
     descPicker.closeHash();
     descMentionMatches = [];
     descHashMatches = [];
-    if (descDraft !== (item.description_md || "")) await patch({ description_md: descDraft });
+    if (descDraft === (item.description_md || "") || await patch({ description_md: descDraft }, descRevision)) {
+      editingDesc = false;
+    }
   }
   // --- Plan/handover (BETON-218): lazy geladen, standaard ingeklapt ---------
   let showPlan = $state(false);
@@ -390,7 +422,12 @@
   async function loadPlan() {
     planLoading = true;
     try {
-      planMd = (await api.getPlan(ref)).plan_md;
+      const target = ref;
+      const plan = await api.getPlan(target);
+      if (ref !== target) return false;
+      planMd = plan.plan_md;
+      planRevision = plan.content_revision;
+      return true;
     } catch (e) {
       error = e.message;
     } finally {
@@ -405,18 +442,19 @@
   }
   async function startPlanEdit() {
     if (projectReadOnly) return;
-    if (item.has_plan && planMd == null) await loadPlan();
+    if (!(await loadPlan())) return;
     planDraft = planMd || "";
     editingPlan = true;
   }
   async function savePlan() {
     if (projectReadOnly) return;
-    editingPlan = false;
     const next = planDraft.trim();
-    if (next === (planMd || "")) return;
-    await patch({ plan_md: next });
-    planMd = next || null;
-    showPlan = Boolean(next);
+    if (next === (planMd || "")) { editingPlan = false; return; }
+    if (await patch({ plan_md: next }, planRevision)) {
+      editingPlan = false;
+      planMd = next || null;
+      showPlan = Boolean(next);
+    }
   }
   // Klik op het gerenderde plan = bewerken (zelfde idioom als titel/omschrijving,
   // zelfde selectie-guard als onDescClick, BETON-415).
@@ -3102,6 +3140,27 @@
                   {describeEvent(e, $locale)}
                   <span class="tl-time" title={absoluteTime(e.created_at, $locale)}>· {formatTimestamp(e.created_at, undefined, $locale)}</span>
                 </button>
+              {:else if e.payload?.content_revision}
+                <div class="tl-line">
+                  <span class="tl-actor">@{e.actor ?? "?"}</span>
+                  {describeEvent(e, $locale)}
+                  <span class="tl-time" title={absoluteTime(e.created_at, $locale)}>· {formatTimestamp(e.created_at, undefined, $locale)}</span>
+                  {#if e.payload.content_revision.reason} · {$uiText("detail.reason")}: {e.payload.content_revision.reason}{/if}
+                  <button class="tl-linkish" aria-expanded={openRevision === e.payload.content_revision.to} onclick={() => toggleRevision(e.payload.content_revision.to)}>{$uiText("detail.revisionDetails")}</button>
+                  {#if openRevision === e.payload.content_revision.to}
+                    {@const revision = revisions?.find(r => r.revision === e.payload.content_revision.to)}
+                    {#if revision}
+                      {#each Object.entries(revision.changes) as [field, change]}
+                        <div class="revision-content">
+                          <strong>{$uiText(field === "plan_md" ? "detail.plan" : "detail.description")}</strong>
+                          <div>{$uiText("detail.previous")}:</div><pre>{change.from || "—"}</pre>
+                          <div>{$uiText("detail.new")}:</div><pre>{change.to || "—"}</pre>
+                        </div>
+                      {/each}
+                    {:else if revisionError}<div>{revisionError}</div>
+                    {:else if revisions}<div>{$uiText("detail.revisionMissing")}</div>{/if}
+                  {/if}
+                </div>
               {:else}
                 <span class="tl-line">
                   <span class="tl-actor">@{e.actor ?? "?"}</span>
@@ -4286,6 +4345,7 @@
     flex: none;
   }
   /* Event-regel: compacte, één-regelige activiteit tussen de comments. */
+  .revision-content pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 4px 0 8px; }
   .tl-event {
     display: flex;
     align-items: center;

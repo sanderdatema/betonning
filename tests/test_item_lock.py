@@ -554,9 +554,9 @@ def test_plain_comment_on_locked_item_is_still_blocked(client, auth, conn, proje
     assert _comment(client, headers, "gewoon iets").status_code == 409
 
 
-def test_questions_still_freeze_description(client, auth, conn, project):
-    """Regressie op BETON-301: voor de bevriezing van omschrijving/plan tellen
-    vragen wél mee. `count_chatter` mag die poort niet meeverzetten."""
+def test_questions_require_revision_metadata(client, auth, conn, project):
+    """Vragen tellen als discussie: een agent moet revisie en reden meesturen.
+    `count_chatter` mag die poort niet meeverzetten."""
     headers = _agent_headers(conn)
     client.patch("/api/v1/items/SOS-1", json={"assignee": "person"}, headers=auth)
     _ask(client, headers, "@person een vraag?")

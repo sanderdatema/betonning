@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..outbound import outbound
+from ..api_error_codes import CATALOG
 
 import json
 import re
@@ -353,7 +354,18 @@ def get_plan(
     item-serialisatie (die adverteert alleen ``has_plan``). Zetten/wissen gaat
     via ``PATCH /items/{ref}`` met ``plan_md``."""
     item = _require_item(conn, ref)
-    return {"plan_md": item["plan_md"]}
+    return {"plan_md": item["plan_md"], "content_revision": item["content_revision"]}
+
+
+@router.get("/items/{ref}/revisions")
+def list_content_revisions(
+    ref: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    _: sqlite3.Row = Depends(current_user),
+) -> dict:
+    """Previous/replacement text, protected by the same scope as item detail."""
+    item = _require_item(conn, ref)
+    return {"revisions": items_repo.content_revisions(conn, item["id"])}
 
 
 @router.get("/items/{ref}/subscribers")
@@ -1516,6 +1528,12 @@ def apply_item_update(
     *, if_match: str | None = None, within_transaction: bool = False,
 ) -> dict:
     """Reuse item guards, events and lifecycle inside an enclosing operation."""
+    # Lock before reading: concurrent editors cannot validate the same old text.
+    if not within_transaction and {"description_md", "plan_md"} & body.model_fields_set:
+        with db_module.transaction(conn):
+            return apply_item_update(
+                conn, ref, body, user, if_match=if_match, within_transaction=True,
+            )
     item = _require_item(conn, ref)
     project = conn.execute(
         "SELECT * FROM projects WHERE id = ?", (item["project_id"],)
@@ -1523,7 +1541,13 @@ def apply_item_update(
 
     data = body.model_dump(exclude_unset=True)
     handover = data.pop("handover_md", None)
+    expected_revision = data.pop("expected_content_revision", None)
+    change_reason = data.pop("change_reason", None)
     old = items_repo.serialize(conn, item)
+    if expected_revision is not None and expected_revision != item["content_revision"]:
+        raise HTTPException(status_code=409, detail={
+            "message": CATALOG["content_revision_stale"]["nl"], "item": old,
+        })
 
     # Optimistic concurrency (BETON-44): de If-Match-header wint van het body-veld.
     # Zonder precondition blijft het gedrag last-writer-wins (backwards compatible).
@@ -1642,23 +1666,19 @@ def apply_item_update(
                     },
                 )
 
-    # BETON-301: zodra een ticket comments heeft, liggen omschrijving en plan
-    # vast — daarna gaat alles via comments. Alleen relevant bij een échte
-    # wijziging (na de no-op-return hierboven), en alleen voor agents; een mens
-    # moet een ticket kunnen blijven corrigeren.
-    if (
-        user["kind"] == "agent"
-        and ("description_md" in changed or plan_changed)
-        and comments_repo.count_for_item(conn, item["id"]) > 0
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": (
-                    "Dit ticket heeft al comments; omschrijving en plan liggen "
-                    "vast. Zet aanvullingen in een comment."
-                ),
-            },
+    content_changed = "description_md" in changed or plan_changed
+    if content_changed:
+        _require_unlocked(item, user)
+        if (
+            user["kind"] == "agent"
+            and comments_repo.count_for_item(conn, item["id"]) > 0
+            and (not change_reason or expected_revision is None)
+        ):
+            raise HTTPException(status_code=409, detail={
+                "message": CATALOG["content_revision_required"]["nl"],
+            })
+        change_reason = change_reason or outbound(
+            "content_revision.human" if user["kind"] == "human" else "content_revision.initial"
         )
 
     # BETON-191/194: als iemand het item aan een ander (mens of agent) overdraagt
@@ -1722,6 +1742,8 @@ def apply_item_update(
         fields["deferred_until"] = deferred_val
     if plan_changed:
         fields["plan_md"] = plan_val
+    if content_changed:
+        fields["content_revision"] = item["content_revision"] + 1
     if implicit_defer_state:
         fields["state_id"] = _resolve_state_id(conn, project, "deferred")
     if implicit_undefer_state:
@@ -1780,6 +1802,18 @@ def apply_item_update(
         payload_keys.append("state")
 
     with nullcontext() if within_transaction else db_module.transaction(conn):
+        if content_changed:
+            content_changes = {}
+            if "description_md" in changed:
+                content_changes["description_md"] = {
+                    "from": item["description_md"], "to": fields["description_md"],
+                }
+            if plan_changed:
+                content_changes["plan_md"] = {"from": item["plan_md"], "to": plan_val}
+            items_repo.record_content_revision(
+                conn, item_id=item["id"], revision=fields["content_revision"],
+                actor_id=user["id"], reason=change_reason, changes=content_changes,
+            )
         updated = items_repo.update(conn, item["id"], fields)
         assert updated is not None
         if labels_changed:
@@ -1798,6 +1832,11 @@ def apply_item_update(
         # event-log en de webhook-payloads op.
         if plan_changed:
             payload["plan_md"] = {"changed": True, "cleared": plan_val is None}
+        if content_changed:
+            payload["content_revision"] = {
+                "from": item["content_revision"], "to": fields["content_revision"],
+                "reason": change_reason, "fields": list(content_changes),
+            }
         if handover_body:
             note = comments_repo.create(
                 conn, item_id=item["id"], author_id=user["id"], body_md=handover_body

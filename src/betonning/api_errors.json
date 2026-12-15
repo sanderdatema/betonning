@@ -511,10 +511,6 @@
     "nl": "Er staat een open vraag voor een mens op dit ticket, dus het blijft aan die mens toegewezen tot de vraag beantwoord is. Het ticket komt na het antwoord vanzelf terug; zet de toewijzing niet zelf terug.",
     "en": "This ticket has an open question for a person and remains assigned to them until they answer. The assignment returns automatically afterwards; do not change it yourself."
   },
-  "ticket_content_fixed": {
-    "nl": "Dit ticket heeft al comments; omschrijving en plan liggen vast. Zet aanvullingen in een comment.",
-    "en": "This ticket already has comments; its description and plan are fixed. Add further information in a comment."
-  },
   "open_question_close_forbidden": {
     "nl": "Er staat nog een open vraag op dit ticket (comment {id}: {question}). Is het antwoord elders gekomen, trek hem dan in met `withdraw_question`; anders wacht op het antwoord.",
     "en": "This ticket still has an open question (comment {id}: {question}). If it was answered elsewhere, withdraw it with `withdraw_question`; otherwise wait for the answer."
@@ -846,5 +842,13 @@
   "column_count_changed": {
     "nl": "Het aantal tickets in deze kolom is gewijzigd; controleer de bevestiging opnieuw",
     "en": "The ticket count changed; review the confirmation again"
+  },
+  "content_revision_required": {
+    "en": "After discussion, provide change_reason and expected_content_revision. Revisions do not authorize changes to approved scope or human decisions.",
+    "nl": "Geef na discussie change_reason en expected_content_revision mee. Revisies geven geen toestemming om goedgekeurde scope of menselijke besluiten te wijzigen."
+  },
+  "content_revision_stale": {
+    "en": "Content revision is stale; reload the current text before editing.",
+    "nl": "De inhoudsrevisie is verouderd; laad de actuele tekst voordat je bewerkt."
   }
 }

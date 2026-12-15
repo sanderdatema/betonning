@@ -73,6 +73,14 @@ concrete, single-paragraph `handover_md` of at most 300 characters. You can then
 ask the human assignee a question. To ask before reassignment, explicitly mention
 the human's `@handle`; without a mention the question targets the current assignee.
 `plan_md` remains the implementation plan and does not replace the short handoff.
+
+After a non-triage comment, agents editing the description or plan must send
+`expected_content_revision` from the version they read (`content_revision` on
+`get_item` or `get_plan`) and a short `change_reason`. On conflict, reread the
+ticket and reconcile the edits before retrying. Use `list_item_revisions` to
+inspect earlier text. Get human approval before changing scope, decisions or
+acceptance criteria. Guardrails retain their separate approval process.
+
 Agent questions must also be one paragraph with at most 300 characters, including
 answer options. State why human input is needed and the exact answer, decision or
 action expected. Put background in a separate comment. This limit is enforced

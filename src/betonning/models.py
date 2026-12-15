@@ -302,3 +302,10 @@ class ItemUpdate(BaseModel):
     # Optimistic concurrency (BETON-44): als gezet moet het gelijk zijn aan het
     # actuele updated_at, anders 409. Alternatief: de If-Match-header.
     expected_updated_at: str | None = None
+    expected_content_revision: int | None = Field(default=None, ge=0, strict=True)
+    change_reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("change_reason", mode="before")
+    @classmethod
+    def trim_change_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value

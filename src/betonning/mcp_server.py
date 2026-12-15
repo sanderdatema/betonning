@@ -343,14 +343,13 @@ async def get_plan(ref: str, ctx: Context | None = None) -> dict:
 _NO_PLAN_NEXT_STEP = (
     "Dit ticket heeft nog GEEN plan. Zet het nu: update_item(\"{ref}\", "
     "plan_md=...) met stappen, te wijzigen bestanden, tests, verificatie en "
-    "commit-granulariteit. Doe het vóór de eerste comment: daarna ligt plan_md "
-    "vast (BETON-301)."
+    "commit-granulariteit. Na discussie zijn change_reason en "
+    "expected_content_revision nodig."
 )
 
 _NO_PLAN_COMMENT_WARNING = (
-    "Dit is de eerste comment op een ticket dat jij aanmaakte zonder plan. "
-    "plan_md ligt nu vast (BETON-301) en kan door een agent niet meer gezet "
-    "worden; laat een mens het plan aanvullen als het nodig is. "
+    "Dit is de eerste comment op je ticket zonder plan. Lees get_item en geef "
+    "bij plan_md ook change_reason en expected_content_revision mee. "
     "Maak een volgend ticket mét plan_md in de create_item-call zelf."
 )
 
@@ -405,7 +404,7 @@ async def create_item(
 
     ``plan_md``: geef het plan (stappen, bestanden, tests, verificatie, commits)
     mee in deze call; zonder plan bevat het antwoord een ``next_step``. De
-    omschrijving is wat/waarom, het plan is hoe (BETON-301: daarna ligt het vast).
+    omschrijving is wat/waarom, het plan is hoe.
     """
     body: dict = {"title": title, "description_md": description_md}
     if state is not None:
@@ -459,6 +458,8 @@ async def update_item(
     deferred_until: str | None = None,
     due_date: str | None = None,
     plan_md: str | None = None,
+    expected_content_revision: int | None = None,
+    change_reason: str | None = None,
     handover_md: Annotated[str, Field(min_length=1, max_length=300)] | None = None,
     progress_percent: int | None | MISSING = MISSING,
     ctx: Context | None = None,
@@ -475,8 +476,11 @@ async def update_item(
     Agent → mens: geef ``handover_md`` mee (één alinea, max 300 tekens) of stel
     eerst een ``ask_question`` met een expliciete ``@handle`` van die mens.
     Zonder zo’n mention richt de vraag zich op de huidige assignee.
-    Na de eerste comment liggen ``description_md`` en
-    ``plan_md`` vast voor agents (409, BETON-301).
+    Na de eerste niet-triagecomment vereisen agentwijzigingen aan
+    ``description_md`` of ``plan_md`` een concrete ``change_reason`` en
+    ``expected_content_revision`` uit de gelezen ``content_revision``.
+    Lees bij conflict opnieuw. Vraag eerst toestemming voor scopewijzigingen.
+    Bekijk eerdere versies met ``list_item_revisions``.
     """
     body: dict = {}
     for key, value in (
@@ -492,6 +496,8 @@ async def update_item(
         ("deferred_until", deferred_until),
         ("due_date", due_date),
         ("plan_md", plan_md),
+        ("expected_content_revision", expected_content_revision),
+        ("change_reason", change_reason),
         ("handover_md", handover_md),
     ):
         if value is not None:
@@ -556,7 +562,7 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
     """
     async with _client(_resolve_key(ctx)) as client:
         # BETON-430: de eerste comment van een agent op een eigen ticket zonder
-        # plan legt plan_md vast (BETON-301) — dat melden we in het antwoord.
+        # plan maakt revisiecontrole verplicht bij een latere planaanpassing.
         # Triage-comments tellen niet mee (zelfde regel als count_for_item).
         no_plan_first = False
         me = await _me(client)
@@ -673,6 +679,12 @@ async def delete_comment(ref: str, comment_id: int, ctx: Context | None = None) 
         return await _call(
             client, "DELETE", f"/api/v1/items/{ref}/comments/{comment_id}"
         )
+
+
+async def list_item_revisions(ref: str, ctx: Context | None = None) -> dict:
+    """Lees eerdere wijzigingen aan omschrijving en plan met auteur, datum en reden."""
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/items/{ref}/revisions")
 
 
 async def list_item_activity(ref: str, ctx: Context | None = None) -> list[dict]:
@@ -1350,7 +1362,7 @@ opsommingen, korte koppen, backticks voor code/refs. Geen wall of text.
 (`plan_md` in de `create_item`-call zelf; elk ticket dat je aanmaakt krijgt een \
 plan): ordelijke stappen, te \
 wijzigen bestanden, tests, verificatie, commit-granulariteit — vóórdat er een \
-comment op staat (BETON-301 legt het daarna vast). **Pak je zelf een ticket op \
+comment op staat. Gebruik na discussie `change_reason` en `expected_content_revision` voor correcties binnen de afgesproken opdracht. **Pak je zelf een ticket op \
 en staat `has_plan` op true** (zie `get_item`/`list_items`)? Haal het plan eerst \
 op vóór je begint: `get_item(ref)` levert het plan inline mee als `plan_md` \
 (`get_plan(ref)` alleen voor een plan dat daar is afgekapt).
@@ -1422,6 +1434,7 @@ def build_server():
         edit_comment,
         delete_comment,
         list_item_activity,
+        list_item_revisions,
         list_project_activity,
         get_attachment,
         list_milestones,
