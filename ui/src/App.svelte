@@ -382,6 +382,7 @@
   let dragRef = $state(null);
   let dragoverCol = $state(null);
   let live = $state("offline");
+  const updateStatus = $derived($t(live === "live" ? "nav.live" : "nav.offline"));
   let liveTick = $state(0);
   let unsubscribe = null;
   let showArchived = $state(false); // archief-browser: toon gearchiveerde items (BETON-59)
@@ -1727,7 +1728,7 @@
       <!-- Avatar-menu: eigen instellingen, mijn tickets, thema, live, uitloggen. -->
       {#if me}
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger class="user-chip" title="Account" aria-label="Account (@{me.handle})">
+          <DropdownMenu.Trigger class="user-chip" title="Account (@{me.handle}) — {updateStatus}" aria-label="Account (@{me.handle}) — {updateStatus}">
             <Avatar handle={me.handle} avatarUrl={avatarMap.get(me.handle)} size={26} />
             <span class="live-dot user-live" class:on={live === "live"} aria-hidden="true"></span>
           </DropdownMenu.Trigger>
@@ -1752,7 +1753,7 @@
               </DropdownMenu.Item>
               <div class="tb-menu-status">
                 <span class="live-dot" class:on={live === "live"} aria-hidden="true"></span>
-                {$t(live === "live" ? "nav.live" : "nav.offline")}
+                {updateStatus}
               </div>
               <div class="tb-menu-sep" role="separator"></div>
               <DropdownMenu.Item class="tb-menu-item danger" onSelect={logout}>
