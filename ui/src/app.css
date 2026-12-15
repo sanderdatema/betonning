@@ -782,10 +782,8 @@ button.danger-quiet:hover {
   font-size: 0.9em;
 }
 .all-scope-empty .empty-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--on-accent, #fff);
+  color: var(--text-tertiary);
+  margin-bottom: 10px;
 }
 .recent-section {
   padding: 4px 12px 24px;
@@ -1989,14 +1987,6 @@ button.danger-quiet:hover {
   text-align: center;
   padding: 14vh 16px;
   gap: var(--space-2);
-}
-.empty-mark {
-  width: 48px;
-  height: 48px;
-  border-radius: 13px;
-  background: linear-gradient(140deg, var(--accent), var(--accent-hover));
-  box-shadow: var(--shadow-md);
-  margin-bottom: 10px;
 }
 .empty-title {
   font-size: var(--text-lg);

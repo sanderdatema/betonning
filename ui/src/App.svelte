@@ -2011,7 +2011,6 @@
     />
   {:else if !projects.length}
     <div class="empty">
-      <span class="empty-mark"></span>
       <p class="empty-title">{$t("empty.projects")}</p>
       <p class="muted">{$t("empty.firstProject")}</p>
       <button class="primary" onclick={() => openOverlay("newProject")}>
