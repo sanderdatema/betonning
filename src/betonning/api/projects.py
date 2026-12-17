@@ -370,7 +370,7 @@ def create_label(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     if user["kind"] == "agent" and body.name.strip().lower() in model_classes_repo.LEGACY_LABELS:
-        raise HTTPException(422, "Gebruik een werkklasse: routine, standaard of complex; geen modelnaam als label")
+        raise HTTPException(422, "Gebruik een werkklasse: routine, standaard, complex of zeer-complex; geen modelnaam als label")
     project = require_project(conn, key)
     if labels_repo.get_by_name(conn, project["id"], body.name) is not None:
         raise HTTPException(status_code=409, detail=f"Label bestaat al: {body.name}")

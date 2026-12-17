@@ -7,7 +7,7 @@
   import { mappingToRows, rowsToMapping, mappingChanged } from "./lib/modelClasses.js";
   import { Check, Cpu } from "@lucide/svelte";
 
-  let classes = $state(["routine", "standaard", "complex"]);
+  let classes = $state(["routine", "standaard", "complex", "zeer-complex"]);
   let rows = $state([]);
   let base = $state({});
   let error = $state("");

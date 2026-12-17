@@ -3003,7 +3003,7 @@
                               <div class="q-options">
                                 {#each qs.options as opt, i}
                                   <button class="q-opt-btn" disabled={projectReadOnly || (answerBusy)} onclick={() => pickOption(c.id, i)}>
-                                    {opt}
+                                    {opt}{#if opt === c.recommended_answer} <strong>· {$uiText("detail.recommended")}</strong>{/if}
                                   </button>
                                 {/each}
                               </div>
@@ -3020,6 +3020,11 @@
                                   oncancel={() => (pendingOption = null)}
                                 />
                               {/if}
+                            {:else if c.recommended_answer}
+                              <p style="white-space: pre-wrap; overflow-wrap: anywhere"><strong>{$uiText("detail.recommended")}</strong> · {c.recommended_answer}</p>
+                              <button class="primary sm" disabled={projectReadOnly || answerBusy} onclick={() => answerWith(c.id, textAnswer(c.recommended_answer))}>
+                                {$uiText("detail.useAnswer")}
+                              </button>
                             {/if}
                             <div class="q-freetext">
                               <AutoTextarea disabled={projectReadOnly}

@@ -749,14 +749,14 @@ def test_archive_project_unknown_raises(mcp_env):
 
 
 def test_list_create_delete_label(mcp_env):
-    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex", "zeer-complex"}
     created = _run(mcp_server.create_label("SOS", "bug", color="#e74c3c"))
     assert created["name"] == "bug"
     assert created["color"] == "#e74c3c"
     labels = _run(mcp_server.list_labels("SOS"))
-    assert [label_entry["name"] for label_entry in labels] == ["bug", "complex", "routine", "standaard"]
+    assert [label_entry["name"] for label_entry in labels] == ["bug", "complex", "routine", "standaard", "zeer-complex"]
     assert _run(mcp_server.delete_label("SOS", "bug")) == "Verwijderd: SOS/bug"
-    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex", "zeer-complex"}
 
 
 def test_delete_label_with_slash(mcp_env):
@@ -764,7 +764,7 @@ def test_delete_label_with_slash(mcp_env):
     for name in ("Kind/Bug", "Stream Deck/XL"):
         _run(mcp_server.create_label("SOS", name))
         assert _run(mcp_server.delete_label("SOS", name)) == f"Verwijderd: SOS/{name}"
-    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in _run(mcp_server.list_labels("SOS"))} == {"routine", "standaard", "complex", "zeer-complex"}
 
 
 def test_create_label_duplicate_raises(mcp_env):
@@ -898,16 +898,20 @@ def test_server_registers_all_tools(mcp_env):
 
 def test_ask_question_with_options(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Kleuren"))["ref"]
-    q = _run(mcp_server.ask_question(ref, "Rood of blauw?", options=["rood", "blauw"]))
+    q = _run(mcp_server.ask_question(
+        ref, "Rood of blauw?", options=["rood", "blauw"], recommended_answer="rood"
+    ))
     assert q["kind"] == "question"
     assert q["question_options"] == ["rood", "blauw"]
     fetched = _run(mcp_server.get_item(ref))
     assert fetched["comments"][0]["kind"] == "question"
+    assert fetched["comments"][0]["recommended_answer"] == "rood"
 
 
 def test_ask_free_text_question(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Open vraag"))["ref"]
-    q = _run(mcp_server.ask_question(ref, "Wat denk je?"))
+    q = _run(mcp_server.ask_question(ref, "Wat denk je?", recommended_answer="Doorgaan"))
+    assert q["recommended_answer"] == "Doorgaan"
     assert q["kind"] == "question"
     assert q["question_options"] is None
 
@@ -1439,7 +1443,7 @@ def test_get_item_model_for_you_null_voor_mens(mcp_env):
 
 def test_agent_krijgt_hint_bij_ontbrekende_werkklasse(agent_env):
     item = _run(mcp_server.create_item("SOS", "Taak", plan_md="Plan"))
-    assert "routine, standaard of complex" in item["next_step"]
+    assert "routine, standaard, complex of zeer-complex" in item["next_step"]
 
 
 def test_agent_mag_geen_modellabel_aanmaken(agent_env):

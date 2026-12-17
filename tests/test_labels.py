@@ -29,7 +29,7 @@ def test_duplicate_label_409(client, auth, project):
 def test_delete_label(client, auth, project):
     client.post("/api/v1/projects/SOS/labels", json={"name": "opus"}, headers=auth)
     assert client.delete("/api/v1/projects/SOS/labels/opus", headers=auth).status_code == 204
-    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex", "zeer-complex"}
 
 
 def test_delete_unknown_label_404(client, auth, project):
@@ -114,7 +114,7 @@ def test_label_with_slash_roundtrip(client, auth, project, name):
     assert r.status_code == 200
     assert r.json()["labels"] == []
     assert client.delete(f"/api/v1/projects/SOS/labels/{path}", headers=auth).status_code == 204
-    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex", "zeer-complex"}
     # ook ongeëncodeerd
     client.post("/api/v1/projects/SOS/labels", json={"name": name}, headers=auth)
     assert client.delete(f"/api/v1/projects/SOS/labels/{name}", headers=auth).status_code == 204

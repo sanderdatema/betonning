@@ -300,8 +300,8 @@
     "en": "Reopen the ticket before adding a handover note"
   },
   "work_class_required": {
-    "nl": "Gebruik een werkklasse: routine, standaard of complex; geen modelnaam als label",
-    "en": "Use a work class: routine, standaard or complex; do not use a model name as a label"
+    "nl": "Gebruik een werkklasse: routine, standaard, complex of zeer-complex; geen modelnaam als label",
+    "en": "Use a work class: routine, standaard, complex or zeer-complex; do not use a model name as a label"
   },
   "triage_disabled": {
     "nl": "Triage staat uit voor dit project; zet eerst opt-in aan.",

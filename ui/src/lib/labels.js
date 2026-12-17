@@ -215,10 +215,10 @@ export function agentTypeLabel(t, locale = "nl") {
 }
 
 // --- Modellabels (BETON-461, BETON-476) ---------------------------------------
-// De drie werkklassen routine/standaard/complex zeggen voor elke agent hoe zwaar
+// De werkklassen routine/standaard/complex/zeer-complex zeggen voor elke agent hoe zwaar
 // het werk is (welk model erbij hoort staat in de instellingen). Routing-
 // informatie, geen soort werk: op kaart en lijst muted tekst i.p.v. een chip.
-export const MODEL_CLASSES = ["routine", "standaard", "complex"];
+export const MODEL_CLASSES = ["routine", "standaard", "complex", "zeer-complex"];
 
 export function isModelLabel(name) {
   return MODEL_CLASSES.includes(String(name ?? "").toLowerCase());

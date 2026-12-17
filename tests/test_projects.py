@@ -425,7 +425,7 @@ def test_project_label_lookup_is_case_insensitive(client, auth):
     assert client.delete(
         "/api/v1/projects/SOS/labels/BUG", headers=auth
     ).status_code == 204
-    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex", "zeer-complex"}
 
 
 # --- Triage opt-in + backfill (fase 3, BETON-22) --------------------------
@@ -478,7 +478,7 @@ def test_create_and_delete_project_label(client, auth):
     ).status_code == 409
     # Verwijderen → weg uit de lijst.
     assert client.delete("/api/v1/projects/SOS/labels/bug", headers=auth).status_code == 204
-    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex"}
+    assert {label_entry["name"] for label_entry in client.get("/api/v1/projects/SOS/labels", headers=auth).json()} == {"routine", "standaard", "complex", "zeer-complex"}
 
 
 def test_delete_unknown_project_label_404(client, auth):

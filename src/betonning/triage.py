@@ -183,8 +183,9 @@ Velden:
 - model_label: de werkklasse van de taak, voor elke assignee hetzelfde: \
 "routine" (afgebakend en voorspelbaar, met bekende aanpak en weinig onzekerheid), \
 "standaard" (feature- en bugwerk met begrensd uitzoekwerk en bekende afhankelijkheden) \
-of "complex" (ambigue eisen, onzekere afhankelijkheden, lastige debugging of \
-ontwerpkeuzes die veel oordeel vragen). Het aantal bestanden is op zichzelf geen \
+"complex" (ambigue eisen, onzekere afhankelijkheden, lastige debugging of \
+ontwerpkeuzes die veel oordeel vragen), of "zeer-complex" (uitzonderlijk complexe \
+problemen met grote onzekerheid en bijzonder zwaarwegende ontwerpkeuzes). Het aantal bestanden is op zichzelf geen \
 reden om zwaarder te classificeren: een voorspelbare wijziging in veel bestanden \
 kan routine of standaard zijn; een kleine maar ambigue fout kan complex zijn. \
 Werkklasse gaat over onzekerheid, afhankelijkheden en vereist oordeel; workload \

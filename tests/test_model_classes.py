@@ -9,7 +9,7 @@ def test_get_seed_voor_iedereen(client, auth):
     r = client.get(H, headers=auth)
     assert r.status_code == 200
     d = r.json()
-    assert d["classes"] == ["routine", "standaard", "complex"]
+    assert d["classes"] == ["routine", "standaard", "complex", "zeer-complex"]
     assert d["mapping"]["claude"] == {
         "routine": "sonnet", "standaard": "sonnet", "complex": "opus"}
     assert d["mapping"]["codex"]["routine"] == "gpt-5.4-mini"
@@ -93,3 +93,15 @@ def test_hint_for_per_harnas(conn, project, client, auth):
     assert mc.hint_for(conn, item_id, "claude") == {"class": "complex", "model": "opus"}
     assert mc.hint_for(conn, item_id, "codex") == {"class": "complex", "model": "gpt-5.5"}
     assert mc.hint_for(conn, item_id, "smid") is None
+
+
+def test_very_complex_mapping_and_priority(client, auth, conn, project):
+    from betonning.repo import model_classes as mc
+
+    response = client.put(H, json={"mapping": {"codex": {"complex": "sol", "zeer-complex": "astra"}, "claude": {"zeer-complex": "fable"}}}, headers=auth)
+    assert response.status_code == 200
+    response = client.post("/api/v1/projects/SOS/items", json={"title": "x", "labels": ["complex", "zeer-complex"]}, headers=auth)
+    assert response.status_code == 201
+    item_id = conn.execute("SELECT id FROM items").fetchone()[0]
+    assert mc.hint_for(conn, item_id, "codex") == {"class": "zeer-complex", "model": "astra"}
+    assert mc.hint_for(conn, item_id, "claude") == {"class": "zeer-complex", "model": "fable"}

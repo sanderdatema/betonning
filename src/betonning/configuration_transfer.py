@@ -55,7 +55,7 @@ class Document(Portable):
     format: Literal['hegemone.configuration']
     version: Literal[1]
     installation: InstallationSettings
-    model_classes: dict[Text, dict[Literal['routine', 'standaard', 'complex'], Text]] = Field(max_length=200)
+    model_classes: dict[Text, dict[Literal['routine', 'standaard', 'complex', 'zeer-complex'], Text]] = Field(max_length=200)
     project_template: list[Column] = Field(min_length=1, max_length=30)
     agents: list[Agent] = Field(max_length=200)
     projects: list[Project] = Field(max_length=200)

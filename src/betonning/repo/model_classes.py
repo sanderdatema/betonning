@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 
-CLASSES = ("routine", "standaard", "complex")
+CLASSES = ("routine", "standaard", "complex", "zeer-complex")
 LEGACY_LABELS = {
     "opus": "complex", "gpt-5.5": "complex", "sol": "complex",
     "sonnet": "standaard",

@@ -1272,6 +1272,13 @@ def add_comment(
     if body.session_handoff is not None and (body.kind != "question" or body.options is not None or user["kind"] != "agent"):
         raise HTTPException(status_code=422, detail="Session handoff requires an agent question without options")
     options = _validate_question(body.kind, body.options, body.body_md)
+    recommendation = body.recommended_answer
+    if recommendation is not None:
+        recommendation = recommendation.strip()
+        if body.kind != "question" or body.session_handoff or not recommendation:
+            raise HTTPException(422, "recommended_answer requires a regular question and non-empty text")
+        if options and recommendation not in options:
+            raise HTTPException(422, "recommended_answer must match one of the options")
     if body.kind == "question" and user["kind"] == "agent":
         _require_concise_agent_question(body.body_md, options)
         _require_human_addressee(conn, item, body.body_md, handoff=body.session_handoff is not None)
@@ -1307,6 +1314,7 @@ def add_comment(
             body_md=body.body_md,
             kind=body.kind,
             question_options=options,
+            recommended_answer=recommendation,
             session_handoff=body.session_handoff.model_dump() if body.session_handoff else None,
         )
         if body.kind == "question" and user["kind"] == "agent":

@@ -1089,3 +1089,17 @@ def test_only_answerer_or_human_edits_answer(client, auth, conn, project):
                         headers=joop).status_code == 200
     assert client.patch(f"/api/v1/comments/{q2['id']}/answer", json={"text": "geel!"},
                         headers=auth).status_code == 200
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "comment", "recommended_answer": "A"},
+    {"kind": "question", "recommended_answer": " "},
+    {"kind": "question", "options": ["A", "B"], "recommended_answer": "C"},
+])
+def test_invalid_recommendation(client, auth, project, fields):
+    response = client.post(
+        "/api/v1/items/SOS-1/comments",
+        json={"body_md": "Which one?", **fields},
+        headers=auth,
+    )
+    assert response.status_code == 422

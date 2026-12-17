@@ -11,7 +11,7 @@ def _migration(conn, version):
 def test_nieuw_project_heeft_werkklassen(client, auth):
     assert client.post('/api/v1/projects', headers=auth, json={'key': 'NIEUW', 'name': 'Nieuw'}).status_code == 201
     actual = client.get('/api/v1/projects/NIEUW/labels', headers=auth).json()
-    assert {label['name'] for label in actual} == {'routine', 'standaard', 'complex'}
+    assert {label['name'] for label in actual} == {'routine', 'standaard', 'complex', 'zeer-complex'}
 
 
 def test_labelmigratie_vult_alleen_ontbrekende_klassen_aan(conn):
@@ -22,7 +22,7 @@ def test_labelmigratie_vult_alleen_ontbrekende_klassen_aan(conn):
     for _ in range(2):
         _migration(conn, 50)
     actual = labels.list_for_project(conn, project['id'])
-    assert {label['name'] for label in actual} == {'routine', 'standaard', 'complex'}
+    assert {label['name'] for label in actual} == {'routine', 'standaard', 'complex', 'zeer-complex'}
     assert labels.get_by_name(conn, project['id'], 'complex')['color'] == '#123456'
 
 
@@ -42,3 +42,13 @@ def test_template_migratie_behoudt_projecten_en_aangepaste_templates(conn):
     project_template.replace(conn, custom)
     _migration(conn, 51)
     assert project_template.get(conn) == custom
+
+
+def test_new_class_migration_preserves_existing_mappings_and_labels(conn):
+    project = projects.create(conn, key='OUD', name='Oud')
+    labels.delete(conn, labels.get_by_name(conn, project['id'], 'zeer-complex')['id'])
+    before = conn.execute('SELECT harness, class, model FROM model_classes ORDER BY harness, class').fetchall()
+    _migration(conn, 66)
+    assert conn.execute('SELECT harness, class, model FROM model_classes ORDER BY harness, class').fetchall() == before
+    assert labels.get_by_name(conn, project['id'], 'zeer-complex') is not None
+    conn.execute("INSERT INTO model_classes VALUES ('agent', 'zeer-complex', 'model')")

@@ -275,6 +275,8 @@ export const adminMessages = {
     "detail.reject": "Reject proposal? The draft is removed; the event remains in the activity log.",
     "detail.lift": "Lift guardrail? Its text stays in history, but agents no longer receive it.",
     "detail.deleteComment": "Delete comment?",
+    "detail.recommended": "Recommended",
+    "detail.useAnswer": "Use this answer",
     "detail.answer": "Answer with “{answer}”?",
     "detail.all": "All",
     "detail.comments": "Comments"
@@ -554,6 +556,8 @@ export const adminMessages = {
     "detail.reject": "Voorstel afwijzen? Het concept verdwijnt; de gebeurtenis blijft in de activiteit staan.",
     "detail.lift": "Guardrail opheffen? De tekst blijft staan voor de historie, maar agents krijgen hem niet meer.",
     "detail.deleteComment": "Reactie verwijderen?",
+    "detail.recommended": "Aanbevolen",
+    "detail.useAnswer": "Dit antwoord geven",
     "detail.answer": "Antwoorden met “{answer}”?",
     "detail.all": "Alles",
     "detail.comments": "Reacties"

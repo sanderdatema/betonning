@@ -35,7 +35,7 @@ from mcp.server.fastmcp import Context
 from .outbound import outbound
 
 # Gepubliceerde protocolvolgorde; pariteit met de API wordt in tests bewaakt.
-_WORK_CLASS_ORDER = ("routine", "standaard", "complex")
+_WORK_CLASS_ORDER = ("routine", "standaard", "complex", "zeer-complex")
 # Transportbudget voor inline base64; de HTTP-API valideert ook per MIME-type.
 MAX_INLINE_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
@@ -396,7 +396,7 @@ async def create_item(
 
     ``project`` is de key (bv. ``SOS``). ``assignee`` = handle, ``parent`` = ref,
     ``due_date`` = ``YYYY-MM-DD``, ``labels`` = labelnamen. Kies voor agentwerk
-    precies één werkklasse: ``routine``, ``standaard`` of ``complex``; geen modelnamen.
+    precies één werkklasse: ``routine``, ``standaard``, ``complex`` of ``zeer-complex``; geen modelnamen.
 
     ``workload``: ``light``/``medium``/``heavy`` = geschatte **tokenkosten** van
     het uitvoeren, NIET tijd (geen uren/dagen/weken). Vul in, behalve bij
@@ -435,9 +435,9 @@ async def create_item(
             steps = []
             if not item.get("has_plan"):
                 steps.append(_NO_PLAN_NEXT_STEP.format(ref=item["ref"]))
-            classes = {name.lower() for name in item.get("labels", [])} & {"routine", "standaard", "complex"}
+            classes = {name.lower() for name in item.get("labels", [])} & set(_WORK_CLASS_ORDER)
             if len(classes) != 1:
-                steps.append("Kies precies één werkklasselabel: routine, standaard of complex. "
+                steps.append("Kies precies één werkklasselabel: routine, standaard, complex of zeer-complex. "
                              "Gebruik geen modelnamen als labels; de modelkeuze volgt uit de harnasmapping.")
             if steps:
                 item["next_step"] = "\n\n".join(steps)
@@ -1077,6 +1077,7 @@ async def ask_question(
     ref: str,
     question_md: str,
     options: list[str] | None = None,
+    recommended_answer: str | None = None,
     ctx: Context | None = None,
 ) -> dict:
     """Stel EEN vraag aan een mens onder een ticket.
@@ -1091,12 +1092,17 @@ async def ask_question(
     ``options`` zijn optionele meerkeuze-antwoorden (max 6, uniek) die bij
     deze ene vraag horen. Precies ÉÉN vraag per aanroep: meerdere vragen = meerdere
     aanroepen (BETON-304).
+    Geef altijd advies via ``recommended_answer`` tenzij je echt geen advies hebt.
+    Kopieer bij meerkeuze exact één optie. Geef bij een open vraag een concreet
+    antwoord dat de mens direct kan bevestigen (maximaal 300 tekens).
 
     Het ticket wordt aan de aangesproken mens toegewezen en komt na het antwoord
     terug; zet de toewijzing niet zelf terug (409). Kwam het antwoord elders,
     trek de vraag in met ``withdraw_question`` vóór je het ticket afsluit.
     """
     payload: dict = {"body_md": question_md, "kind": "question"}
+    if recommended_answer is not None:
+        payload["recommended_answer"] = recommended_answer
     if options is not None:
         payload["options"] = options
     async with _client(_resolve_key(ctx)) as client:
@@ -1340,7 +1346,7 @@ Project-config: `list_milestones`/`create_milestone`/`update_milestone`, \
 Project-beheer: `create_project`/`update_project`/`archive_project`/`restore_project`. \
 Triage per project: `set_triage_enabled`/`backfill_triage`.
 
-- Geef agentwerk precies één werkklasselabel: `routine`, `standaard` of `complex`. \
+- Geef agentwerk precies één werkklasselabel: `routine`, `standaard`, `complex` of `zeer-complex`. \
 Gebruik geen modelnamen als labels. Nieuwe projecten hebben deze labels al. \
 - Wil je één label toevoegen of weghalen? Gebruik `add_label`/`remove_label`; \
 `update_item(labels=…)` vervangt de hele set (BETON-466).

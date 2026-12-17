@@ -253,7 +253,7 @@ describe("cardRelationPills (BETON-344, na Persons feedback dat subtaken ontbrak
 describe("modellabels (BETON-461)", () => {
   it("herkent de drie werkklassen hoofdletterongevoelig", async () => {
     const { isModelLabel, MODEL_CLASSES } = await import("./labels.js");
-    expect(MODEL_CLASSES).toEqual(["routine", "standaard", "complex"]);
+    expect(MODEL_CLASSES).toEqual(["routine", "standaard", "complex", "zeer-complex"]);
     for (const n of ["routine", "Standaard", "COMPLEX"]) {
       expect(isModelLabel(n)).toBe(true);
     }

@@ -54,6 +54,7 @@ def serialize(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         # antwoord-metadata. Bij een gewone comment zijn deze null/'comment'.
         "kind": row["kind"],
         "session_handoff": json.loads(row["session_handoff"]) if row["session_handoff"] else None,
+        "recommended_answer": row["recommended_answer"],
         "question_options": json.loads(options) if options else None,
         "answered_at": row["answered_at"],
         "answered_by": _handle(conn, row["answered_by"]),
@@ -81,10 +82,11 @@ def create(
     kind: str = "comment",
     question_options: list[str] | None = None,
     session_handoff: dict | None = None,
+    recommended_answer: str | None = None,
 ) -> sqlite3.Row:
     cur = conn.execute(
-        "INSERT INTO comments (item_id, author_id, body_md, kind, question_options, session_handoff) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO comments (item_id, author_id, body_md, kind, question_options, session_handoff, recommended_answer) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             item_id,
             author_id,
@@ -92,6 +94,7 @@ def create(
             kind,
             json.dumps(question_options) if question_options is not None else None,
             json.dumps(session_handoff) if session_handoff is not None else None,
+            recommended_answer,
         ),
     )
     return conn.execute(
