@@ -48,7 +48,11 @@ def test_new_class_migration_preserves_existing_mappings_and_labels(conn):
     project = projects.create(conn, key='OUD', name='Oud')
     labels.delete(conn, labels.get_by_name(conn, project['id'], 'zeer-complex')['id'])
     before = conn.execute('SELECT harness, class, model FROM model_classes ORDER BY harness, class').fetchall()
+    archived = projects.create(conn, key='ARCH', name='Archive')
+    labels.delete(conn, labels.get_by_name(conn, archived['id'], 'zeer-complex')['id'])
+    projects.archive(conn, archived['id'])
     _migration(conn, 66)
+    assert labels.get_by_name(conn, archived['id'], 'zeer-complex') is None
     assert conn.execute('SELECT harness, class, model FROM model_classes ORDER BY harness, class').fetchall() == before
     assert labels.get_by_name(conn, project['id'], 'zeer-complex') is not None
     conn.execute("INSERT INTO model_classes VALUES ('agent', 'zeer-complex', 'model')")

@@ -10,6 +10,6 @@ ALTER TABLE model_classes_new RENAME TO model_classes;
 
 INSERT INTO labels (project_id, name, color)
 SELECT p.id, 'zeer-complex', '#95a5a6' FROM projects p
-WHERE NOT EXISTS (
+WHERE p.archived_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM labels l WHERE l.project_id = p.id AND l.name = 'zeer-complex' COLLATE NOCASE
 );
