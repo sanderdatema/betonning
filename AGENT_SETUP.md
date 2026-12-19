@@ -85,6 +85,9 @@ Agent questions must also be one paragraph with at most 300 characters, includin
 answer options. State why human input is needed and the exact answer, decision or
 action expected. Put background in a separate comment. This limit is enforced
 before automatic assignment and when an agent edits a question.
+When using `ask_question`, include `recommended_answer`. For multiple choice,
+copy the recommended option verbatim. For an open question, give an answer the
+human can accept directly. Send explicit `null` when you have no recommendation.
 
 Optionally report an estimated `progress_percent` from 0 to 100 using `update_item`
 (or `PATCH /api/v1/items/{ref}`). Omit it to leave it unchanged; use `null` to clear

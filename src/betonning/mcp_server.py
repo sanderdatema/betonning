@@ -1076,8 +1076,8 @@ async def get_inbox(
 async def ask_question(
     ref: str,
     question_md: str,
+    recommended_answer: str | None,
     options: list[str] | None = None,
-    recommended_answer: str | None = None,
     ctx: Context | None = None,
 ) -> dict:
     """Stel EEN vraag aan een mens onder een ticket.
@@ -1092,7 +1092,8 @@ async def ask_question(
     ``options`` zijn optionele meerkeuze-antwoorden (max 6, uniek) die bij
     deze ene vraag horen. Precies ÉÉN vraag per aanroep: meerdere vragen = meerdere
     aanroepen (BETON-304).
-    Geef altijd advies via ``recommended_answer`` tenzij je echt geen advies hebt.
+    Geef altijd advies via het verplichte veld ``recommended_answer``. Stuur
+    expliciet ``null`` als je echt geen advies hebt.
     Kopieer bij meerkeuze exact één optie. Geef bij een open vraag een concreet
     antwoord dat de mens direct kan bevestigen (maximaal 300 tekens).
 

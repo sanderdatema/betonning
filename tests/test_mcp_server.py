@@ -916,9 +916,22 @@ def test_ask_free_text_question(mcp_env):
     assert q["question_options"] is None
 
 
+def test_ask_question_requires_explicit_recommendation_choice(mcp_env):
+    ref = _run(mcp_server.create_item("SOS", "Vraagitem"))["ref"]
+    server = mcp_server.build_server()
+    tool = next(tool for tool in _run(server.list_tools()) if tool.name == "ask_question")
+    assert "recommended_answer" in tool.inputSchema["required"]
+
+    _run(server.call_tool("ask_question", {
+        "ref": ref, "question_md": "Rood of blauw?", "recommended_answer": None,
+    }))
+    question, = _run(mcp_server.get_item(ref))["comments"]
+    assert question["recommended_answer"] is None
+
+
 def test_withdraw_question(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Vraagitem"))["ref"]
-    q = _run(mcp_server.ask_question(ref, "Rood of blauw?"))
+    q = _run(mcp_server.ask_question(ref, "Rood of blauw?", recommended_answer=None))
     out = _run(mcp_server.withdraw_question(q["id"], "antwoord kwam in de chat"))
     assert out["withdrawn_reason"] == "antwoord kwam in de chat"
     assert _run(mcp_server.get_open_questions()) == []
@@ -929,7 +942,7 @@ def test_withdraw_question(mcp_env):
 
 def test_get_open_questions_returns_directed(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Vraagitem"))["ref"]
-    _run(mcp_server.ask_question(ref, "Rood of blauw?"))
+    _run(mcp_server.ask_question(ref, "Rood of blauw?", recommended_answer=None))
     # person is de maker → ziet de open vraag.
     open_qs = _run(mcp_server.get_open_questions())
     assert len(open_qs) == 1
@@ -940,7 +953,7 @@ def test_get_open_questions_returns_directed(mcp_env):
 def test_ask_question_bad_options_raises(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "x"))["ref"]
     with pytest.raises(RuntimeError) as exc:
-        _run(mcp_server.ask_question(ref, "?", options=["a", "a"]))
+        _run(mcp_server.ask_question(ref, "?", recommended_answer=None, options=["a", "a"]))
     assert "422" in str(exc.value)
 
 
@@ -1184,7 +1197,7 @@ def test_update_item_geeft_handover_door(agent_env, monkeypatch):
     item = _run(mcp_server.update_item(ref, assignee="person", handover_md="Wil je de knop testen?"))
     assert item["assignee"] == "person"
     assert _run(mcp_server.get_item(ref))["comments"][0]["body_md"] == "**Nodig van @person:** Wil je de knop testen?"
-    question = _run(mcp_server.ask_question(ref, "Werkt de knop?"))
+    question = _run(mcp_server.ask_question(ref, "Werkt de knop?", recommended_answer=None))
     assert question["kind"] == "question"
 
 
