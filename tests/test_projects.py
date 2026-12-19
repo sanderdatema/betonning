@@ -39,6 +39,13 @@ def test_projects_mark_todo_or_backlog(client, auth):
     assert has_work() is False
 
     for state in ("todo", "backlog"):
+        renamed = client.patch(
+            f"/api/v1/projects/SOS/states/{state}",
+            json={"name": state.capitalize()},
+            headers=auth,
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == state.capitalize()
         ref = add_item(state)
         assert has_work() is True
         assert client.delete(f"/api/v1/items/{ref}", headers=auth).status_code == 204
