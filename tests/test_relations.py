@@ -234,8 +234,8 @@ def test_list_card_carries_relations_both_directions(client, auth, project):
     assert _card(client, auth, project, "SOS-2")["relations"]["blocked_by"] == ["SOS-1"]
 
 
-def test_list_card_relations_include_all_five_verbs_shape(client, auth, project):
-    """Zonder relaties zijn alle vijf verba aanwezig als lege lijst — de UI hoeft
+def test_list_card_relations_include_all_verbs_shape(client, auth, project):
+    """Zonder relaties zijn alle verba aanwezig als lege lijst — de UI hoeft
     dan niet op een ontbrekende sleutel te controleren."""
     relations = _card(client, auth, project, "SOS-3")["relations"]
     assert relations == {
@@ -244,6 +244,8 @@ def test_list_card_relations_include_all_five_verbs_shape(client, auth, project)
         "duplicate_of": [],
         "duplicated_by": [],
         "relates_to": [],
+        "prefer_before": [],
+        "prefer_after": [],
     }
 
 
@@ -426,3 +428,38 @@ def test_relations_query_count_independent_of_relation_count(conn, client, auth,
         )
     assert len(relations_repo.for_item_detail(conn, item1["id"])["relates_to"]) == 7
     assert count(item1["id"]) == few
+
+
+def test_ordering_advice_validation(client, auth, project):
+    url = "/api/v1/items/SOS-1/relations"
+    body = {"type": "prefer_after", "target": "SOS-2"}
+    for extra in ({}, {"reason": "  "}, {"reason": "x" * 301}):
+        assert client.post(url, headers=auth, json=body | extra).status_code == 422
+    body["reason"] = "x" * 300
+    assert client.post(url, headers=auth, json=body).status_code == 201
+    body["type"] = "prefer_before"
+    assert client.post(url, headers=auth, json=body).status_code == 409
+
+
+def test_ordering_migration_preserves_archived_relations(client, auth, project, conn):
+    import sqlite3
+    from betonning import db
+
+    response = client.post("/api/v1/items/SOS-1/relations", headers=auth,
+                           json={"type": "blocks", "target": "SOS-2"})
+    assert response.status_code == 201
+    conn.execute("UPDATE projects SET archived_at = CURRENT_TIMESTAMP WHERE key = 'SOS'")
+    previous = conn.execute("SELECT * FROM relations").fetchall()
+    conn.commit()
+    conn.executescript(dict(db._migration_files())[67])
+    assert conn.execute("SELECT * FROM relations").fetchall() == previous
+    with pytest.raises(sqlite3.IntegrityError, match="archived_project_readonly"):
+        conn.execute("DELETE FROM relations")
+
+
+@pytest.mark.parametrize("event", ["relation.created", "relation.deleted"])
+def test_advice_webhook_requires_no_action(event):
+    from betonning.webhooks import _ownership_action
+
+    for direction in ("prefer_before", "prefer_after"):
+        assert _ownership_action({"relation_type": direction}, event, True, True) == "none"

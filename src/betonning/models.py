@@ -251,13 +251,22 @@ class MilestoneUpdate(BaseModel):
 
 
 RelationType = Literal[
-    "blocks", "blocked_by", "duplicate_of", "duplicated_by", "relates_to"
+    "blocks", "blocked_by", "duplicate_of", "duplicated_by", "relates_to", "prefer_before", "prefer_after"
 ]
 
 
-class RelationCreate(BaseModel):
+class RelationTarget(BaseModel):
     type: RelationType
     target: str  # ref van het gerelateerde item, bv. "SOS-2"
+
+
+class RelationCreate(RelationTarget):
+    reason: str | None = None
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def trim_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class ItemUpdate(BaseModel):

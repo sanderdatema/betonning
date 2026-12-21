@@ -1,19 +1,19 @@
 """Relations-repository: gericht opgeslagen, in beide richtingen opvraagbaar.
 
-Opslag is canoniek in drie types (kolom `type`):
+Opslag is canoniek in vier types (kolom `type`):
   - 'blocks'        → item_id blokkeert related_item_id
   - 'duplicate_of'  → item_id is duplicaat van related_item_id
+  - 'prefer_before' → vrijblijvend volgordeadvies met reden
   - 'relates_to'    → symmetrisch
 
-De API accepteert de user-gerichte verba (blocks, blocked_by, duplicate_of,
-duplicated_by, relates_to) en normaliseert die naar opslag; bij het opvragen
+De API accepteert de user-gerichte verba en normaliseert die naar opslag; bij het opvragen
 worden beide richtingen weer uit elkaar getrokken naar dezelfde verba.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 # User-facing type → (canoniek opslag-type, of de opgegeven target de bron is).
 # reversed=True betekent: sla op als (target, item, type) i.p.v. (item, target, type).
@@ -22,6 +22,8 @@ NORMALIZE = {
     "blocked_by": ("blocks", True),
     "duplicate_of": ("duplicate_of", False),
     "duplicated_by": ("duplicate_of", True),
+    "prefer_before": ("prefer_before", False),
+    "prefer_after": ("prefer_before", True),
     "relates_to": ("relates_to", False),
 }
 
@@ -29,7 +31,7 @@ NORMALIZE = {
 # Gerichte types waarvoor de omgekeerde richting een contradictie is
 # (A blokkeert B én B blokkeert A; A duplicaat-van B én B duplicaat-van A).
 # 'relates_to' is symmetrisch en kent geen contradictie.
-_DIRECTED = ("blocks", "duplicate_of")
+_DIRECTED = ("blocks", "duplicate_of", "prefer_before")
 
 # Symmetrische types: (A,B) en (B,A) betekenen hetzelfde. Die slaan we canoniek
 # op met item_id < related_item_id, zodat de UNIQUE-constraint een dubbele
@@ -84,13 +86,14 @@ def delete(
 
 
 def create(
-    conn: sqlite3.Connection, *, item_id: int, related_item_id: int, stored_type: str
+    conn: sqlite3.Connection, *, item_id: int, related_item_id: int, stored_type: str,
+    reason: str | None = None,
 ) -> sqlite3.Row:
     item_id, related_item_id = _canonical(item_id, related_item_id, stored_type)
     conn.execute(
-        """INSERT OR IGNORE INTO relations (item_id, related_item_id, type)
-           VALUES (?, ?, ?)""",
-        (item_id, related_item_id, stored_type),
+        """INSERT OR IGNORE INTO relations (item_id, related_item_id, type, reason)
+           VALUES (?, ?, ?, ?)""",
+        (item_id, related_item_id, stored_type, reason),
     )
     return conn.execute(
         "SELECT * FROM relations WHERE item_id = ? AND related_item_id = ? AND type = ?",
@@ -98,20 +101,20 @@ def create(
     ).fetchone()
 
 
-_GROUPS = ("blocks", "blocked_by", "duplicate_of", "duplicated_by", "relates_to")
+_GROUPS = tuple(NORMALIZE)
 
 # Eén query voor alle relaties van een item, mét ref/titel/state van de andere
 # kant (BETON-471): geen lookup per rij. `outgoing` = dit item is de bron.
 _DETAIL_SQL = """
     SELECT 1 AS outgoing, r.type AS type, p.key AS key, o.seq AS seq,
-           o.title AS title, st.name AS state, st.grp AS state_group
+           o.title AS title, st.name AS state, st.grp AS state_group, r.reason
       FROM relations r
       JOIN items o ON o.id = r.related_item_id
       JOIN projects p ON p.id = o.project_id
       LEFT JOIN states st ON st.id = o.state_id
      WHERE r.item_id = ?
     UNION ALL
-    SELECT 0, r.type, p.key, o.seq, o.title, st.name, st.grp
+    SELECT 0, r.type, p.key, o.seq, o.title, st.name, st.grp, r.reason
       FROM relations r
       JOIN items o ON o.id = r.item_id
       JOIN projects p ON p.id = o.project_id
@@ -125,6 +128,8 @@ def _group_of(outgoing: int, type_: str) -> str:
         return "blocks" if outgoing else "blocked_by"
     if type_ == "duplicate_of":
         return "duplicate_of" if outgoing else "duplicated_by"
+    if type_ == "prefer_before":
+        return "prefer_before" if outgoing else "prefer_after"
     return "relates_to"
 
 
@@ -133,6 +138,7 @@ class RelationDetail(TypedDict):
     title: str
     state: str | None
     state_group: str | None
+    reason: NotRequired[str]
 
 
 def for_item_detail(
@@ -145,9 +151,11 @@ def for_item_detail(
     for row in conn.execute(_DETAIL_SQL, (item_id, item_id)).fetchall():
         ref = f"{row['key']}-{row['seq']}"
         group = _group_of(row["outgoing"], row["type"])
-        result[group].setdefault(
+        detail = result[group].setdefault(
             ref, {"ref": ref, "title": row["title"], "state": row["state"], "state_group": row["state_group"]}
         )
+        if row["reason"] is not None:
+            detail["reason"] = row["reason"]
     return {g: [result[g][r] for r in sorted(result[g])] for g in _GROUPS}
 
 

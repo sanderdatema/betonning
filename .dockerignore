@@ -135,6 +135,7 @@
 !src/betonning/migrations/064_item_content_revisions.sql
 !src/betonning/migrations/065_question_recommendation.sql
 !src/betonning/migrations/066_very_complex_work_class.sql
+!src/betonning/migrations/067_ordering_advice.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json

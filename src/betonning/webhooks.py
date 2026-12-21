@@ -1030,6 +1030,8 @@ def _ownership_action(
     if event_type == "item.archived":
         return "stand_down"
     relation_type = trigger.get("relation_type")
+    if event_type in ("relation.created", "relation.deleted") and relation_type in ("prefer_before", "prefer_after"):
+        return "none"
     if event_type == "relation.created":
         # Rij 19/20 — richting is alles: alleen `blocked_by`/`duplicate_of` zeggen
         # iets over DIT item (het wordt geblokkeerd / het ís het duplicaat). De

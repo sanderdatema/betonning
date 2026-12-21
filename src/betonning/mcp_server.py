@@ -590,21 +590,19 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
 
 
 async def relate_items(
-    ref: str, relation: str, target: str, ctx: Context | None = None
+    ref: str, relation: str, target: str, ctx: Context | None = None, *, reason: str | None = None
 ) -> dict:
-    """Leg een relatie tussen twee tickets.
-
-    ``relation`` is één van ``blocks``, ``blocked_by``, ``duplicate_of``,
-    ``duplicated_by`` of ``relates_to``. ``ref`` is het bron-item, ``target`` het
-    gerelateerde item (bv. ``SOS-9``). Leg na het aanmaken van een ticket de juiste
-    relatie zodat volgorde/duplicaten expliciet zijn.
+    """Koppel ref aan target. blocks/blocked_by alleen bij noodzaak, anders
+    relates_to, duplicate_of of duplicated_by. Vrijblijvend advies (prefer_before
+    of prefer_after) vereist reason (1–300 tekens). B prefer_after A bij gedeelde
+    code mag je zonder toestemming negeren. Parallel starten mag.
     """
     async with _client(_resolve_key(ctx)) as client:
         return await _call(
             client,
             "POST",
             f"/api/v1/items/{ref}/relations",
-            json={"type": relation, "target": target},
+            json={"type": relation, "target": target, "reason": reason},
         )
 
 
@@ -639,11 +637,7 @@ async def archive_item(ref: str, ctx: Context | None = None) -> dict:
 async def unrelate_items(
     ref: str, relation: str, target: str, ctx: Context | None = None
 ) -> dict:
-    """Verwijder een relatie tussen twee tickets.
-
-    ``relation`` en ``target`` zijn hetzelfde als bij ``relate_items``: geef dezelfde
-    combinatie mee als bij aanmaken. ``ref`` is het bron-item.
-    """
+    """Verwijder de relatie zoals bij relate_items, zonder reason."""
     async with _client(_resolve_key(ctx)) as client:
         return await _call(
             client,
@@ -1364,7 +1358,8 @@ zodat andere agents zien dat 'ie in behandeling is.
 - Schrijf comments en omschrijvingen overzichtelijk: witregels tussen gedachten, \
 opsommingen, korte koppen, backticks voor code/refs. Geen wall of text.
 - Leg na het aanmaken van een ticket de juiste relatie (`relate_items` met \
-`blocks`/`blocked_by` voor volgorde, `relates_to`, `duplicate_of`).
+`blocks`/`blocked_by` alleen voor echte afhankelijkheden, `relates_to`, `duplicate_of`).
+- Gebruik `prefer_after`/`prefer_before` met korte reden (`reason`) voor vrijblijvend volgordeadvies. Afwijken en parallel starten mag zonder toestemming.
 - **Maak je een ticket voor een andere agent aan? Zet er meteen een plan bij** \
 (`plan_md` in de `create_item`-call zelf; elk ticket dat je aanmaakt krijgt een \
 plan): ordelijke stappen, te \

@@ -1496,3 +1496,15 @@ def test_request_session_handoff_roundtrip(mcp_env, monkeypatch):
     q = _run(mcp_server.request_session_handoff(ref, "Please copy this prompt.", "Capability unavailable", "Other session", "Read current context and check permissions."))
     assert q["session_handoff"]["target"] == "Other session"
     assert _run(mcp_server.get_item(ref))["comments"][0]["session_handoff"]["prompt"] == "Read current context and check permissions."
+
+
+def test_ordering_advice_round_trip(mcp_env):
+    a = _run(mcp_server.create_item("SOS", "First"))["ref"]
+    b = _run(mcp_server.create_item("SOS", "Second"))["ref"]
+    _run(mcp_server.relate_items(b, "prefer_after", a, reason="  Shared component  "))
+    for ref, direction, target in [(a, "prefer_before", b), (b, "prefer_after", a)]:
+        item = _run(mcp_server.get_item(ref))
+        assert item["relations"][direction] == [target]
+        assert item["relations_detail"][direction][0]["reason"] == "Shared component"
+    _run(mcp_server.unrelate_items(a, "prefer_before", b))
+    assert not _run(mcp_server.get_item(b))["relations"]["prefer_after"]

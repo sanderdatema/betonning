@@ -107,6 +107,44 @@ def test_claim_start_and_completion_are_fenced_and_idempotent(client,auth,conn,c
     assert conn.execute('SELECT COUNT(*) FROM execution_requests').fetchone()[0]==1
 
 
+def test_ordering_advice_preserves_prepared_and_running_execution(client, auth, configured):
+    work = configured
+    predecessor = client.post('/api/v1/projects/SOS/items', headers=auth, json={
+        'title': 'Synthetic predecessor', 'state': 'todo',
+    })
+    assert predecessor.status_code == 201, predecessor.text
+    target = predecessor.json()['ref']
+    relations = f"/api/v1/items/{work['ref']}/relations"
+    digest = context(client, work)['context_digest']
+
+    added = client.post(relations, headers=auth, json={
+        'type': 'prefer_after', 'target': target, 'reason': 'Reuse the draft if it is ready.',
+    })
+    assert added.status_code == 201, added.text
+    claimed = claim(client, work, context_digest=digest)
+    assert claimed.status_code == 200, claimed.text
+    started = start(client, work, claimed.json(), context_digest=digest)
+    assert started.status_code == 200, started.text
+
+    removed = client.request('DELETE', relations, headers=auth, json={
+        'type': 'prefer_after', 'target': target,
+    })
+    assert removed.status_code == 200, removed.text
+    heartbeat = {'fence': claimed.json()['fence']}
+    running = client.post(path(work, 'heartbeat'), headers=work['headers'], json=heartbeat)
+    assert running.status_code == 200, running.text
+    assert running.json()['status'] == 'running'
+
+    hard_block = client.post(relations, headers=auth, json={'type': 'blocked_by', 'target': target})
+    assert hard_block.status_code == 201, hard_block.text
+    stopped = client.post(path(work, 'heartbeat'), headers=work['headers'], json=heartbeat)
+    assert stopped.status_code == 409, stopped.text
+    assert context(client, work)['execution']['status'] == 'stopping'
+    rejected = claim(client, work)
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()['error_code'] == 'execution_relation_blocked'
+
+
 def blocked(client,work,kind='capability',**extra):
     return client.post(path(work,'block'),headers=work['headers'],json={
         'kind':kind,'reason':'Terminal access is unavailable.','missing_requirements':['terminal'],

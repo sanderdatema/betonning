@@ -1041,6 +1041,12 @@ def add_relation(
     else:
         src, dst = item["id"], target["id"]
 
+    if stored_type == "prefer_before":
+        if not body.reason or len(body.reason) > 300:
+            raise HTTPException(status_code=422, detail="Geef een reden van 1 tot 300 tekens")
+    elif body.reason is not None:
+        raise HTTPException(status_code=422, detail="Een reden hoort alleen bij volgordeadvies")
+
     if relations_repo.reverse_exists(
         conn, item_id=src, related_item_id=dst, stored_type=stored_type
     ):
@@ -1051,7 +1057,7 @@ def add_relation(
 
     with db_module.transaction(conn):
         relations_repo.create(
-            conn, item_id=src, related_item_id=dst, stored_type=stored_type
+            conn, item_id=src, related_item_id=dst, stored_type=stored_type, reason=body.reason
         )
         event = events_repo.record(
             conn,
@@ -1059,6 +1065,7 @@ def add_relation(
             item_id=item["id"],
             actor_id=user["id"],
             payload={"type": body.type, "target": body.target},
+            observe_execution=stored_type != "prefer_before",
         )
         webhooks.fanout(conn, event=event)
         # BETON-138: relates_to is symmetrisch, dus het doel-ticket hoort óók
@@ -1899,7 +1906,7 @@ def apply_item_update(
 @router.delete("/items/{ref}/relations")
 def delete_relation(
     ref: str,
-    body: RelationCreate,
+    body: models.RelationTarget,
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
@@ -1923,6 +1930,7 @@ def delete_relation(
             item_id=item["id"],
             actor_id=user["id"],
             payload={"type": body.type, "target": body.target},
+            observe_execution=stored_type != "prefer_before",
         )
         webhooks.fanout(conn, event=event)
         # BETON-138: relates_to is symmetrisch → mirror-event op het doel-ticket

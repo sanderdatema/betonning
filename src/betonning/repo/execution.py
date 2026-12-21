@@ -97,8 +97,10 @@ def revision(conn, item) -> str:
     content = {key: item[key] for key in fields}
     content['labels'] = [r['label_id'] for r in conn.execute(
         'SELECT label_id FROM item_labels WHERE item_id=? ORDER BY label_id', (item['id'],))]
+    # Ordering advice can change while a worker is preparing or running a task.
     content['relations'] = [tuple(r) for r in conn.execute(
-        'SELECT item_id,related_item_id,type FROM relations WHERE item_id=? OR related_item_id=? ORDER BY id',
+        "SELECT item_id,related_item_id,type FROM relations "
+        "WHERE (item_id=? OR related_item_id=?) AND type!='prefer_before' ORDER BY id",
         (item['id'], item['id']))]
     content['attachments'] = [r['sha256'] for r in conn.execute(
         'SELECT sha256 FROM attachments WHERE item_id=? ORDER BY id', (item['id'],))]

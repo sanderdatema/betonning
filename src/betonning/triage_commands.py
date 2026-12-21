@@ -207,7 +207,7 @@ def validate(conn: sqlite3.Connection, command: Command) -> list[str]:
     elif command.verb == "add_relation":
         rel_type = command.params.get("relation_type")
         target_ref = command.params.get("target_ref")
-        if rel_type not in relations_repo.NORMALIZE:
+        if rel_type not in relations_repo.NORMALIZE or rel_type in ("prefer_before", "prefer_after"):
             errors.append(outbound('commands.validate.13', p0=(rel_type)))
         if not target_ref or items_repo.get_by_ref(conn, target_ref) is None:
             errors.append(outbound('commands.validate.14', p0=(target_ref)))

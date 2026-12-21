@@ -78,6 +78,11 @@ def test_scoped_agent_cannot_move_or_link_to_another_project(client, auth, proje
     client.post('/api/v1/items/'+own+'/relations',headers=auth,json={'type':'relates_to','target':other})
     data=client.get('/api/v1/items/'+own,headers=headers).json()
     assert not any(data['relations_detail'].values())
+    advice = {'type': 'prefer_after', 'target': other, 'reason': 'Shared component'}
+    url = '/api/v1/items/' + own
+    assert client.post(url + '/relations', headers=headers, json=advice).status_code == 403
+    assert client.post(url + '/relations', headers=auth, json=advice).status_code == 201
+    assert not any(client.get(url, headers=headers).json()['relations_detail'].values())
 
 
 def test_browser_session_blijft_dertig_dagen_geldig(client, auth, monkeypatch):
