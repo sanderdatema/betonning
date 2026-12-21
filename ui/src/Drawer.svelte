@@ -1348,7 +1348,7 @@
     activateTicketLink(ticket);
   }
 
-  let relationList = $derived(relationGroups(item, relationLabel));
+  let relationList = $derived(relationGroups(item, (type) => relationLabel(type, $locale)));
   let subtaskList = $derived(subtaskGroups(item));
   // Volgers-chips (BETON-245): ontdubbeld + gesorteerd (actief vóór gemute).
   let followerRow = $derived(followerAvatars(subscribers));

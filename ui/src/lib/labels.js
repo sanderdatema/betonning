@@ -90,6 +90,8 @@ const RELATION_LABELS = {
   duplicate_of: "duplicaat van",
   duplicated_by: "gedupliceerd door",
   relates_to: "gerelateerd aan",
+  prefer_after: "Bij voorkeur na",
+  prefer_before: "Bij voorkeur vóór",
 };
 
 /** Relatietypen die de gebruiker handmatig kan aanmaken (Drawer + NewItem
@@ -105,7 +107,7 @@ export const RELATION_TYPES = [
 
 /** Vertaal een ruwe relation-type-waarde naar het NL-label. Onbekend → ruwe waarde. */
 export function relationLabel(r, locale = "nl") {
-  if (locale === "en") return ({parent: "subtask of", blocks: "blocks", blocked_by: "blocked by", duplicate_of: "duplicate of", duplicated_by: "duplicated by", relates_to: "related to"})[r] ?? r;
+  if (locale === "en") return ({parent: "subtask of", blocks: "blocks", blocked_by: "blocked by", duplicate_of: "duplicate of", duplicated_by: "duplicated by", relates_to: "related to", prefer_after: "Preferably after", prefer_before: "Preferably before"})[r] ?? r;
   return RELATION_LABELS[r] ?? r;
 }
 

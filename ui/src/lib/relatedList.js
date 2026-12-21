@@ -48,7 +48,7 @@ export function relationGroups(item, labelOf) {
       label: labelOf(type),
       removable: true,
       items: v.map((x) =>
-        typeof x === "string" ? { ref: x, title: "", state: null } : { ref: x.ref, title: x.title ?? "", state: x.state ?? null, ...(x.state_group ? { state_group: x.state_group } : {}) },
+        typeof x === "string" ? { ref: x, title: "", state: null } : { ref: x.ref, title: x.title ?? "", state: x.state ?? null, ...(x.state_group ? { state_group: x.state_group } : {}), ...(x.reason ? { reason: x.reason } : {}) },
       ),
     }));
 }

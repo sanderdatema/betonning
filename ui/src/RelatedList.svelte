@@ -13,6 +13,9 @@
 <div class="related">
   {#each groups as g (g.type)}
     {#if g.label}<div class="rel-head" data-type={g.type}>{g.label}</div>{/if}
+    {#if g.type === "prefer_after" || g.type === "prefer_before"}
+      <div class="rel-advice">{$uiText("detail.orderingAdvice")}</div>
+    {/if}
     <ul class="rel-list" data-type={g.type}>
       {#each g.items as it (it.ref)}
         <li class="rel-item" class:completed={isCompleted(it)}>
@@ -20,6 +23,10 @@
           <button class="rel-link" onclick={() => onopen?.(it.ref)}>
             <span class="rel-ref">{it.ref}</span>
             <span class="rel-title">{it.title}</span>
+            {#if (g.type === "prefer_after" || g.type === "prefer_before") && it.state}
+              <span class="rel-detail">{$uiText("detail.relatedStatus", {state: it.state})}</span>
+            {/if}
+            {#if it.reason}<span class="rel-detail">{it.reason}</span>{/if}
           </button>
           {#if onremove && g.removable}
             <button
@@ -55,6 +62,7 @@
     color: var(--relation-color, var(--text-secondary));
     background: color-mix(in srgb, var(--relation-color, var(--text-secondary)) 12%, transparent);
   }
+  .rel-advice, .rel-detail { color: var(--text-secondary); font-size: var(--text-xs); white-space: normal; overflow-wrap: anywhere; }
   .rel-list { list-style: none; margin: 0; padding: 0; }
   .rel-item {
     display: grid;
