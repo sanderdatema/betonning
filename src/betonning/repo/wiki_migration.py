@@ -27,7 +27,14 @@ def batch(conn, history, after, limit):
         project_id = row["project_id"]
         if project_id is not None and row["scope"] is None:
             raise ValueError("Orphaned project scope.")
-        original = wiki._original(row, project_id, history=history)
+        if conn.execute(
+            "SELECT 1 FROM hindsight_outbox WHERE document_id=? LIMIT 1",
+            (hindsight.document_id(row, history=history),),
+        ).fetchone():
+            raise ValueError("Pending source write.")
+        original = wiki._original(row, project_id, history=history) if row["hindsight_digest"] else row
+        if original is None:
+            raise ValueError("Missing source.")
         public = wiki.serialize_revision(original, include_body=True) if history else wiki.serialize(original)
         result.append({"scope": row["scope"] or "global", "project_id": project_id,
                        "history": history, "row": public})

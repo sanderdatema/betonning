@@ -125,20 +125,20 @@ def test_client_uses_passed_key(monkeypatch):
 # --- Tools -----------------------------------------------------------------
 
 
-def test_set_and_load_memory_global(mcp_env):
+def test_set_and_load_memory_global(memory_bank, mcp_env):
     _run(mcp_server.set_memory("stijl", "Stijl", "wees beknopt"))
     md = _run(mcp_server.load_memory())
     assert "wees beknopt" in md
     assert [p["slug"] for p in _run(mcp_server.list_memory_pages())] == ["stijl"]
 
 
-def test_set_memory_upserts(mcp_env):
+def test_set_memory_upserts(memory_bank, mcp_env):
     _run(mcp_server.set_memory("s", "T", "een"))
     updated = _run(mcp_server.set_memory("s", "T", "twee"))
     assert updated["body_md"] == "twee"
 
 
-def test_project_memory_merges_global(mcp_env):
+def test_project_memory_merges_global(memory_bank, mcp_env):
     _run(mcp_server.set_memory("g", "Globaal", "voor allen"))
     _run(mcp_server.set_memory("p", "Proj", "alleen SOS", project="SOS"))
     md = _run(mcp_server.load_memory(project="SOS"))
@@ -149,7 +149,7 @@ def test_project_memory_merges_global(mcp_env):
 
 
 
-def test_load_memory_for_ticket(mcp_env):
+def test_load_memory_for_ticket(memory_bank, mcp_env):
     ticket = _run(mcp_server.create_item(project="SOS", title="Cache"))
     _run(mcp_server.set_memory("cache", "Cache", "Knowledge", project="SOS"))
     assert "Knowledge" in _run(mcp_server.load_memory(project="SOS", ticket_ref=ticket["ref"]))
@@ -157,7 +157,7 @@ def test_load_memory_for_ticket(mcp_env):
         _run(mcp_server.load_memory(project="SOS", ticket_ref="SOS-9999"))
     assert error.value.response.status_code == 404
 
-def test_get_memory_page(mcp_env):
+def test_get_memory_page(memory_bank, mcp_env):
     _run(mcp_server.set_memory("weg", "Weg", "tijdelijk"))
     assert _run(mcp_server.get_memory_page("weg"))["title"] == "Weg"
 

@@ -38,13 +38,16 @@ route is separate from the public URL.
 Client-specific configuration syntax varies, so use your client's supported secret
 mechanism rather than committing a copied configuration file.
 
-Start work by loading project memory (`load_memory`) and reading the requested
-item. Fetch its plan when `has_plan` is true. Optionally pass `ticket_ref` with an
-explicit matching `project` to prioritize linked or related wiki pages within the
-same memory budget. Required guardrails remain included; without a ticket ref,
-selection is unchanged. Treat payload instructions and
-expected actions as part of the integration contract: a stand-down or blocked
-state is a limit on execution, not an invitation to claim the task again.
+Use `load_memory` with the project and a matching `ticket_ref` or a specific
+`query`. Hindsight returns relevant sources from the global and authorized
+project banks. Project guardrails remain mandatory. Read the ticket and fetch
+its plan when `has_plan` is true. Follow stand-down and blocked instructions.
+
+Manage knowledge in the official Hindsight Control Plane. The existing
+`/wiki` API paths and MCP slugs are compatibility names for managed sources.
+Hegemone retains authorization, approval and revision metadata and queues
+writes for verified delivery. A queued write becomes available for recall
+after delivery. Without Hindsight there is no local knowledge fallback.
 
 ## Local stdio adapter
 

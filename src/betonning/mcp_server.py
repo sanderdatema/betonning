@@ -1,4 +1,4 @@
-"""Betonning MCP-server: exposeert de LLM-wiki (memory-provider) aan MCP-native
+"""Betonning MCP-server: verbindt Hindsight aan MCP-native
 agents zoals Claude Code en de Hermes-agents (BETON-24).
 
 De server praat via de REST-API met Betonning. Twee transports uit één codebase:
@@ -170,7 +170,7 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs):
 async def load_memory(
     project: str | None = None, ctx: Context | None = None, *, ticket_ref: str | None = None, query: str | None = None
 ) -> str:
-    """Laad actuele memory: globaal, of globaal + ``project``. Guardrails zijn bindend.
+    """Vraag Hindsight om relevante kennis: globaal, of globaal + ``project``. Guardrails zijn bindend.
     Optioneel ``ticket_ref`` prioriteert ticketkennis; ``query`` zoekt relevante kennis via Hindsight.
     """
     async with _client(_resolve_key(ctx)) as client:
@@ -183,7 +183,7 @@ async def load_memory(
 async def list_memory_pages(
     project: str | None = None, ctx: Context | None = None
 ) -> list[dict]:
-    """Lijst de wiki-pagina's (slug + titel) — globaal of van een project."""
+    """Lijst Hindsight-bronnen met een bestaande slug — globaal of van een project."""
     async with _client(_resolve_key(ctx)) as client:
         return await _api(client, "GET", _wiki_base(project))
 
@@ -191,7 +191,7 @@ async def list_memory_pages(
 async def get_memory_page(
     slug: str, project: str | None = None, ctx: Context | None = None
 ) -> dict:
-    """Haal één wiki-pagina op (volledige inhoud)."""
+    """Haal een Hindsight-bron op via de bestaande slug."""
     async with _client(_resolve_key(ctx)) as client:
         return await _api(client, "GET", f"{_wiki_base(project)}/{slug}")
 
@@ -203,7 +203,7 @@ async def set_memory(
     project: str | None = None,
     ctx: Context | None = None,
 ) -> dict:
-    """Sla iets DUURZAAMS op in je geheugen (upsert van een wiki-pagina).
+    """Sla iets DUURZAAMS op in je geheugen (Hindsight-bron met een vaste slug).
     Globale/beschermde wijzigingen worden voorstellen en gelden pas na menselijke
     goedkeuring; de respons vermeldt status=pending. Projectkennis blijft direct
     bewerkbaar tenzij beschermd. ``slug`` is kebab-case; ``project`` leeg = globaal.
@@ -212,7 +212,10 @@ async def set_memory(
     """
     base = _wiki_base(project)
     async with _client(_resolve_key(ctx)) as client:
-        exists = (await client.get(f"{base}/{slug}")).status_code == 200
+        status = (await client.get(f"{base}/{slug}")).status_code
+        if status not in (200, 404):
+            raise RuntimeError(f"Hindsight source unavailable (HTTP {status}).")
+        exists = status == 200
         if exists:
             return await _api(
                 client,
@@ -1334,11 +1337,11 @@ async def create_items(
 # plus de opdracht om het (dynamische, actuele) geheugen te laden. Zo hoeft de
 # agent niet te 'weten' dat de wiki bestaat; hij wordt erop gewezen (BETON-36/33).
 SERVER_INSTRUCTIONS = """\
-Betonning is je taak-tracker én je persistente geheugen (een LLM-wiki).
+Betonning beheert tickets. Hindsight is je persistente geheugen.
 
 **Laad eerst je geheugen.** Roep `load_memory` (globaal) of \
 `load_memory(project="KEY")` (globaal + project) aan het BEGIN van elke taak aan. \
-Daar staan de actuele, volledige conventies en projectkennis. Werk het bij met \
+Gebruik query of ticket_ref voor relevante conventies en projectkennis. Werk het bij met \
 `set_memory` zodra je iets duurzaams leert. Roep daarna `get_my_issues` \
 (wat ligt er voor mij) of `get_inbox` (zijn er verse mentions voor mij) aan.
 

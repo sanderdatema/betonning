@@ -1,21 +1,15 @@
-"""Wiki-repository: markdown-kennispagina's, globaal of per project (BETON-24).
-
-De wiki is Betonnings memory-provider voor (coding-)agents: pagina's worden als
-context ingeladen i.p.v. per query her-opgehaald (Karpathy's LLM-wiki-patroon).
-`project_id IS NULL` = globaal (voor alle projecten/agents); anders projectspecifiek.
-Pure sqlite3, connectie als eerste arg, geen ORM — conform de andere repos.
-"""
+"""Scoped Hindsight sources, stable identifiers and human approval metadata."""
 
 from __future__ import annotations
-
-from .. import hindsight
-from ..config import env
 
 import hashlib
 import json
 import re
 import sqlite3
-from typing import cast
+
+from .. import hindsight
+from ..config import env
+from ..llm import clamp, fenced
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -54,18 +48,22 @@ def serialize(row: sqlite3.Row) -> dict:
 
 
 def _original(row, project_id, *, history=False):
-    if row is None or not row["hindsight_digest"]:
-        return row
+    if row is None:
+        return None
+    if not row["hindsight_digest"]:
+        raise hindsight.HindsightUnavailable()
     doc = hindsight.read_document(hindsight.bank_id(project_id, history=history),
                                   hindsight.document_id(row, history=history))
-    if doc is None or hashlib.sha256(doc["body_md"].encode()).hexdigest() != row["hindsight_digest"]:
+    if doc is None and not history:
+        return None
+    if doc is None or (history and hashlib.sha256(doc["body_md"].encode()).hexdigest() != row["hindsight_digest"]):
         raise hindsight.HindsightUnavailable()
     return {**dict(row), "body_md": doc["body_md"]}
 
 
 def enqueue_source(conn, row, *, history=False, project_id=None):
     if not hindsight.enabled():
-        return
+        raise hindsight.HindsightUnavailable()
     data = serialize_revision(row, include_body=True) if history else serialize(row)
     conn.execute(
         "INSERT INTO hindsight_outbox(project_id,document_id,history,operation,payload) "
@@ -73,6 +71,17 @@ def enqueue_source(conn, row, *, history=False, project_id=None):
         (project_id if history else row["project_id"], hindsight.document_id(row, history=history),
          int(history), json.dumps(data, ensure_ascii=False)),
     )
+    # Keep one durable delivery payload, never a second editable body.
+    table = "wiki_revisions" if history else "wiki_pages"
+    conn.execute(f"UPDATE {table} SET body_md='' WHERE id=?", (row["id"],))
+
+
+def has_slug(conn: sqlite3.Connection, project_id: int | None, slug: str) -> bool:
+    # A dashboard deletion retires the identifier. Do not silently recreate
+    # the source or attach unrelated knowledge to its protected history.
+    return conn.execute(
+        "SELECT 1 FROM wiki_pages WHERE project_id IS ? AND slug=?", (project_id, slug),
+    ).fetchone() is not None
 
 
 def get_by_slug(
@@ -85,14 +94,7 @@ def get_by_slug(
 
 
 def list_index(conn: sqlite3.Connection) -> list[dict]:
-    """Alle (scope, slug)-paren over álle scopes (BETON-306).
-
-    ``scope`` = ``"global"`` voor globale pagina's, anders de project-key
-    (bv. ``"BETON"``). Alleen slugs, geen bodies — dit draait bij elke
-    wiki-render voor de levend/dood-markering van gekwalificeerde interlinks
-    (``[[BETON:slug]]``). De slug is per scope uniek, maar dezelfde slug mág in
-    meerdere scopes bestaan, dus een kale slug is inherent ambigu — vandaar dat
-    de index de scope expliciet meedraagt."""
+    """Stable identifiers for cross-scope references and migration verification."""
     rows = conn.execute(
         "SELECT w.slug AS slug, w.title AS title, p.key AS pkey FROM wiki_pages w "
         "LEFT JOIN projects p ON p.id = w.project_id "
@@ -110,7 +112,10 @@ def list_pages(conn: sqlite3.Connection, project_id: int | None) -> list[sqlite3
         rows = conn.execute(
             "SELECT * FROM wiki_pages WHERE project_id = ? ORDER BY slug LIMIT 1000", (project_id,)
         ).fetchall()
-    return [_original(row, project_id) for row in rows]
+    return [
+        doc for row in rows
+        if row["hindsight_digest"] and (doc := _original(row, project_id)) is not None
+    ]
 
 
 def _source_kind(conn, author_id):
@@ -127,6 +132,8 @@ def create(
     body_md: str = "",
     author_id: int | None = None,
 ) -> sqlite3.Row:
+    if not hindsight.enabled():
+        raise hindsight.HindsightUnavailable()
     cur = conn.execute(
         "INSERT INTO wiki_pages (project_id,slug,title,body_md,protected,source_kind,source_author_id) VALUES(?,?,?,?,?,?,?)",
         (project_id, slug, title, body_md, int(project_id is None), _source_kind(conn, author_id), author_id),
@@ -152,23 +159,34 @@ def update(
     before = conn.execute(
         "SELECT * FROM wiki_pages WHERE id = ?", (page_id,)
     ).fetchone()
-    before = _original(before, before["project_id"]) if before else None
+    # Only the writer can build on a queued version. Reads never expose it.
+    if before is not None and not before["hindsight_digest"]:
+        queued = conn.execute(
+            "SELECT payload FROM hindsight_outbox WHERE document_id=? AND project_id IS ? "
+            "ORDER BY id DESC LIMIT 1", (hindsight.document_id(before), before["project_id"]),
+        ).fetchone()
+        if not queued or not queued["payload"]:
+            raise hindsight.HindsightUnavailable()
+        before = {**dict(before), "body_md": json.loads(queued["payload"])["body_md"]}
+    elif before is not None:
+        before = _original(before, before["project_id"])
     allowed = {k: v for k, v in fields.items() if k in ("title", "body_md")}
-    if before is not None and before["hindsight_digest"]:
-        allowed.setdefault("body_md", before["body_md"])
-    if allowed:
-        sets = ", ".join(f"{k} = ?" for k in allowed)
-        conn.execute(
-            f"UPDATE wiki_pages SET {sets}, hindsight_digest=NULL, "
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-            (*allowed.values(), page_id),
-        )
+    if before is None:
+        raise hindsight.HindsightUnavailable()
+    if not allowed:
+        return before
+    allowed.setdefault("body_md", before["body_md"])
+    sets = ", ".join(f"{k} = ?" for k in allowed)
+    conn.execute(
+        f"UPDATE wiki_pages SET {sets}, hindsight_digest=NULL, "
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+        (*allowed.values(), page_id),
+    )
     conn.execute("UPDATE wiki_pages SET source_kind=?,source_author_id=? WHERE id=?",
                  (_source_kind(conn, author_id), author_id, page_id))
     row = conn.execute("SELECT * FROM wiki_pages WHERE id = ?", (page_id,)).fetchone()
     if row is not None and (
-        before is None
-        or before["title"] != row["title"]
+        before["title"] != row["title"]
         or before["body_md"] != row["body_md"]
     ):
         record_revision(
@@ -201,7 +219,10 @@ def record_revision(
             "VALUES (?, ?, ?, ?, ?)",
             (page_id, title, body_md, author_id, created_at),
         )
-    row = get_revision(conn, cur.lastrowid)
+    row = conn.execute(
+        "SELECT r.*, u.handle AS author_handle FROM wiki_revisions r "
+        "LEFT JOIN users u ON u.id=r.author_id WHERE r.id=?", (cur.lastrowid,),
+    ).fetchone()
     project_id = conn.execute("SELECT project_id FROM wiki_pages WHERE id=?", (page_id,)).fetchone()[0]
     enqueue_source(conn, row, history=True, project_id=project_id)
     return row
@@ -274,23 +295,6 @@ def context_budget() -> int:
         return DEFAULT_CONTEXT_BUDGET
 
 
-def _blurb(body_md: str, *, limit: int = 140) -> str:
-    """Eén regel samenvatting voor de index: de eerste alinea die géén kop is.
-
-    Veel pagina's beginnen met een H1 die de titel herhaalt; die slaan we over,
-    anders levert de index alleen echo op (BETON-352).
-    """
-    title_free = [
-        block.strip()
-        for block in body_md.strip().split("\n\n")
-        if block.strip() and not block.strip().startswith("#")
-    ]
-    if not title_free:
-        return ""
-    line = " ".join(title_free[0].split())
-    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
-
-
 def _render_page(page: sqlite3.Row) -> str:
     kind = page["source_kind"]
     author = page["source_author_id"]
@@ -301,61 +305,6 @@ def _render_page(page: sqlite3.Row) -> str:
     return (f"## {page['title']}\n\n"
             f"Bron: {kind} (auteur-ID {author}); {status}.\n\n"
             f"{body}").rstrip()
-
-
-def _index_line(page: sqlite3.Row, *, blurb_enabled: bool = True) -> str:
-    blurb = _blurb(page["body_md"]) if blurb_enabled else ""
-    line = f"- `{page['slug']}` — {page['title']}"
-    return f"{line} — {blurb}" if blurb else line
-
-
-TRUNCATION_NOTE = (
-    "_Niet alle pagina's passen in het context-budget: hieronder staan de meest "
-    "recente volledig, de rest als index. Haal die op met `get_memory_page`._"
-)
-
-INDEX_HEADING = "# Niet geladen (index)"
-
-
-def _assemble(
-    conn: sqlite3.Connection,
-    project_id: int | None,
-    *,
-    full_ids: set[int] | None = None,
-    blurbs: bool = True,
-    cached_pages: tuple[list, list] | None = None,
-    selection_note: str = TRUNCATION_NOTE,
-) -> str:
-    """Bouw de contextblob. ``full_ids`` = de pagina's die volledig meegaan;
-    ``None`` betekent alles volledig. De rest komt als index onderaan, met
-    (``blurbs``) of zonder een eenregelige samenvatting per pagina."""
-    scopes: list[tuple[str, list[sqlite3.Row]]] = [
-        ("# Globale memory", cached_pages[0] if cached_pages else list_pages(conn, None))
-    ]
-    if project_id is not None:
-        scopes.append(("# Projectmemory", cached_pages[1] if cached_pages else list_pages(conn, project_id)))
-
-    parts: list[str] = []
-    index: list[str] = []
-    if full_ids is not None:
-        parts.append(selection_note)
-    for heading, pages in scopes:
-        chosen_ids = {
-            p["id"] for p in pages if full_ids is None or p["id"] in full_ids
-        }
-        chosen = [p for p in pages if p["id"] in chosen_ids]
-        if chosen:
-            parts.append(heading)
-            parts.extend(_render_page(p) for p in chosen)
-        index.extend(
-            _index_line(p, blurb_enabled=blurbs)
-            for p in pages
-            if p["id"] not in chosen_ids
-        )
-    if index:
-        parts.append(INDEX_HEADING)
-        parts.append("\n".join(index))
-    return "\n\n".join(parts)
 
 
 def _task_relevance(page, ticket_context: dict, project_slugs: set[str]) -> tuple[int, int]:
@@ -377,119 +326,6 @@ def _task_relevance(page, ticket_context: dict, project_slugs: set[str]) -> tupl
     return int(explicit), overlap
 
 
-def _fill_to_budget(
-    conn: sqlite3.Connection, project_id: int | None, budget: int,
-    ticket_context: dict | None = None,
-) -> str:
-    """Vul het budget met volledige pagina's, meest recent bijgewerkt eerst.
-
-    Greedy: een pagina gaat er volledig in zolang de héle blob (inclusief de
-    index van wat overblijft) binnen het budget past; past hij niet, dan slaan
-    we hem over en proberen we de volgende — een kleine pagina kan er dus nog
-    wél bij. Zo krijgt een agent bruikbare inhoud i.p.v. 41 stubs (BETON-352).
-    """
-    global_pages = list(list_pages(conn, None))
-    project_pages = list(list_pages(conn, project_id)) if project_id is not None else []
-    pages = global_pages + project_pages
-    cached_pages = (global_pages, project_pages)
-    project_slugs = {p["slug"] for p in project_pages}
-    ranked = sorted(pages, key=lambda p: (
-        *(_task_relevance(p, ticket_context, project_slugs) if ticket_context else ()),
-        p["updated_at"] or "", p["slug"],
-    ), reverse=True)
-    note = ("_Taakselectie: expliciete wikilinks, daarna titel/slug-overlap en recentheid. "
-            "Overige pagina’s staan in de index; haal ze op met `get_memory_page`._"
-            if ticket_context else TRUNCATION_NOTE)
-
-    # De index van álle pagina's is de bodem: die gaat altijd mee, anders weet
-    # de agent niet wat er nog meer is. Past die bodem mét blurbs niet, dan
-    # vallen de blurbs weg voordat we aan volledige pagina's beginnen.
-    blurbs = len(_assemble(conn, project_id, cached_pages=cached_pages, selection_note=note, full_ids=set())) <= budget
-
-    full_ids: set[int] = set()
-    best = _assemble(conn, project_id, cached_pages=cached_pages, selection_note=note, full_ids=full_ids, blurbs=blurbs)
-    for page in ranked:
-        candidate = full_ids | {page["id"]}
-        rendered = _assemble(conn, project_id, cached_pages=cached_pages, selection_note=note, full_ids=candidate, blurbs=blurbs)
-        if len(rendered) <= budget:
-            full_ids = candidate
-            best = rendered
-    if not full_ids and blurbs:
-        # Volledige kennis gaat vóór samenvattingen van de index.
-        best = _assemble(conn, project_id, cached_pages=cached_pages, selection_note=note, full_ids=set(), blurbs=False)
-        for page in ranked:
-            candidate = full_ids | {page["id"]}
-            rendered = _assemble(conn, project_id, cached_pages=cached_pages, selection_note=note, full_ids=candidate, blurbs=False)
-            if len(rendered) <= budget:
-                full_ids = candidate
-                best = rendered
-    if len(best) > budget and budget > 0:
-        # Bij piepkleine budgetten blijft een bruikbare, begrensde titelindex over.
-        lines = ["# Index"]
-        for page in ranked:
-            line = _index_line(page, blurb_enabled=False)
-            if len("\n".join(lines + [line])) > budget:
-                break
-            lines.append(line)
-        best = "\n".join(lines)[:budget]
-    return best
-
-
-# Matches the actual compiler prompt allocation; never slice page bodies.
-DEFAULT_COMPILE_BUDGET = 20000
-
-
-def compile_snapshot(
-    conn: sqlite3.Connection, project_id: int | None, *, budget: int | None = None
-) -> tuple[str, dict[str, tuple[int, str]]]:
-    """Return bounded context and the identity/digest of fully supplied pages."""
-    from .wiki_review import digest
-
-    if budget is None:
-        budget = DEFAULT_COMPILE_BUDGET
-    pages = list(list_pages(conn, project_id)) if project_id is not None else []
-    globals_ = list(list_pages(conn, None))
-    ranked = sorted(pages, key=lambda p: (p["updated_at"] or "", p["slug"]), reverse=True)
-
-    def render(selected):
-        parts = []
-        if globals_:
-            parts.extend(["# Globale memory (index — niet bijwerken)",
-                          "\n".join(_index_line(p, blurb_enabled=False) for p in globals_)])
-        if selected:
-            parts.append("# Projectmemory (volledig — dit werk je bij)")
-            parts.extend(f"Slug: `{p['slug']}`\n\n" + _render_page(p)
-                         for p in pages if p["id"] in selected)
-        remaining = [p for p in pages if p["id"] not in selected]
-        if remaining:
-            parts.extend(["## Niet geladen (index — niet bijwerken)",
-                          "\n".join(_index_line(p, blurb_enabled=False) for p in remaining)])
-        return "\n\n".join(parts)
-
-    selected: set[int] = set()
-    for page in ranked:
-        candidate = selected | {page["id"]}
-        if budget <= 0 or len(render(candidate)) <= budget:
-            selected = candidate
-    markdown = render(selected)
-    if budget > 0 and len(markdown) > budget:
-        # An exceptionally large index may itself exceed the allocation.
-        # Keep complete index lines only; no page is eligible for replacement.
-        lines: list[str] = []
-        for line in markdown.splitlines():
-            if len("\n".join(lines + [line])) <= budget:
-                lines.append(line)
-        markdown = "\n".join(lines)
-    return markdown, {p["slug"]: (p["id"], cast(str, digest(p))) for p in pages if p["id"] in selected}
-
-
-def compile_context(
-    conn: sqlite3.Connection, project_id: int | None, *, budget: int | None = None
-) -> str:
-    """Compatibility wrapper for compiler context readers."""
-    return compile_snapshot(conn, project_id, budget=budget)[0]
-
-
 GUARDRAIL_HEADING = "# Guardrails (projectbreed — lees dit eerst)"
 
 
@@ -497,7 +333,7 @@ def guardrail_block(conn: sqlite3.Connection, project_id: int | None) -> str:
     """Markdown-blok met de actieve projectbrede guardrails van dit project
     (BETON-420).
 
-    Staat BUITEN de budgetverdeling van `_fill_to_budget`: een guardrail mag niet
+    Staat BUITEN de budgetverdeling van Hindsight: een guardrail mag niet
     verdrongen worden door wiki-pagina's, en andersom mag hij de wiki niet
     opeten. Het blok is per constructie begrensd (max
     GUARDRAIL_PROJECT_WIDE_MAX × GUARDRAIL_MAX_CHARS ≈ 5.000 tekens tegen een
@@ -526,127 +362,81 @@ def guardrail_block(conn: sqlite3.Connection, project_id: int | None) -> str:
     return "\n".join(parts)
 
 
-def _hindsight_context(conn, project_id, budget, query, ticket_context):
-    # The local catalogue is also the authorization boundary. Never return text
-    # from an orphaned, superseded or deleted recall result.
-    rows = conn.execute(
-        "SELECT * FROM wiki_pages WHERE project_id IS NULL OR project_id=? "
-        "ORDER BY updated_at DESC,slug", (project_id,),
-    ).fetchall()
-    project_slugs = {row["slug"] for row in rows if row["project_id"] is not None}
-    rank = {}
-    passages = {}
-    ticket_sources = []
-    if query:
-        for scope in ([None, project_id] if project_id is not None else [None]):
-            if scope is not None or any(row["project_id"] is None for row in rows):
-                matches = hindsight.recalled_pages(hindsight.bank_id(scope), query, budget)
-                rank.update({(scope, doc): i for i, doc in enumerate(matches)})
-                passages.update({(scope, doc): chunk for doc, chunk in matches.items()})
-                if scope is not None:
-                    for doc in matches:
-                        if doc.startswith("ticket-"):
-                            from .. import hindsight_tickets
-                            excerpt = hindsight_tickets.context_source(conn, scope, doc, chunk=matches[doc])
-                            if excerpt:
-                                ticket_sources.append(excerpt)
-    def priority(row):
-        explicit, overlap = _task_relevance(row, ticket_context, project_slugs) if ticket_context else (0, 0)
-        return (-explicit, rank.get((row["project_id"], hindsight.document_id(row)), 10**8), -overlap)
-    sections = []
-    used = 0
-    for excerpt in ticket_sources:
-        # Leave room for project pages alongside delivery evidence.
-        remaining = budget // 3 - used if budget > 0 else 1600
-        if remaining < 80:
-            break
-        text = excerpt
-        if len(text) > remaining:
-            end = "…\n</ticket-source>"
-            text = text[:remaining - len(end)] + end
-        sections.append(text)
-        used += len(text) + 2
-    ordered = sorted(rows, key=priority)
-    index = {row["id"]: f"- `{('global' if row['project_id'] is None else 'project')}/{row['slug']}` — {row['title']}"
-             for row in ordered}
-    index_header = INDEX_HEADING + "\n"
-    index_size = len(index_header) + sum(len(line) + 1 for line in index.values())
-    unknown_size_reads = 0
-    for row in ordered:
-        # Reserve a bounded share for discoverability when the catalogue is large.
-        reserve = min(index_size - len(index[row["id"]]) - 1, budget // 3)
-        remaining = budget - used - reserve - 2
-        if budget > 0 and remaining < 32:
-            break
-        scope = "global" if row["project_id"] is None else "project"
-        label = f"[{scope}/{row['slug']}]\n"
-        header = label + _render_page({**dict(row), "body_md": ""})
-        chunk = passages.get((row["project_id"], hindsight.document_id(row)))
-        size = row["hindsight_chars"] if row["hindsight_digest"] else len(row["body_md"])
-        if budget > 0 and (row["protected"] or not chunk) and size is not None:
-            if len(header) + size > remaining:
-                continue
-        if budget > 0 and size is None:
-            # Compatibility with documents compacted before lengths were recorded.
-            if unknown_size_reads >= 3:
-                continue
-            unknown_size_reads += 1
-        source = _original(row, row["project_id"])
-        if chunk and not row["protected"] and chunk in source["body_md"]:
-            source = {**dict(source), "body_md": chunk}
-        block = label + _render_page(source)
-        if budget > 0 and len(block) > remaining:
-            if row["protected"] or not chunk:
-                continue
-            end = "…\n</agent-kennis>" if row["source_kind"] == "agent" else "…"
-            block = block[:remaining - len(end)] + end
-        sections.append(block)
-        used += len(block) + 2
-        index_size -= len(index.pop(row["id"])) + 1
-
-    if index:
-        lines = []
-        room = budget - used - len(index_header)
-        for line in index.values():
-            if budget <= 0 or len(line) <= room:
-                lines.append(line)
-                room -= len(line) + 1
-        if lines:
-            sections.append(index_header + "\n".join(lines))
-    rules = guardrail_block(conn, project_id)
-    return "\n\n".join(([rules] if rules else []) + sections)
-
-
 def context_markdown(
     conn: sqlite3.Connection, project_id: int | None, *, budget: int | None = None,
     ticket_context: dict | None = None, query: str | None = None,
 ) -> str:
-    """De samengevoegde wiki-markdown die een agent als memory inlaadt.
+    """Recall current documents from authorized banks. Never dump a local page index."""
+    from .. import hindsight_tickets
 
-    Altijd de globale pagina's; bij een project ook de projectpagina's eronder.
-    Gescheiden met koppen zodat de herkomst (globaal/project) duidelijk blijft.
-
-    Past alles binnen het char-budget (BETON-42), dan gaat alles volledig mee.
-    Anders vullen we het budget met volledige pagina's (meest recent bijgewerkt
-    eerst) en komt de rest als index onderaan (BETON-352) — inkorten tot losse
-    eerste alinea's leverde een blob op waarin vrijwel elke pagina alleen zijn
-    eigen titel herhaalde. ``budget`` default naar `context_budget()`; 0 of
-    negatief = geen limiet.
-    """
+    rules = guardrail_block(conn, project_id)
+    if not hindsight.enabled():
+        if rules:
+            return rules + "\n\nHindsight unavailable."
+        raise hindsight.HindsightUnavailable()
     if budget is None:
         budget = context_budget()
-    if hindsight.enabled():
-        if not query and ticket_context:
-            query = "\n".join(ticket_context.get(k) or "" for k in ("title", "description_md", "plan_md"))
-        return _hindsight_context(conn, project_id, budget, query, ticket_context)
-    full = _assemble(conn, project_id)
-    if budget <= 0 or len(full) <= budget:
-        body = full
-    else:
-        body = _fill_to_budget(conn, project_id, budget, ticket_context)
-    # BETON-420: het guardrail-blok komt ERVOOR en telt niet mee in de
-    # budgetvergelijking hierboven — anders zou een guardrail wiki-pagina's
-    # verdringen (of zelf verdrongen worden). Zijn omvang is per constructie
-    # begrensd door het plafond op het aantal projectbrede guardrails.
-    block = guardrail_block(conn, project_id)
-    return f"{block}\n\n{body}".strip() if block else body
+    if not query and ticket_context:
+        query = "\n".join(ticket_context.get(k) or "" for k in ("title", "description_md", "plan_md"))
+    query = query or "Current working agreements, project conventions and instructions"
+    scopes = [None] if project_id is None else [None, project_id]
+    hits = {scope: hindsight.recalled_pages(hindsight.bank_id(scope), query, budget)
+            for scope in scopes}
+    sections = []
+    used = 0
+
+    def append(block):
+        nonlocal used
+        size = len(block) + (2 if sections else 0)
+        if budget > 0 and used + size > budget:
+            return False
+        sections.append(block)
+        used += size
+        return True
+
+    # A document ID is scoped to its bank. Ticket access must also still be valid
+    # after moves, archival, opt-out or changes to the underlying discussion.
+    for scope, matches in hits.items():
+        for identifier, chunk in matches.items():
+            if identifier.startswith("ticket-") and scope is not None:
+                excerpt = hindsight_tickets.context_source(conn, scope, identifier, chunk=chunk)
+                if excerpt and (budget <= 0 or used + len(excerpt) <= budget // 3):
+                    append(excerpt)
+
+    rows = conn.execute(
+        "SELECT id, project_id, slug, title, source_kind, source_author_id, protected, "
+        "hindsight_digest FROM wiki_pages "
+        "WHERE (project_id IS NULL OR project_id=?) AND hindsight_digest IS NOT NULL "
+        "ORDER BY updated_at DESC, slug DESC", (project_id,),
+    ).fetchall()
+    project_slugs = {r["slug"] for r in rows if r["project_id"] is not None}
+    ranks = {(scope, doc): i for scope, results in hits.items() for i, doc in enumerate(results)}
+    selected = []
+    for row in rows:
+        key = (row["project_id"], hindsight.document_id(row))
+        explicit, overlap = _task_relevance(row, ticket_context, project_slugs) if ticket_context else (0, 0)
+        if explicit or key in ranks:
+            selected.append(((-explicit, ranks.get(key, 10**8), -overlap), row))
+    for _, row in sorted(selected, key=lambda pair: pair[0]):
+        scope = row["project_id"]
+        chunk = hits[scope].get(hindsight.document_id(row))
+        if budget > 0 and used >= budget:
+            break
+        source = _original(row, scope)
+        if source is None:
+            continue
+        if chunk and not row["protected"] and chunk in source["body_md"]:
+            source = {**source, "body_md": chunk}
+        label = "global" if scope is None else "project"
+        append(f"[{label}/{row['slug']}]\n" + _render_page(source))
+
+    # Dashboard-authored documents have no local entry. Never treat a stale
+    # managed identifier or a revision as an independent dashboard document.
+    for scope, matches in hits.items():
+        for identifier, chunk in matches.items():
+            if re.fullmatch(r"(?:ticket|page|revision)-[0-9]+", identifier):
+                continue
+            body = hindsight.dashboard_text(hindsight.bank_id(scope), identifier)
+            if body:
+                append(fenced("hindsight-source", clamp(chunk if chunk and chunk in body else body, 2000)))
+    return "\n\n".join(([rules] if rules else []) + sections)

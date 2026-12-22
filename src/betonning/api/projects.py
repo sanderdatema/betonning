@@ -172,7 +172,7 @@ def set_wiki_compile_optin(
     conn: sqlite3.Connection = Depends(get_db),
     _: sqlite3.Row = Depends(current_user),
 ) -> dict:
-    """Zet de per-project wiki-compiler-opt-in aan/uit (BETON-24)."""
+    """Enable or disable the Hindsight ticket feed for this project."""
     project = require_project(conn, key)
     with db_module.transaction(conn):
         projects_repo.set_wiki_compile_enabled(conn, project["id"], body.enabled)
@@ -185,8 +185,7 @@ def backfill_wiki_compile(
     conn: sqlite3.Connection = Depends(get_db),
     _: sqlite3.Row = Depends(current_user),
 ) -> dict:
-    """Plan de afgeronde items van een (opt-in) project opnieuw voor wiki-compilatie
-    in. De compile-loop pikt ze in zijn eigen tempo op. Vereist opt-in (anders 400)."""
+    """Queue completed tickets for the Hindsight ticket feed."""
     project = require_project(conn, key)
     if not project["wiki_compile_enabled"]:
         raise HTTPException(

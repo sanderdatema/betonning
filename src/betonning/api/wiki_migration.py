@@ -24,7 +24,10 @@ def export(history: bool = False, after: Annotated[int, Query(ge=0)] = 0,
            limit: Annotated[int, Query(ge=1, le=40)] = 40,
            conn=Depends(get_db), user=Depends(current_user)):
     _unrestricted(user, "read")
-    return repo.batch(conn, history, after, limit)
+    try:
+        return repo.batch(conn, history, after, limit)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 class FinalizeRow(BaseModel):

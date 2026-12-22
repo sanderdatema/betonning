@@ -55,7 +55,7 @@ def deliver_next(db_path: str | Path) -> bool:
 
 def _compact(conn, job, source):
     # A later edit, deletion or reuse of this identifier may have committed while
-    # inference was running. Keep its local body readable until that job succeeds.
+    # inference was running. Only the last queued version can be marked delivered.
     newer = conn.execute(
         "SELECT 1 FROM hindsight_outbox WHERE id>? AND project_id IS ? "
         "AND history=? AND document_id=? LIMIT 1",
@@ -67,7 +67,7 @@ def _compact(conn, job, source):
     digest = hashlib.sha256(source["body_md"].encode()).hexdigest()
     conn.execute(
         f"UPDATE {table} SET body_md='', hindsight_digest=? "
-        "WHERE id=? AND title=? AND body_md=? AND hindsight_digest IS NULL",
+        "WHERE id=? AND title=? AND body_md IN ('', ?) AND hindsight_digest IS NULL",
         (digest, source["id"], source["title"], source["body_md"]),
     )
 

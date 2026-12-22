@@ -15,6 +15,8 @@ from betonning.repo import guardrails as guardrails_repo
 from betonning.repo import items as items_repo
 from betonning.repo import wiki as wiki_repo
 
+pytestmark = pytest.mark.usefixtures("memory_bank")
+
 
 @pytest.fixture
 def seeded(client, auth, conn: sqlite3.Connection):
@@ -70,7 +72,7 @@ def test_blok_staat_bovenaan_de_projectcontext(seeded):
     assert "Houd prompts kort." in md
     assert "2099-01-01" in md
     # De wiki-body staat er onverkort onder.
-    assert md.index(wiki_repo.GUARDRAIL_HEADING) < md.index("# Globale memory")
+    assert md.index(wiki_repo.GUARDRAIL_HEADING) < md.index("[global/globaal]")
     assert "globale kennis" in md and "projectkennis" in md
 
 
@@ -107,16 +109,6 @@ def test_blok_verdringt_geen_wiki_paginas(seeded):
     met = wiki_repo.context_markdown(conn, pid, budget=200)
     assert met.endswith(zonder)
     assert met.startswith(wiki_repo.GUARDRAIL_HEADING)
-
-
-def test_compile_context_krijgt_het_blok_niet(seeded):
-    """De wiki-compiler herschrijft pagina-bodies; kreeg hij het blok, dan ging
-    hij guardrails ín wiki-pagina's schrijven."""
-    conn = seeded
-    _set(conn, "SOS-1", text="Houd prompts kort.")
-    md = wiki_repo.compile_context(conn, _project_id(conn))
-    assert wiki_repo.GUARDRAIL_HEADING not in md
-    assert "Houd prompts kort." not in md
 
 
 def test_context_endpoint_levert_het_blok(seeded, client, auth):

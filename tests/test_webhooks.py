@@ -874,7 +874,7 @@ def test_mention_triggers_signed_webhook_delivery(
     assert got["headers"]["X-Betonning-Signature"] == expected
 
 
-def test_webhook_payload_advertises_wiki_memory(client, auth, conn, project, receiver):
+def test_webhook_payload_advertises_wiki_memory(memory_bank, client, auth, conn, project, receiver):
     # BETON-24/42/290: elke webhook-delivery draagt een SLANKE wegwijzer naar de
     # memory-provider mee (alleen context_url + hint), niet de volledige inhoud
     # en (sinds BETON-290) ook niet meer de paginalijst — die groeit onbegrensd

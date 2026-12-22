@@ -77,11 +77,30 @@ def write_document(bank, identifier, row):
     _request("POST", bank, "/memories", payload={"items": [item], "async": False})
 
 
+def dashboard_text(bank, identifier):
+    """Read the current document instead of trusting a possibly stale recall chunk."""
+    if not identifier or identifier in {".", ".."}:
+        return None
+    doc = _request("GET", bank, "/documents/" + quote(identifier, safe=""), missing=True)
+    if doc is None:
+        return None
+    if not isinstance(doc.get("original_text"), str):
+        raise HindsightUnavailable()
+    return doc["original_text"]
+
+
 def read_document(bank, identifier):
     doc = _request("GET", bank, "/documents/" + quote(identifier, safe=""), missing=True)
     if doc is None:
         return None
     try:
+        # Current documents can be edited in the official dashboard. An edit
+        # can replace the import metadata. History remains immutable.
+        current = identifier.startswith("page-") and not bank.endswith("-history")
+        if current and not (doc.get("document_metadata") or {}).get("hegemone"):
+            if not isinstance(doc.get("original_text"), str):
+                raise HindsightUnavailable()
+            return {"body_md": doc["original_text"]}
         metadata = json.loads(doc["document_metadata"]["hegemone"])
         prefix, suffix = metadata.pop("_edge")
         expected = metadata.pop("_sha256")
@@ -89,6 +108,8 @@ def read_document(bank, identifier):
         body = prefix + text + suffix
         if hashlib.sha256(body.encode()).hexdigest() != expected:
             if text != "[empty source]" or hashlib.sha256((prefix + suffix).encode()).hexdigest() != expected:
+                if current:
+                    return {"body_md": text}
                 raise ValueError
             body = prefix + suffix
         return {**metadata, "body_md": body}

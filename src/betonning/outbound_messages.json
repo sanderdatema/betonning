@@ -224,8 +224,8 @@
     "nl": "{p0} Reageren doe je via: {p1}"
   },
   "wiki_advertisement.1": {
-    "en": "Hegemone is your memory provider (LLM wiki). Load the full content through context_url (or `load_memory`/`get_memory_page`) before working on the task. Update the wiki through the API/MCP when you learn something durable.",
-    "nl": "Hegemone is je memory-provider (LLM-wiki). Laad de volledige inhoud via 'context_url' (of `load_memory`/`get_memory_page`) vóór je aan de taak werkt. Werk de wiki bij via de API/MCP als je iets duurzaams leert."
+    "en": "Hindsight is your memory provider. Use context_url or `load_memory` with the project and ticket_ref to retrieve relevant sources and guardrails.",
+    "nl": "Hindsight is je memory-provider. Gebruik context_url of `load_memory` met project en ticket_ref voor relevante bronnen en guardrails."
   },
   "telegram_headline.1": {
     "en": "🔒 Locked (emergency stop) — you can unlock it:",

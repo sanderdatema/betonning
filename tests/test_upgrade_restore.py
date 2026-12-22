@@ -54,7 +54,7 @@ def test_upgrade_vanaf_schema_51_behoudt_toegang_en_tickets(tmp_path, monkeypatc
         assert client.get('/api/v1/setup').json()['required'] is False
 
 
-def test_stopped_directory_backup_herstelt_volledige_appdata(tmp_path, monkeypatch):
+def test_stopped_directory_backup_herstelt_volledige_appdata(memory_bank, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('HEGEMONE_SETUP_TOKEN', 'synthetic-restore-setup-token-fixture-0001')
     monkeypatch.setenv('HEGEMONE_MEDIA_SECRET', 'synthetic-persistent-media-fixture-0001')

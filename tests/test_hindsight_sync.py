@@ -38,7 +38,9 @@ def test_verify_retry_and_concurrent_edit(tmp_path, monkeypatch):
         assert hindsight_sync.deliver_next(path)
         assert len(writes) == 1
         assert hindsight_sync.deliver_next(path)
-        assert conn.execute("SELECT body_md FROM wiki_pages").fetchone()[0] == "corrected"
+        assert conn.execute("SELECT body_md FROM wiki_pages").fetchone()[0] == ""
+        with pytest.raises(hindsight.HindsightUnavailable):
+            wiki.get_by_slug(conn, None, "guide")
         while hindsight_sync.deliver_next(path):
             pass
         assert conn.execute("SELECT body_md FROM wiki_pages").fetchone()[0] == ""
@@ -61,5 +63,8 @@ def test_bad_remote_readback_preserves_source_and_queue(tmp_path, monkeypatch):
             wiki.create(conn, project_id=None, slug="guide", title="Guide", body_md="original")
         with pytest.raises(hindsight.HindsightUnavailable):
             hindsight_sync.deliver_next(path)
-        assert conn.execute("SELECT body_md FROM wiki_revisions").fetchone()[0] == "original"
+        assert conn.execute("SELECT body_md FROM wiki_revisions").fetchone()[0] == ""
+        with pytest.raises(hindsight.HindsightUnavailable):
+            wiki.get_by_slug(conn, None, "guide")
+        assert "original" in conn.execute("SELECT payload FROM hindsight_outbox LIMIT 1").fetchone()[0]
         assert conn.execute("SELECT count(*) FROM hindsight_outbox").fetchone()[0] == 2

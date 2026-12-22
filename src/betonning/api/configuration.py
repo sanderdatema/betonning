@@ -69,7 +69,7 @@ def confirm(body: Confirmation, request: Request, response: Response, conn=Depen
             raise HTTPException(409, 'Los de importconflicten op vóór bevestiging')
         result = apply_document(conn, document, user['id'])
         prepared = installation_runtime.prepare(request.app, result)
-        if prepared.llm is not None and (prepared.triage or prepared.wiki):
+        if prepared.llm is not None and prepared.triage:
             actor = users.get_by_handle(conn, 'triage')
             if actor is None:
                 users.create(conn, handle='triage', display_name='Triage', kind='agent')

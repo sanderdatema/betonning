@@ -509,7 +509,8 @@ def test_set_wiki_compile_optin_toggles(client, auth):
     assert r.json()["wiki_compile_enabled"] is False
 
 
-def test_wiki_compile_backfill_requires_optin(client, auth):
+def test_wiki_compile_backfill_requires_optin(client, auth, conn):
+    conn.execute("INSERT INTO hindsight_ticket_feed VALUES(1)")
     _make_project(client, auth)
     created = client.post("/api/v1/projects/SOS/items", json={"title": "x"}, headers=auth).json()
     # Zonder opt-in → 400.

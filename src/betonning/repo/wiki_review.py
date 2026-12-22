@@ -65,7 +65,9 @@ def review(conn, proposal_id, reviewer_id, approve):
         raise LookupError('Onbekend of al beoordeeld voorstel')
     page = wiki.get_by_slug(conn, proposal['project_id'], proposal['slug'])
     if approve:
-        if digest(page) != proposal['base_digest']:
+        if digest(page) != proposal['base_digest'] or (
+            page is None and wiki.has_slug(conn, proposal['project_id'], proposal['slug'])
+        ):
             raise ValueError('Pagina is intussen gewijzigd; maak een nieuw voorstel')
         fields = {'title': proposal['title'], 'body_md': proposal['body_md']}
         if page:

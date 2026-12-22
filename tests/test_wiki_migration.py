@@ -12,6 +12,9 @@ from betonning.repo import projects, wiki, wiki_migration
 @pytest.mark.parametrize("archived", [False, True])
 def test_verified_source_transfer_and_rollback(conn, monkeypatch, archived):
     pid = projects.create(conn, key="DEMO", name="Demo")["id"] if archived else None
+    # Seed an unmigrated installation without publishing a new document.
+    monkeypatch.setattr(hindsight, "enabled", lambda: True)
+    monkeypatch.setattr(wiki, "enqueue_source", lambda *a, **kw: None)
     page = wiki.create(conn, project_id=pid, slug="example", title="Example", body_md=" \nsource\t")
     data = wiki_migration.batch(conn, False, 0, 1)[0]["row"]
     revision = wiki_migration.batch(conn, True, 0, 1)[0]["row"]

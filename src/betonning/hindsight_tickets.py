@@ -15,6 +15,9 @@ from .repo import llm_usage, states
 
 log = logging.getLogger(__name__)
 
+DEFAULT_DEBOUNCE_SECONDS = 300
+DEFAULT_INTERVAL_SECONDS = 60
+
 # Resolve the current project and closed-state group for every read and delivery.
 _ELIGIBLE = f"""
 SELECT i.id,i.project_id,p.key,i.seq,i.title,i.description_md,i.created_at
@@ -186,7 +189,8 @@ def _batch(db_path, enabled, debounce_seconds):
 
 
 async def ticket_loop(
-    db_path, stop, enabled, *, debounce_seconds=300, interval_seconds=60
+    db_path, stop, enabled, *, debounce_seconds=DEFAULT_DEBOUNCE_SECONDS,
+    interval_seconds=DEFAULT_INTERVAL_SECONDS,
 ):
     while not stop.is_set():
         try:

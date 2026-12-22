@@ -7,6 +7,8 @@ import pytest
 from betonning.repo import projects as projects_repo
 from betonning.repo import wiki as wiki_repo
 
+pytestmark = pytest.mark.usefixtures("memory_bank")
+
 
 # --- Repo -----------------------------------------------------------------
 
@@ -77,7 +79,7 @@ def test_context_markdown_merges_global_and_project(conn):
     assert "Globale regel" in g and "Projectregel" not in g
     # Projectcontext bevat beide, met herkomst-koppen.
     both = wiki_repo.context_markdown(conn, p["id"])
-    assert "# Globale memory" in both and "# Projectmemory" in both
+    assert "[global/g]" in both and "[project/pp]" in both
     assert "altijd" in both and "hier" in both
 
 
@@ -90,16 +92,10 @@ def test_context_markdown_under_budget_is_full(conn):
     # Ruim budget → volledige inhoud, geen inkort-melding.
     md = wiki_repo.context_markdown(conn, None, budget=10_000)
     assert "eerste alinea" in md and "tweede alinea met details" in md
-    assert wiki_repo.INDEX_HEADING not in md
+    assert "# Niet geladen (index)" not in md
 
 
-@pytest.mark.parametrize("tied", [False, True])
-def test_context_markdown_over_budget_keeps_pages_whole(conn, tied):
-    """Boven het budget: volledige pagina's tot het budget op is, rest als index.
-
-    Inkorten tot losse eerste alinea's leverde een blob op waarin vrijwel elke
-    pagina alleen zijn eigen titel herhaalde (BETON-352).
-    """
+def test_context_markdown_over_budget_keeps_pages_whole(conn):
     wiki_repo.create(
         conn, project_id=None, slug="oud", title="Oud",
         body_md="# Oud\n\noude inhoud die niet meer past " + ("vulling " * 20),
@@ -110,33 +106,10 @@ def test_context_markdown_over_budget_keeps_pages_whole(conn, tied):
         body_md="# Nieuw\n\nverse inhoud " + ("vulling " * 20),
     )
     conn.commit()
-    # Expliciete fixturetijden: recency eerst, bij gelijke tijden slug aflopend.
-    old_timestamp = "2026-01-02T00:00:00.000Z" if tied else "2026-01-01T00:00:00.000Z"
-    conn.execute(
-        "UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE slug = 'oud'",
-        (old_timestamp, old_timestamp),
-    )
-    conn.execute(
-        "UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE slug = 'nieuw'",
-        ("2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z"),
-    )
-    conn.commit()
-    md = wiki_repo.context_markdown(conn, None, budget=500)  # inclusief bronmetadata
-    # De hoogst gerangschikte pagina gaat volledig mee, de andere alleen als index.
-    selected = "oude inhoud die niet meer past" if tied else "verse inhoud"
-    omitted = "verse inhoud" if tied else "oude inhoud die niet meer past"
-    index_entry = "`nieuw` — Nieuw" if tied else "`oud` — Oud"
-    assert selected in md
-    assert omitted not in md
-    assert index_entry in md
-    assert "# Niet geladen (index)" in md
+    md = wiki_repo.context_markdown(conn, None, budget=500)
+    assert "verse inhoud" in md
+    assert "oude inhoud" not in md and "global/oud" not in md
     assert len(md) <= 500
-
-
-def test_context_index_blurb_skips_title_echo(conn):
-    """Een leidende H1 die de titel herhaalt levert geen bruikbare blurb op."""
-    assert wiki_repo._blurb("# Regel\n\nde echte uitleg") == "de echte uitleg"
-    assert wiki_repo._blurb("# Regel") == ""
 
 
 def test_context_markdown_respects_budget(conn):
@@ -152,7 +125,7 @@ def test_context_markdown_respects_budget(conn):
     assert "inhoud inhoud" in md
 
 
-def test_context_markdown_budget_too_small_falls_back_to_index(conn):
+def test_context_markdown_budget_too_small_omits_source(conn):
     wiki_repo.create(
         conn, project_id=None, slug="groot", title="Groot",
         body_md="# Groot\n\nkop-alinea\n\n" + ("veel tekst " * 50) + "STAART",
@@ -160,7 +133,7 @@ def test_context_markdown_budget_too_small_falls_back_to_index(conn):
     conn.commit()
     md = wiki_repo.context_markdown(conn, None, budget=50)
     assert "STAART" not in md
-    assert "`groot` — Groot" in md
+    assert md == ""
 
 
 def test_context_budget_default_and_env(conn, monkeypatch):
@@ -181,7 +154,7 @@ def test_context_budget_zero_means_unlimited(conn):
     conn.commit()
     md = wiki_repo.context_markdown(conn, None, budget=0)
     assert "tweede lange alinea die normaal weggelaten zou worden" in md
-    assert wiki_repo.INDEX_HEADING not in md
+    assert "# Niet geladen (index)" not in md
 
 
 # --- Globale wiki-API ------------------------------------------------------
@@ -440,47 +413,3 @@ def test_project_revisions_scoped(client, auth, project):
     )
     revs = client.get(f"/api/v1/projects/{project}/wiki/p/revisions", headers=auth).json()
     assert len(revs) == 2
-
-
-def test_compile_context_keeps_project_pages_whole(conn):
-    """De compiler herschrijft project-bodies, dus die moeten volledig mee.
-
-    Globale pagina's raakt hij niet aan → alleen als index (BETON-352).
-    """
-    p = projects_repo.create(conn, key="SOS", name="SOS")
-    conn.commit()
-    wiki_repo.create(
-        conn, project_id=None, slug="g", title="Globaal",
-        body_md="# Globaal\n\nglobale uitleg\n\nGLOBALE-STAART",
-    )
-    wiki_repo.create(
-        conn, project_id=p["id"], slug="pp", title="Projectregel",
-        body_md="# Projectregel\n\nproject-inhoud die behouden moet blijven",
-    )
-    conn.commit()
-    md = wiki_repo.compile_context(conn, p["id"])
-    assert "project-inhoud die behouden moet blijven" in md
-    assert "GLOBALE-STAART" not in md
-    assert "`g` — Globaal" in md
-
-
-def test_compile_context_falls_back_to_index_above_budget(conn):
-    p = projects_repo.create(conn, key="SOS", name="SOS")
-    conn.commit()
-    wiki_repo.create(
-        conn, project_id=p["id"], slug="oud", title="Oud",
-        body_md="# Oud\n\n" + ("oude tekst " * 40) + "OUDE-STAART",
-    )
-    conn.commit()
-    wiki_repo.create(
-        conn, project_id=p["id"], slug="nieuw", title="Nieuw",
-        body_md="# Nieuw\n\n" + ("verse tekst " * 40),
-    )
-    conn.commit()
-    conn.execute("UPDATE wiki_pages SET updated_at='2000-01-01' WHERE slug='oud'")
-    conn.execute("UPDATE wiki_pages SET updated_at='2001-01-01' WHERE slug='nieuw'")
-    md = wiki_repo.compile_context(conn, p["id"], budget=700)
-    assert len(md) <= 700
-    assert "verse tekst verse tekst" in md
-    assert "OUDE-STAART" not in md
-    assert "`oud` — Oud" in md

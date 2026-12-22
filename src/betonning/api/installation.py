@@ -63,7 +63,7 @@ def update_installation(body: InstallationUpdate, request: Request, response: Re
             result = store.replace(conn, settings=settings, llm_key=keys['llm'], embedding_key=keys['embedding'],
                                    revision=revision + 1, actor_id=user['id'])
             prepared = installation_runtime.prepare(request.app, result)
-            if prepared.llm is not None and (prepared.triage or prepared.wiki):
+            if prepared.llm is not None and prepared.triage:
                 actor = users.get_by_handle(conn, 'triage')
                 if actor is None:
                     users.create(conn, handle='triage', display_name='Triage', kind='agent')

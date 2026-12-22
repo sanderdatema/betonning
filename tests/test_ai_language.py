@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from betonning import config, decompose, llm, server, triage, triage_chat_engine, wiki_compiler
+from betonning import config, decompose, llm, server, triage, triage_chat_engine
 from betonning.outbound import outbound
 
 
@@ -32,7 +32,7 @@ def test_appstart_weigert_ongeldige_taal_zonder_waarde_te_tonen(monkeypatch):
     assert str(error.value) == 'HEGEMONE_AI_LANGUAGE moet en of nl zijn.'
 
 
-@pytest.mark.parametrize('path', ['enrich', 'triage', 'comment', 'assign', 'decompose', 'wiki', 'chat'])
+@pytest.mark.parametrize('path', ['enrich', 'triage', 'comment', 'assign', 'decompose', 'chat'])
 def test_alle_promptpaden_selecteren_taal_en_behouden_invoer(monkeypatch, path):
     item = {'ref': 'TEST-1', 'title': 'Eigen titel', 'description_md': 'Eigen inhoud', 'plan_md': 'Eigen plan', 'labels': ['eigen-label']}
     comment = {'id': 1, 'author': 'voorbeeld', 'body_md': 'Bewaar deze Nederlandse reactie', 'role': 'user'}
@@ -46,7 +46,6 @@ def test_alle_promptpaden_selecteren_taal_en_behouden_invoer(monkeypatch, path):
         'comment': lambda: triage.build_comment_eval_messages(item, {}, [comment], comment, images=[image]),
         'assign': lambda: triage.build_assign_eval_messages(item, {}, [comment], images=[image]),
         'decompose': lambda: decompose.build_decompose_messages(item, {}, images=[image]),
-        'wiki': lambda: wiki_compiler.build_compile_messages(item, [comment], 'Bestaande wiki', ['eigen-slug']),
         'chat': lambda: triage_chat_engine.build_chat_messages(None, None, [comment]),
     }
     results = {}

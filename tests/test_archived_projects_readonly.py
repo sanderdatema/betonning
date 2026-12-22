@@ -5,8 +5,10 @@ import sqlite3
 
 import pytest
 
-from betonning import db, triage_commands, triage_worker, wiki_compiler
-from betonning.repo import items, projects, triage_chat, users, wiki, wiki_review
+from betonning import db, triage_commands, triage_worker
+from betonning.repo import items, projects, triage_chat, users, wiki_review
+
+pytestmark = pytest.mark.usefixtures("memory_bank")
 
 
 @pytest.fixture
@@ -149,31 +151,9 @@ class NoExternalCalls:
 
 
 def test_archived_items_do_not_start_background_work(conn, frozen):
-    assert frozen['item']['id'] not in wiki_compiler.find_uncompiled(conn, debounce_seconds=0, limit=100)
     assert frozen['item']['id'] not in triage_worker.find_untriaged(conn, debounce_seconds=0, limit=100)
-    wiki_compiler.compile_once(conn, frozen['item']['id'], NoExternalCalls(), actor_id=frozen['actor'])
     triage_worker.triage_once(conn, frozen['item']['id'], NoExternalCalls(), None, triage_user_id=frozen['actor'])
-    assert items.get_by_ref(conn, 'SOS-1')['wiki_compiled_at'] is None
-    assert wiki_compiler._record_failure(conn, frozen['item']['id']) == 0
     assert triage_worker._record_failure(conn, table='items', attempts_col='triage_attempts', error_col='triage_error_at', row_id=frozen['item']['id']) == 0
-
-
-def test_archive_during_compilation_rolls_back_result_and_does_not_quarantine(conn, client, auth, frozen):
-    import json
-
-    assert client.post('/api/v1/projects/SOS/restore', headers=auth).status_code == 200
-
-    class ArchiveDuringCall:
-        def complete(self, messages):
-            projects.archive(conn, frozen['pid'])
-            return json.dumps({'skip': False, 'pages': [{'slug': 'late', 'title': 'Late page', 'body_md': 'Must not persist'}]})
-
-    with pytest.raises(sqlite3.IntegrityError, match='archived_project_readonly'):
-        wiki_compiler.compile_once(conn, frozen['item']['id'], ArchiveDuringCall(), actor_id=frozen['actor'])
-    assert wiki.get_by_slug(conn, frozen['pid'], 'late') is None
-    assert items.get_by_ref(conn, 'SOS-1')['wiki_compiled_at'] is None
-    assert wiki_compiler._record_failure(conn, frozen['item']['id']) == 0
-    assert items.get_by_ref(conn, 'SOS-1')['wiki_compile_attempts'] == 0
 
 
 @pytest.mark.parametrize('ref', ['SOS-999', 'SOS-invalid'])

@@ -189,7 +189,6 @@
 !src/betonning/uploads.py
 !src/betonning/webhook_targets.py
 !src/betonning/webhooks.py
-!src/betonning/wiki_compiler.py
 !ui/index.html
 !ui/package-lock.json
 !ui/package.json

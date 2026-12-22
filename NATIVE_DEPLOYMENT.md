@@ -62,6 +62,11 @@ bundles are retained for operator inspection; prune them deliberately as needed.
 
 ## Hindsight on the application host
 
+Hindsight is required for agent memory. Finish the verified source transfer before
+switching from a release with local wiki content. Unmigrated text remains
+available to the migration tool only. Use the official Control Plane to manage
+knowledge. The ticket application does not provide a knowledge browser.
+
 Run the Hindsight API and its official Control Plane as separate services on the
 application host. Bind both to loopback. The Control Plane is an operator interface
 with access to all banks. Operators can forward its port over their authenticated

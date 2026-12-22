@@ -22,7 +22,7 @@ def test_document_roundtrip_preserves_source(monkeypatch, body):
     assert hindsight.read_document("scope", "page-1") == source
 
 
-def test_authorized_recall_uses_current_original_not_stale_text(conn, monkeypatch):
+def test_authorized_recall_uses_current_original_not_stale_text(conn, monkeypatch, memory_bank):
     p = projects.create(conn, key="ONE", name="First")
     other = projects.create(conn, key="TWO", name="Second")
     for scope, slug, text in [(None, "policy", "Always ask."), (p["id"], "manual", "current source"),
@@ -32,7 +32,7 @@ def test_authorized_recall_uses_current_original_not_stale_text(conn, monkeypatc
     page = wiki.get_by_slug(conn, p["id"], "manual")
     def recall(bank, query, budget):
         if bank == hindsight.bank_id(None):
-            return {}
+            return {"page-1": ""}
         assert bank == hindsight.bank_id(p["id"]) and query == "irrelevant title"
         return {hindsight.document_id(page): "removed source", "page-9999": "other source"}
     monkeypatch.setattr(hindsight, "recalled_pages", recall)
@@ -41,7 +41,7 @@ def test_authorized_recall_uses_current_original_not_stale_text(conn, monkeypatc
     assert "removed source" not in md and "unrelated source" not in md and "other source" not in md
 
 
-def test_remote_source_hash_required_before_restore(conn, monkeypatch):
+def test_remote_source_hash_required_before_restore(conn, monkeypatch, memory_bank):
     p = projects.create(conn, key="ONE", name="First")
     page = wiki.create(conn, project_id=p["id"], slug="manual", title="Manual", body_md="source")
     revision_id = wiki.list_revisions(conn, page["id"])[0]["id"]
@@ -51,7 +51,7 @@ def test_remote_source_hash_required_before_restore(conn, monkeypatch):
     with pytest.raises(hindsight.HindsightUnavailable):
         wiki.get_revision(conn, revision_id)
 
-def test_protected_catalogue_budget_hydrates_only_selected_original(conn, monkeypatch):
+def test_protected_catalogue_budget_hydrates_only_selected_original(conn, monkeypatch, memory_bank):
     calls = []
     for i in range(8):
         row = wiki.create(conn, project_id=None, slug=f"policy-{i}", title=f"Policy {i}",
@@ -69,18 +69,17 @@ def test_protected_catalogue_budget_hydrates_only_selected_original(conn, monkey
         return {"body_md": content}
     monkeypatch.setattr(hindsight, "read_document", read)
     md = wiki.context_markdown(conn, None, query="policy", budget=520)
-    assert len(md) <= 520 and content in md and "global/policy-0" in md
+    assert len(md) <= 520 and content in md and "global/policy-0" not in md
     assert calls == [hindsight.document_id(selected)]
 
 
-def test_protected_review_reads_finalized_original(client, auth, conn, monkeypatch):
+def test_protected_review_reads_finalized_original(client, auth, conn, monkeypatch, memory_bank):
     url = "/api/v1/wiki/guide"
     source = "Original approved text."
     client.post("/api/v1/wiki", headers=auth, json={"slug": "guide", "title": "Guide", "body_md": source})
     conn.execute("UPDATE wiki_pages SET hindsight_digest=?,body_md='' WHERE slug='guide'",
                  (hashlib.sha256(source.encode()).hexdigest(),))
     monkeypatch.setenv("HEGEMONE_HINDSIGHT_URL", "http://localhost")
-    monkeypatch.setattr(hindsight, "read_document", lambda *a: {"body_md": source})
     agent = client.post("/api/v1/users", headers=auth, json={"handle": "editor", "display_name": "Editor"}).json()
     agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
     proposal = client.patch(url, headers=agent_headers, json={"body_md": "Replacement."}).json()
@@ -89,3 +88,36 @@ def test_protected_review_reads_finalized_original(client, auth, conn, monkeypat
                            headers=auth, json={"approve": True})
     assert response.status_code == 200
     assert client.get(url, headers=auth).json()["body_md"] == "Replacement."
+
+
+def test_dashboard_edits_and_deletes_override_recall_and_local_catalogue(client, auth, conn, monkeypatch):
+    monkeypatch.setattr(hindsight, "enabled", lambda: True)
+    conn.execute(
+        "INSERT INTO wiki_pages(slug,title,body_md,hindsight_digest) VALUES('guide','Guide','','old')"
+    )
+    documents = {"page-1": "Edited guide", "manual": "Dashboard content"}
+    def request(method, bank, path, **kwargs):
+        assert bank == "hegemone-global"
+        if path == "/memories/recall":
+            return {"results": [{"document_id": key} for key in ("page-1", "manual", "page-999")]}
+        key = path.split("/")[-1]
+        return {"original_text": documents[key]} if key in documents else None
+    monkeypatch.setattr(hindsight, "_request", request)
+    result = wiki.context_markdown(conn, None, query="guide")
+    assert "Edited guide" in result and "Dashboard content" in result
+    assert "page-999" not in result
+    documents.clear()
+    assert wiki.context_markdown(conn, None, query="guide") == ""
+    assert wiki.get_by_slug(conn, None, "guide") is None
+    response = client.post("/api/v1/wiki", headers=auth, json={"slug": "guide", "title": "New"})
+    assert response.status_code == 409
+
+
+def test_unconfigured_memory_never_falls_back_to_local_wiki(client, auth, conn, monkeypatch):
+    monkeypatch.setattr(hindsight, "enabled", lambda: False)
+    conn.execute("INSERT INTO wiki_pages(slug,title,body_md) VALUES('guide','Guide','Local only')")
+    for path in ("context", "guide"):
+        result = client.get("/api/v1/wiki/" + path, headers=auth)
+        assert result.status_code == 503 and "Local only" not in result.text
+    result = client.post("/api/v1/wiki", headers=auth, json={"slug": "new", "title": "New"})
+    assert result.status_code == 503

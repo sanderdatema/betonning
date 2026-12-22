@@ -159,18 +159,18 @@ def backfill_untriage(conn: sqlite3.Connection, project_id: int) -> int:
 
 
 def backfill_uncompiled(conn: sqlite3.Connection, project_id: int) -> int:
-    """Markeer de afgeronde (closed-state) items van een project opnieuw als
-    niet-gecompileerd (wiki_compiled_at → NULL) zodat de wiki-compiler ze
-    (opnieuw) verwerkt. Geeft het aantal opnieuw-ingeplande items terug."""
-    cur = conn.execute(
-        f"""UPDATE items SET wiki_compiled_at = NULL
-           WHERE project_id = ? AND archived_at IS NULL AND state_id IN (
-               SELECT id FROM states WHERE project_id = ?
-                 AND {states_repo.state_closed_sql('states')}
-           )""",
-        (project_id, project_id),
-    )
-    return cur.rowcount
+    """Queue opted-in closed tickets through the same feed as new completions."""
+    rows = conn.execute(
+        f"""SELECT i.id FROM items i JOIN states s ON s.id=i.state_id
+            JOIN projects p ON p.id=i.project_id
+            WHERE i.project_id=? AND i.archived_at IS NULL AND p.archived_at IS NULL
+              AND p.wiki_compile_enabled=1 AND {states_repo.state_closed_sql('s')}""",
+        (project_id,),
+    ).fetchall()
+    if not conn.execute("SELECT 1 FROM hindsight_ticket_feed").fetchone():
+        return 0
+    conn.executemany("INSERT INTO hindsight_ticket_touch(item_id) VALUES(?)", rows)
+    return len(rows)
 
 
 def create(

@@ -3,6 +3,8 @@ import pytest
 
 from betonning.repo import projects, wiki
 
+pytestmark = pytest.mark.usefixtures("memory_bank")
+
 
 @pytest.mark.parametrize("context,expected", [
     ({"title": "Cache recovery"}, "cache"),
@@ -21,6 +23,8 @@ def test_task_selection_prefers_old_relevant_complete_pages(conn, monkeypatch, c
     baseline = wiki.context_markdown(conn, project["id"], budget=budget)
     assert bodies["unrelated"] in baseline
     assert bodies[expected] not in baseline
+    monkeypatch.setattr(wiki.hindsight, "recalled_pages",
+                        lambda bank, *_: {"page-1": "", "page-3": ""} if "project" in bank else {})
     monkeypatch.setattr(wiki, "guardrail_block", lambda *_: "MANDATORY-GUARDRAIL" * 100)
     md = wiki.context_markdown(conn, project["id"], budget=budget,
                                ticket_context={"project_key": "SOS", **context})
@@ -28,11 +32,11 @@ def test_task_selection_prefers_old_relevant_complete_pages(conn, monkeypatch, c
     assert guardrail == "MANDATORY-GUARDRAIL" * 100
     assert len(body) <= budget
     assert bodies[expected] in body
-    assert "Taakselectie" in body
+    assert "Niet geladen" not in body
     for slug in bodies:
         if slug != expected:
             assert bodies[slug] not in body
-            assert f"`{slug}`" in body
+            assert f"[project/{slug}]" not in body
 
 
 def test_equal_relevance_uses_existing_deterministic_tiebreak(conn):

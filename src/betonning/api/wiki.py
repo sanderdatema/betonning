@@ -1,10 +1,4 @@
-"""Wiki-endpoints: markdown-kennispagina's globaal of per project + agent-context.
-
-Betonning fungeert hiermee als memory-provider (BETON-24): agents lezen de wiki
-via de context-endpoints en laden die als geheugen. Globale pagina's gelden voor
-alle projecten; projectpagina's alleen binnen hun project. De context-routes staan
-vóór de `{slug}`-routes zodat "context" geen slug kaapt.
-"""
+"""Compatibility routes for scoped Hindsight sources and agent recall."""
 
 from __future__ import annotations
 
@@ -20,7 +14,7 @@ from ..models import WikiPageCreate, WikiPageUpdate
 from ..repo import wiki as wiki_repo
 from ..repo import wiki_review
 
-router = APIRouter(tags=["wiki"])
+router = APIRouter(tags=["Hindsight"])
 
 
 def _submit_review(conn, *args, **kwargs):
@@ -41,7 +35,7 @@ def _create_page(
     slug = wiki_repo.slugify(body.slug)
     if not wiki_repo.is_valid_slug(slug):
         raise HTTPException(status_code=422, detail=f"Ongeldige slug: {body.slug!r}")
-    if wiki_repo.get_by_slug(conn, project_id, slug) is not None:
+    if wiki_repo.has_slug(conn, project_id, slug):
         raise HTTPException(status_code=409, detail=f"Wiki-pagina bestaat al: {slug}")
     with db_module.transaction(conn):
         if wiki_review.needs_review(conn, project_id, slug, author_id):
