@@ -196,6 +196,8 @@ def serialize(
         "workload": row["workload"],
         "progress_percent": row["progress_percent"],
         "assignee": assignee,
+        "human_test_by": _handle(row["human_test_by_id"]),
+        "human_test_pending": bool(row["human_test_pending"]),
         "previous_assignee": previous["handle"] if previous else None,
         "work_signals": work_signals,
         "created_by": _handle(row["created_by"]),
@@ -285,6 +287,8 @@ def _to_compact(m: dict) -> dict:
         "workload": m.get("workload"),
         "progress_percent": m.get("progress_percent"),
         "assignee": m["assignee"],
+        "human_test_by": m.get("human_test_by"),
+        "human_test_pending": bool(m.get("human_test_pending")),
         "labels": m["labels"],
         "children_done": m.get("children_done", 0),
         "children_total": m.get("children_total", 0),
@@ -545,6 +549,8 @@ def _compact_rows(
                 "workload": r["workload"],
                 "progress_percent": r["progress_percent"],
                 "assignee": r["assignee"],
+                "human_test_by": r["human_test_by"],
+                "human_test_pending": r["human_test_pending"],
                 "labels": labels_by_item.get(r["id"], []),
                 "children_done": counts_by_item.get(r["id"], (0, 0))[0],
                 "children_total": counts_by_item.get(r["id"], (0, 0))[1],
@@ -602,12 +608,14 @@ def list_assigned_open(
                   i.due_date AS due_date, i.archived_at AS archived_at,
                   i.locked_at AS locked_at,
                   p.key AS pkey, s.name AS state, m.name AS milestone,
+                  tester.handle AS human_test_by, i.human_test_pending,
                   a.handle AS assignee, parent_i.seq AS parent_seq
            FROM items i
            JOIN projects p ON p.id = i.project_id
            LEFT JOIN states s ON s.id = i.state_id
            LEFT JOIN milestones m ON m.id = i.milestone_id
            LEFT JOIN users a ON a.id = i.assignee_id
+           LEFT JOIN users tester ON tester.id = i.human_test_by_id
            LEFT JOIN items parent_i ON parent_i.id = i.parent_id
            WHERE i.assignee_id IN ({placeholders}) AND i.archived_at IS NULL
              AND {LIVE_PROJECT}
@@ -659,6 +667,7 @@ def create(
     plane_id: str | None = None,
     seq: int | None = None,
     plan_md: str | None = None,
+    human_test_by_id: int | None = None,
 ) -> sqlite3.Row:
     if seq is None:
         seq = projects_repo.next_seq(conn, project_id)
@@ -672,8 +681,8 @@ def create(
         """INSERT INTO items
            (project_id, seq, title, description_md, state_id, priority, workload,
             assignee_id, created_by, parent_id, milestone_id, due_date,
-            deferred_until, plane_id, plan_md)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            deferred_until, plane_id, plan_md, human_test_by_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             project_id,
             seq,
@@ -690,6 +699,7 @@ def create(
             deferred_until,
             plane_id,
             plan_md,
+            human_test_by_id,
         ),
     )
     assert cur.lastrowid is not None
@@ -704,6 +714,8 @@ def create(
 # `current_user` — dus ook een agent — hem alsnog via PATCH en is die poort er
 # niet meer. `tests/test_guardrail.py` bewaakt dat.
 _PATCHABLE = {
+    "human_test_by_id": "human_test_by_id",
+    "human_test_pending": "human_test_pending",
     "title": "title",
     "description_md": "description_md",
     "state_id": "state_id",
@@ -849,11 +861,13 @@ _COMPACT_SELECT = (
     "items.archived_at AS archived_at, items.locked_at AS locked_at, "
     "items.deferred_until AS deferred_until, items.due_date AS due_date, "
     "p.key AS pkey, st.name AS state, ms.name AS milestone, "
+    "tester.handle AS human_test_by, items.human_test_pending, "
     "u.handle AS assignee, parent_i.seq AS parent_seq FROM items "
     "JOIN projects p ON p.id = items.project_id "
     "LEFT JOIN states st ON st.id = items.state_id "
     "LEFT JOIN milestones ms ON ms.id = items.milestone_id "
     "LEFT JOIN users u ON u.id = items.assignee_id "
+    "LEFT JOIN users tester ON tester.id = items.human_test_by_id "
     "LEFT JOIN items parent_i ON parent_i.id = items.parent_id"
 )
 

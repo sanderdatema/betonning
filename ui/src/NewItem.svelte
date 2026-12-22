@@ -71,6 +71,7 @@
   let stateName = $state(defaultState);
   let workload = $state(initial.workload ?? "");
   let assignee = $state("");
+  let humanTestRequired = $state(false);
   let assignShortcuts = $derived(handoffTargets({ assignee }, me, users, quickAssignmentSelection(me?.handle, $quickAssignmentPreferences)));
   const selectedAssignee = $derived(users.find(user => user.handle === assignee));
   let dueDate = $state("");
@@ -307,6 +308,7 @@
     stateName = defaultState;
     workload = "";
     assignee = "";
+    humanTestRequired = false;
     dueDate = "";
     deferUntil = "";
     selectedLabels = [];
@@ -359,6 +361,7 @@
     if (stateName) body.state = stateName;
     if (workload) body.workload = workload;
     if (assignee) body.assignee = assignee;
+    if (humanTestRequired && me?.kind === "human") body.human_test_by = me.handle;
     if (dueDate) body.due_date = dueDate;
     if (deferUntil) body.deferred_until = deferUntil;
     if (selectedLabels.length) body.labels = selectedLabels;
@@ -552,6 +555,9 @@
             {$t("ticket.more")}
           </Collapsible.Trigger>
           <Collapsible.Content class="more-content">
+            {#if me?.kind === "human"}
+              <label><input type="checkbox" bind:checked={humanTestRequired} /> {$t("ticket.humanTest")}</label>
+            {/if}
             <div class="field-row">
               <Field label={$t("ticket.assignee")}>
                 <AssigneeSelect

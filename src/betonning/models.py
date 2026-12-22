@@ -152,6 +152,7 @@ class StateUpdate(BaseModel):
 
 
 class ItemCreate(BaseModel):
+    human_test_by: str | None = Field(default=None, min_length=1)
     title: str = Field(min_length=1, max_length=300)
     description_md: str = Field(default="", max_length=60000)
     state: str | None = None  # state-naam
@@ -270,6 +271,7 @@ class RelationCreate(RelationTarget):
 
 
 class ItemUpdate(BaseModel):
+    human_test_by: str | None = Field(default=None, min_length=1)
     progress_percent: int | None = Field(default=None, ge=0, le=100, strict=True)
     title: str | None = Field(default=None, min_length=1, max_length=300)
     description_md: str | None = Field(default=None, max_length=60000)

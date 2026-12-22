@@ -261,7 +261,7 @@ async def list_items(
     ctx: Context | None = None,
 ) -> list[dict]:
     """Lijst de tickets van een project (compact), gefilterd op ``state``,
-    ``assignee`` (handle), ``label`` en/of vrije ``query``. ``todo`` = vrij.
+    ``assignee`` (handle), ``label`` en/of vrije ``query``. ``todo`` met ``human_test_pending`` wacht op de tester.
     ``has_plan`` true: plan via ``get_item`` (``get_plan`` voor een lang plan).
     """
     params: dict = {}
@@ -282,6 +282,14 @@ async def list_items(
 
 
 PLAN_INLINE_MAX = 20_000  # BETON-430: tekens plan_md die get_item inline meegeeft
+
+
+def _test_instructions(item: dict) -> dict:
+    if item.get("human_test_pending"):
+        item["next_step"] = outbound("test.wait")
+    elif item.get("human_test_by") and item.get("state") not in ("done", "cancelled"):
+        item["next_step"] = outbound("test.steps")
+    return item
 
 
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
@@ -306,7 +314,7 @@ async def get_item(ref: str, ctx: Context | None = None) -> dict:
                     )
                 item["plan_md"] = plan
         item["model_for_you"] = await _model_for_you(client, item)
-        return item
+        return _test_instructions(item)
 
 
 async def _model_for_you(client: httpx.AsyncClient, item: dict) -> dict | None:
@@ -390,10 +398,13 @@ async def create_item(
     due_date: str | None = None,
     labels: list[str] | None = None,
     plan_md: str | None = None,
+    human_test_by: str | None = None,
     ctx: Context | None = None,
 ) -> dict:
     """Maak een nieuw ticket in een project aan.
 
+    ``human_test_by``: alleen bij noodzakelijk menselijk oordeel of expliciet testmoment,
+    geef de handle van de tester. Laat weg voor regulier werk.
     ``project`` is de key (bv. ``SOS``). ``assignee`` = handle, ``parent`` = ref,
     ``due_date`` = ``YYYY-MM-DD``, ``labels`` = labelnamen. Kies voor agentwerk
     precies één werkklasse: ``routine``, ``standaard``, ``complex`` of ``zeer-complex``; geen modelnamen.
@@ -407,6 +418,8 @@ async def create_item(
     omschrijving is wat/waarom, het plan is hoe.
     """
     body: dict = {"title": title, "description_md": description_md}
+    if human_test_by is not None:
+        body["human_test_by"] = human_test_by
     if state is not None:
         body["state"] = state
     if priority is not None:
@@ -461,11 +474,16 @@ async def update_item(
     expected_content_revision: int | None = None,
     change_reason: str | None = None,
     handover_md: Annotated[str, Field(min_length=1, max_length=300)] | None = None,
+    human_test_by: str | None | MISSING = MISSING,
     progress_percent: int | None | MISSING = MISSING,
     ctx: Context | None = None,
 ) -> dict:
     """Werk velden van een ticket bij; alleen meegegeven velden wijzigen.
 
+    ``human_test_by``: handle van de tester, alleen bij noodzakelijk menselijk oordeel
+    of expliciet testmoment. Alleen een mens kan dit wijzigen of wissen (null).
+    Bij zo’n ticket: geef bij done concrete teststappen in ``handover_md``, stop
+    daarna de reeks tot menselijke goedkeuring.
     ``progress_percent`` is een optionele schatting van 0 tot 100; null wist deze.
     ``labels`` vervangt de hele set (voor één label: ``add_label``/
     ``remove_label``). ``workload`` = tokenkosten, geen tijd. ``deferred_until``
@@ -502,10 +520,13 @@ async def update_item(
     ):
         if value is not None:
             body[key] = value
+    if human_test_by is not MISSING:
+        body["human_test_by"] = human_test_by
     if progress_percent is not MISSING:
         body["progress_percent"] = progress_percent
     async with _client(_resolve_key(ctx)) as client:
-        return await _call(client, "PATCH", f"/api/v1/items/{ref}", json=body)
+        item = await _call(client, "PATCH", f"/api/v1/items/{ref}", json=body)
+        return _test_instructions(item)
 
 
 async def _set_state(ref: str, state: str, ctx: Context | None = None) -> dict:
@@ -520,6 +541,7 @@ async def _set_state(ref: str, state: str, ctx: Context | None = None) -> dict:
 async def set_state(ref: str, state: str, ctx: Context | None = None) -> dict:
     """Zet een ticket op een andere state/kolom (bv. ``in-progress`` of ``done``).
 
+    Bij ``human_test_by``: rond af via ``update_item`` met teststappen in ``handover_md``.
     Kortere weg dan ``update_item`` als je alleen de state wilt zetten. Zet een taak
     die je oppakt meteen op ``in-progress``, en op ``done`` als 'ie klaar is. Let op
     het onderscheid met ``transfer_item``: die verplaatst een ticket naar een ANDER
@@ -1352,7 +1374,9 @@ Altijd geldende werkwijze (samenvatting — `load_memory` heeft de volledige ver
 
 - Pak je een taak op? Zet 'm meteen op `in-progress` (`set_state(ref, "in-progress")`), \
 zodat andere agents zien dat 'ie in behandeling is.
-- Werk klaar? Zet 'm op `done` (`set_state(ref, "done")`) en plaats een afsluit-comment \
+- Bij `human_test_by`: gebruik bij afronding `update_item(state="done", handover_md="…")`
+met concrete teststappen. Bij `human_test_pending` stop je de reeks tot menselijke goedkeuring.
+- Ander werk klaar? Zet 'm op `done` (`set_state(ref, "done")`) en plaats een afsluit-comment \
 (`comment_item`) met wat je deed, welke bestanden wijzigden, of de tests groen zijn.
 - `backlog` = nog niet oppakken; `todo` = mag opgepakt worden.
 - Schrijf comments en omschrijvingen overzichtelijk: witregels tussen gedachten, \

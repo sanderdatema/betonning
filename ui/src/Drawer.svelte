@@ -1951,6 +1951,12 @@
                Sticky op ≥1024px (zie CSS) zodat ze bereikbaar blijven op een
                venster waarop de rail langer is dan het beeld. -->
           <div class="rail-actions">
+            {#if me?.kind === "human" || item.human_test_by}
+              <div class="rail-seg">
+                <label><input type="checkbox" checked={!!item.human_test_by} disabled={projectReadOnly || busy || me?.kind !== "human"} onchange={(e) => patch({ human_test_by: e.currentTarget.checked ? me.handle : null })} /> {$t("ticket.humanTest")}</label>
+                {#if item.human_test_pending}<span role="status">{$t("ticket.humanTestWaiting")}</span>{/if}
+              </div>
+            {/if}
             <div class="rail-seg">
               <span class="rail-head">{$t("drawer.status")}</span>
               <SegmentedControl

@@ -6,6 +6,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..api_error_codes import CATALOG
 from ..deps import current_human, current_user, get_db, require_project
 from ..models import (
     AccessLevelUpdate,
@@ -34,7 +35,7 @@ from .. import credential_policy
 from .. import db as db_module
 from .. import mentions as mentions_mod
 from .. import webhooks
-from .items import _resolve_label_id, _resolve_state_id, resolve_item_fields, apply_item_update, _require_unlocked
+from .items import _resolve_tester_id, _resolve_label_id, _resolve_state_id, resolve_item_fields, apply_item_update, _require_unlocked
 
 from ..repo import model_classes as model_classes_repo
 
@@ -559,11 +560,16 @@ def create_item(
             due_date=body.due_date or None,
             deferred_until=body.deferred_until or None,
             plan_md=body.plan_md or None,
+            human_test_by_id=_resolve_tester_id(conn, body.human_test_by),
             **resolved,
         )
         if label_ids:
             labels_repo.set_for_item(conn, row["id"], label_ids)
         data = items_repo.serialize(conn, row)
+        if body.human_test_by and user["kind"] == "agent" and data["state"]:
+            state = states_repo.get_by_name(conn, project["id"], data["state"])
+            if states_repo.is_closed_group(state["grp"]):
+                raise HTTPException(422, CATALOG["test_open"]["nl"])
         payload = {"ref": data["ref"], "title": data["title"]}
         if body.plan_md:
             # BETON-430: net als bij PATCH alleen een marker, nooit de inhoud

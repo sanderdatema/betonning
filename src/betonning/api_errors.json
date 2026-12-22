@@ -1,4 +1,28 @@
 {
+  "active_tester": {
+    "en": "human_test_by requires an active human handle.",
+    "nl": "Geef bij human_test_by de gebruikersnaam van een actieve mens op."
+  },
+  "tester_change": {
+    "en": "Only a human can remove or change the tester.",
+    "nl": "Alleen een mens mag de tester wijzigen of verwijderen."
+  },
+  "test_pending": {
+    "en": "Waiting for a human test. Stop this sequence.",
+    "nl": "Dit ticket wacht op een menselijke test. Stop deze reeks."
+  },
+  "test_steps": {
+    "en": "Provide test steps in handover_md via update_item, then stop this sequence.",
+    "nl": "Geef via update_item teststappen mee in handover_md en stop daarna deze reeks."
+  },
+  "test_queue": {
+    "en": "No open column available for the human test.",
+    "nl": "Er is geen open kolom beschikbaar voor de menselijke test."
+  },
+  "test_open": {
+    "en": "Create the human test ticket in an open state.",
+    "nl": "Maak het ticket voor een menselijke test aan in een open kolom."
+  },
   "project_archived_readonly": {
     "en": "Archived projects are read-only. Restore the project to make changes.",
     "nl": "Gearchiveerde projecten zijn alleen-lezen. Herstel het project om wijzigingen te maken."

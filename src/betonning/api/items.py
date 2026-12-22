@@ -75,6 +75,15 @@ def _resolve_assignee_id(conn: sqlite3.Connection, handle: str) -> int:
     return user["id"]
 
 
+def _resolve_tester_id(conn: sqlite3.Connection, handle: str | None) -> int | None:
+    if handle is None:
+        return None
+    tester = users_repo.get_by_handle(conn, handle)
+    if not tester or tester["kind"] != "human" or not tester["active"]:
+        raise HTTPException(422, CATALOG["active_tester"]["nl"])
+    return tester["id"]
+
+
 def _resolve_parent_id(
     conn: sqlite3.Connection,
     ref: str,
@@ -1382,6 +1391,8 @@ _UPDATE_TO_SERIALIZED = {
     "workload": "workload",
     "progress_percent": "progress_percent",
     "assignee": "assignee",
+    "human_test_by": "human_test_by",
+    "human_test_pending": "human_test_pending",
     "parent": "parent",
     "milestone": "milestone",
     "labels": "labels",
@@ -1441,7 +1452,7 @@ def _maybe_suggest_close_parent(
     addressed_to = _parent_addressed_to(conn, parent)
 
     # BETON-215: agent-interne umbrella's automatisch sluiten.
-    if triage_mod.agent_umbrella_reason(conn, parent) is not None:
+    if not parent["human_test_by_id"] and triage_mod.agent_umbrella_reason(conn, parent) is not None:
         cur_state = conn.execute(
             "SELECT s.grp AS grp FROM items i JOIN states s ON s.id = i.state_id "
             "WHERE i.id = ?",
@@ -1544,7 +1555,9 @@ def apply_item_update(
 ) -> dict:
     """Reuse item guards, events and lifecycle inside an enclosing operation."""
     # Lock before reading: concurrent editors cannot validate the same old text.
-    if not within_transaction and {"description_md", "plan_md"} & body.model_fields_set:
+    if not within_transaction and {
+        "description_md", "plan_md", "state", "assignee", "human_test_by", "deferred_until",
+    } & body.model_fields_set:
         with db_module.transaction(conn):
             return apply_item_update(
                 conn, ref, body, user, if_match=if_match, within_transaction=True,
@@ -1610,9 +1623,53 @@ def apply_item_update(
         # Niets wijzigt echt → geen write, geen event, geen fanout.
         return old
 
+    # BETON-454: een agent sluit een ticket niet af terwijl er een open vraag
+    # staat — trek hem eerst in (`withdraw_question`) of laat de mens antwoorden.
+    # Mensen mogen altijd. Triage en het deferred-mechanisme lopen niet langs
+    # deze route (in-process resp. geen completed/cancelled-groep).
+    destination = None
+    if user["kind"] != "human" and data.get("state"):
+        destination = states_repo.get_by_name(conn, item["project_id"], data["state"])
+        if destination is not None and destination["grp"] in ("completed", "cancelled"):
+            open_qs = comments_repo.open_questions_for_item(conn, item["id"])
+            if open_qs:
+                first = (open_qs[0]["body_md"] or "").strip().splitlines()
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": (
+                            f"Er staat nog een open vraag op dit ticket "
+                            f"(comment {open_qs[0]['id']}: "
+                            f"{(first[0] if first else '')[:120]}). Is het "
+                            "antwoord elders gekomen, trek hem dan in met "
+                            "`withdraw_question`; anders wacht op het antwoord."
+                        ),
+                    },
+                )
+
+    tester = data.get("human_test_by", old["human_test_by"])
+    test_handoff = False
+    if user["kind"] == "agent":
+        if old["human_test_by"] and "human_test_by" in changed:
+            raise HTTPException(403, CATALOG["tester_change"]["nl"])
+        if old["human_test_pending"] and (
+            "state" in changed or "assignee" in changed or deferred_changed
+        ):
+            raise HTTPException(409, CATALOG["test_pending"]["nl"])
+        if tester and "state" in changed and destination and destination["grp"] == "completed":
+            if not handover:
+                raise HTTPException(422, CATALOG["test_steps"]["nl"])
+            _resolve_tester_id(conn, tester)
+            waiting = states_repo.test_queue(conn, item["project_id"])
+            if not waiting:
+                raise HTTPException(409, CATALOG["test_queue"]["nl"])
+            data.update(state=waiting, assignee=tester)
+            changed = _changed_keys(data, old)
+            test_handoff = True
+
     # BETON-469: een mens hoeft geen thread terug te lezen om te weten wat nodig is.
     handover_body = None
-    if user["kind"] == "agent" and "assignee" in changed and data.get("assignee"):
+    if test_handoff or (user["kind"] == "agent" and "assignee" in changed and data.get("assignee")):
         target = users_repo.get_by_handle(conn, data["assignee"])
         if target is not None and target["kind"] == "human":
             own_question = any(
@@ -1658,29 +1715,6 @@ def apply_item_update(
             },
         )
 
-    # BETON-454: een agent sluit een ticket niet af terwijl er een open vraag
-    # staat — trek hem eerst in (`withdraw_question`) of laat de mens antwoorden.
-    # Mensen mogen altijd. Triage en het deferred-mechanisme lopen niet langs
-    # deze route (in-process resp. geen completed/cancelled-groep).
-    if user["kind"] != "human" and data.get("state"):
-        target = states_repo.get_by_name(conn, item["project_id"], data["state"])
-        if target is not None and target["grp"] in ("completed", "cancelled"):
-            open_qs = comments_repo.open_questions_for_item(conn, item["id"])
-            if open_qs:
-                first = (open_qs[0]["body_md"] or "").strip().splitlines()
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "message": (
-                            f"Er staat nog een open vraag op dit ticket "
-                            f"(comment {open_qs[0]['id']}: "
-                            f"{(first[0] if first else '')[:120]}). Is het "
-                            "antwoord elders gekomen, trek hem dan in met "
-                            "`withdraw_question`; anders wacht op het antwoord."
-                        ),
-                    },
-                )
-
     content_changed = "description_md" in changed or plan_changed
     if content_changed:
         _require_unlocked(item, user)
@@ -1724,6 +1758,14 @@ def apply_item_update(
         )
 
     fields: dict = {}
+    if "human_test_by" in changed:
+        fields["human_test_by_id"] = _resolve_tester_id(conn, tester)
+    if test_handoff:
+        fields["human_test_pending"] = 1
+    elif old["human_test_pending"] and (
+        "assignee" in changed or "state" in changed or "human_test_by" in changed or deferred_changed
+    ):
+        fields["human_test_pending"] = 0
     for plain in ("title", "description_md", "priority", "workload", "progress_percent"):
         if plain in changed:
             fields[plain] = data[plain]
@@ -1808,6 +1850,8 @@ def apply_item_update(
     # Welke geserialiseerde velden in het event-payload komen (incl. deferred +
     # een impliciete state-flip naar Deferred).
     payload_keys = list(changed)
+    if "human_test_pending" in fields:
+        payload_keys.append("human_test_pending")
     if deferred_changed:
         payload_keys.append("deferred_until")
     implicit_state_flip = (

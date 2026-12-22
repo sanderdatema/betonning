@@ -1508,3 +1508,28 @@ def test_ordering_advice_round_trip(mcp_env):
         assert item["relations_detail"][direction][0]["reason"] == "Shared component"
     _run(mcp_server.unrelate_items(a, "prefer_before", b))
     assert not _run(mcp_server.get_item(b))["relations"]["prefer_after"]
+
+
+def test_human_test_stops_sequence_until_approval(agent_env):
+    item = _run(mcp_server.create_item(
+        "SOS", "Check navigation", human_test_by="person", state="in-progress",
+    ))
+    ref = item["ref"]
+    assert _run(mcp_server.get_item(ref))["human_test_by"] == "person"
+    with pytest.raises(RuntimeError, match="handover_md"):
+        _run(mcp_server.set_state(ref, "done"))
+    with pytest.raises(RuntimeError, match="403"):
+        _run(mcp_server.update_item(ref, human_test_by=None, state="done"))
+    waiting = _run(mcp_server.update_item(
+        ref, state="done", handover_md="Open Settings and check the back button.",
+    ))
+    assert waiting["human_test_pending"] and waiting["assignee"] == "person"
+    assert waiting["state"] == "todo" and "Stop" in waiting["next_step"]
+    listed = next(row for row in _run(mcp_server.list_items("SOS")) if row["ref"] == ref)
+    assert listed["human_test_pending"] and listed["human_test_by"] == "person"
+    assert "back button" in _run(mcp_server.get_item(ref))["comments"][0]["body_md"]
+    with pytest.raises(RuntimeError, match="409"):
+        _run(mcp_server.set_state(ref, "done"))
+    agent_env.state.as_human()
+    approved = _run(mcp_server.set_state(ref, "done"))
+    assert approved["state"] == "done" and not approved["human_test_pending"]

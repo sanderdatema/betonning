@@ -198,6 +198,9 @@
                   aria-label={$t("list.openItem", {ref:item.ref,title:item.title})}
                   onclick={(e) => { e.stopPropagation(); onopen(item.ref); }}>{item.title}</button>
               {/if}
+              {#if item.human_test_by}
+                <span>{item.human_test_pending ? $t("ticket.humanTestWaiting") : $t("ticket.humanTest")}</span>
+              {/if}
               <DueBadge due={item.due_date} />
               {#if item.has_open_question}
                 <!-- BETON-275: open-vraag-markering. -->

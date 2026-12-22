@@ -91,6 +91,15 @@ def get_by_name(conn: sqlite3.Connection, project_id: int, name: str) -> sqlite3
     ).fetchone()
 
 
+def test_queue(conn: sqlite3.Connection, project_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT name FROM states WHERE project_id = ? AND grp IN ('unstarted', 'started') "
+        "AND blocks_work = 0 ORDER BY (grp = 'unstarted') DESC, "
+        "(name = 'todo' COLLATE NOCASE) DESC, sort_order, id LIMIT 1", (project_id,),
+    ).fetchone()
+    return row["name"] if row else None
+
+
 def count_items(conn: sqlite3.Connection, state_id: int) -> int:
     """Aantal items dat nog in deze state staat — bepaalt of verwijderen mag."""
     row = conn.execute(
