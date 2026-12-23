@@ -1064,7 +1064,7 @@ def add_relation(
             detail="Tegenstrijdige relatie: de omgekeerde richting bestaat al",
         )
 
-    with db_module.transaction(conn):
+    with nullcontext() if conn.in_transaction else db_module.transaction(conn):
         relations_repo.create(
             conn, item_id=src, related_item_id=dst, stored_type=stored_type, reason=body.reason
         )

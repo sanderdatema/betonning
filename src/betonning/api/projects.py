@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import nullcontext
+from graphlib import CycleError, TopologicalSorter
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from ..api_error_codes import CATALOG
-from ..deps import current_human, current_user, get_db, require_project
+from ..deps import current_human, current_user, get_db, require_item, require_project
 from ..models import (
     AccessLevelUpdate,
+    BatchItem,
+    RelationCreate,
     ItemCreate,
     ItemUpdate,
     LabelCreate,
@@ -30,12 +35,16 @@ from ..repo import milestones as milestones_repo
 from ..repo import overview as overview_repo
 from ..repo import projects as projects_repo
 from ..repo import states as states_repo
+from ..repo import relations as relations_repo
 from ..repo import users as users_repo
 from .. import credential_policy
 from .. import db as db_module
 from .. import mentions as mentions_mod
 from .. import webhooks
-from .items import _resolve_tester_id, _resolve_label_id, _resolve_state_id, resolve_item_fields, apply_item_update, _require_unlocked
+from .items import (
+    _require_unlocked, _resolve_label_id, _resolve_state_id, _resolve_tester_id,
+    add_relation, apply_item_update, resolve_item_fields,
+)
 
 from ..repo import model_classes as model_classes_repo
 
@@ -547,7 +556,7 @@ def create_item(
     if body.deferred_until and not body.state:
         resolved["state_id"] = _resolve_state_id(conn, project, "deferred")
     label_ids = [_resolve_label_id(conn, project, name) for name in body.labels]
-    with db_module.transaction(conn):
+    with nullcontext() if conn.in_transaction else db_module.transaction(conn):
         row = items_repo.create(
             conn,
             project_id=project["id"],
@@ -585,6 +594,74 @@ def create_item(
             conn, event=event, mentions=mentions_mod.parse(body.description_md)
         )
     return data
+
+
+@router.post("/projects/{key}/items/batch", status_code=201)
+def create_linked_items(
+    key: str,
+    body: Annotated[list[BatchItem], Body(min_length=1, max_length=50)],
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_user),
+) -> list[dict]:
+    """Create linked tickets and their events together, returning stored relations in input order."""
+    require_project(conn, key)
+    keys = {}
+    for i, spec in enumerate(body):
+        if spec.key:
+            if spec.key in keys:
+                raise HTTPException(422, f"Duplicate batch key: {spec.key}")
+            keys[spec.key] = i
+    links = []
+    parents = TopologicalSorter()
+    blockers = TopologicalSorter()
+    for i, spec in enumerate(body):
+        parents.add(i)
+        if spec.parent in keys:
+            parents.add(i, keys[spec.parent])
+        for kind in ("blocked_by", "relates_to"):
+            for target in getattr(spec, kind):
+                links.append((i, kind, target, None))
+                if kind == "blocked_by" and target in keys:
+                    blockers.add(i, keys[target])
+        for advice in spec.prefer_after:
+            links.append((i, "prefer_after", advice.target, advice.reason))
+    if len(links) > 250:
+        raise HTTPException(422, "Maximum 250 relations per batch.")
+    try:
+        order = list(parents.static_order())
+        blockers.prepare()
+    except CycleError as exc:
+        raise HTTPException(422, "Cycle in parent or blocked_by references.") from exc
+
+    created = {}
+    with db_module.transaction(conn):
+        # Resolve external refs before allocating sequence numbers. A typo must
+        # never accidentally select a new ticket or bypass a project scope.
+        allowed = credential_policy.projects(user)
+        targets = {target for _, _, target, _ in links} | {s.parent for s in body if s.parent}
+        for target in targets - keys.keys():
+            if len(target) > 80 or len(target.rpartition("-")[2]) > 18:
+                raise HTTPException(422, "Invalid batch target.")
+            if allowed is not None and target.strip().rsplit("-", 1)[0].upper() not in allowed:
+                raise HTTPException(403, "Target outside allowed projects.")
+            external = require_item(conn, target)
+            projects_repo.require_writable(conn, external["project_id"])
+        for i in order:
+            spec = body[i]
+            parent = created[keys[spec.parent]]["ref"] if spec.parent in keys else spec.parent
+            created[i] = create_item(key, spec.model_copy(update={"parent": parent}), conn, user)
+        for i, kind, target, reason in links:
+            ref = created[keys[target]]["ref"] if target in keys else target
+            add_relation(created[i]["ref"], RelationCreate(type=kind, target=ref, reason=reason), conn, user)
+        result = []
+        for i, spec in enumerate(body):
+            item = created[i]
+            result.append({
+                "key": spec.key, "ref": item["ref"], "parent": item["parent"],
+                "labels": item["labels"], "has_plan": item["has_plan"],
+                "relations": relations_repo.for_item(conn, item["id"]),
+            })
+    return result
 
 
 @router.get("/projects/{key}/activity")

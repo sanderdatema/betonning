@@ -55,6 +55,74 @@ def test_mcp_notices_are_session_local_and_do_not_repeat(client,auth,project,mon
     asyncio.run(scenario())
 
 
+def test_standalone_creation_review_tracks_pending_refs_by_session_and_project(client, auth, project, monkeypatch):
+    worker = client.post('/api/v1/users', headers=auth, json={'handle': 'worker', 'display_name': 'Worker'}).json()
+    peer = client.post('/api/v1/users', headers=auth, json={'handle': 'peer', 'display_name': 'Peer'}).json()
+    client.post('/api/v1/projects', headers=auth, json={'key': 'OTHER', 'name': 'Other'})
+    monkeypatch.setenv('BETONNING_API_KEY', worker['api_key'])
+    monkeypatch.setattr(mcp_server, '_client', lambda key: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=client.app),
+        base_url='http://test',
+        headers={'Authorization': f'Bearer {key}'},
+    ))
+    server = mcp_server.build_server()
+    primary = SimpleNamespace(session=Session())
+    current = primary
+    monkeypatch.setattr(server, 'get_context', lambda: current)
+
+    async def create(title, project_key='SOS'):
+        return await server.call_tool('create_item', {'project': project_key, 'title': title})
+
+    async def scenario():
+        nonlocal current
+        first = json.loads((await create('First'))[0].text)
+        assert 'dependency_review_required' not in first
+
+        current = SimpleNamespace(session=Session())
+        separate = json.loads((await create('Separate session'))[0].text)
+        assert 'dependency_review_required' not in separate
+        current = primary
+        other = json.loads((await create('Separate project', 'OTHER'))[0].text)
+        assert 'dependency_review_required' not in other
+
+        await server.call_tool('get_item', {'ref': first['ref']})
+        client.post(f"/api/v1/items/{first['ref']}/comments", headers=auth, json={'body_md': 'Human reply'})
+        content, second = await create('Second')
+        refs = [first['ref'], second['ref']]
+        assert second['dependency_review_required'] is True
+        assert second['unreviewed_items'] == refs
+        assert 'plan_md' in second['next_step'] and 'werkklasselabel' in second['next_step']
+        assert 'relate_items' in second['next_step']
+        assert 'review_dependencies' in second['next_step'] and 'independent_reason' in second['next_step']
+        text_data = json.loads(content[0].text)
+        assert text_data['dependency_review_required'] is True
+        assert text_data['unreviewed_items'] == refs
+        assert text_data['next_step'] == second['next_step']
+        assert second['_session_updates'][0]['ref'] == first['ref']
+
+        await server.call_tool('review_dependencies', {'refs': refs})
+        _, third = await create('Third')
+        refs.append(third['ref'])
+        assert third['unreviewed_items'] == refs
+        await server.call_tool('relate_items', {'ref': refs[0], 'relation': 'blocks', 'target': refs[1]})
+        await server.call_tool('review_dependencies', {'refs': refs})
+        _, fourth = await create('Fourth')
+        assert fourth['unreviewed_items'] == [third['ref'], fourth['ref']]
+
+        await server.call_tool('review_dependencies', {
+            'refs': fourth['unreviewed_items'],
+            'independent_reason': 'The tickets affect separate components.',
+        })
+        fifth = json.loads((await create('Fifth'))[0].text)
+        assert 'dependency_review_required' not in fifth
+
+        monkeypatch.setenv('BETONNING_API_KEY', peer['api_key'])
+        peer_item = json.loads((await create('Separate user'))[0].text)
+        assert 'dependency_review_required' not in peer_item
+
+    asyncio.run(scenario())
+
+
 def test_reply_api_enforces_scope_ignores_agents_and_does_not_use_inbox_watermarks(client,auth,project):
     agent=client.post('/api/v1/users',headers=auth,json={'handle':'worker','display_name':'Worker'}).json()
     headers={'Authorization':f"Bearer {agent['api_key']}"}
@@ -89,7 +157,7 @@ def test_answer_to_a_session_question_is_noticed_on_a_later_tool(client,auth,pro
     monkeypatch.setattr(server,'get_context',lambda:ctx)
 
     async def scenario():
-        result=await server.call_tool('ask_question',{'ref':ref,'question_md':'Which route, @person?'})
+        result=await server.call_tool('ask_question',{'ref':ref,'question_md':'Which route, @person?', 'recommended_answer': None})
         question=json.loads(result[0].text)
         response=client.post(f"/api/v1/comments/{question['id']}/answer",headers=auth,json={'text':'Left'})
         assert response.status_code==200

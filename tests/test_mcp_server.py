@@ -1533,3 +1533,67 @@ def test_human_test_stops_sequence_until_approval(agent_env):
     agent_env.state.as_human()
     approved = _run(mcp_server.set_state(ref, "done"))
     assert approved["state"] == "done" and not approved["human_test_pending"]
+
+
+def test_batch_links_forward_refs_and_reads_back_ordering(agent_env):
+    rows = _run(mcp_server.create_items("SOS", [
+        {"key": "build", "title": "Build", "blocked_by": ["research"], "parent": "root"},
+        {"key": "research", "title": "Research", "relates_to": ["docs"]},
+        {"key": "docs", "title": "Guide", "prefer_after": [{"target": "build", "reason": "Final names"}]},
+        {"key": "root", "title": "Release"},
+        {"title": "Unrelated"},
+    ]))
+    build, research, docs, root, other = [r["ref"] for r in rows]
+    assert rows[0]["key"] == "build" and rows[0]["parent"] == root
+    assert rows[0]["relations"]["blocked_by"] == [research]
+    assert rows[1]["relations"]["blocks"] == [build]
+    assert rows[2]["relations"]["relates_to"] == [research]
+    assert rows[0]["unreviewed_items"] == [other]
+    assert "plan_md" in rows[0]["next_step"] and "review_dependencies" in rows[0]["next_step"]
+    saved = _run(mcp_server.get_item(docs))
+    assert saved["relations_detail"]["prefer_after"][0]["reason"] == "Final names"
+    refs = [build, research, docs, root, other]
+    assert _run(mcp_server.review_dependencies(refs))["unreviewed_items"] == [other]
+    assert _run(mcp_server.review_dependencies(refs, "Different product"))["reviewed_refs"] == refs
+    _run(mcp_server.relate_items(other, "blocked_by", docs))
+    assert not _run(mcp_server.review_dependencies(refs))["dependency_review_required"]
+
+
+def test_batch_missing_links_and_explicit_independence(agent_env):
+    items = [{"title": "Alpha"}, {"title": "Beta"}]
+    rows = _run(mcp_server.create_items("SOS", items))
+    assert rows[0]["dependency_review_required"]
+    assert rows[0]["unreviewed_items"] == ["SOS-1", "SOS-2"]
+    assert "review_dependencies" in rows[0]["next_step"]
+    rows = _run(mcp_server.create_items("SOS", items, independent_reason="Separate products"))
+    assert not rows[0]["dependency_review_required"]
+    assert rows[0]["independent_reason"] == "Separate products"
+    with pytest.raises(RuntimeError):
+        _run(mcp_server.review_dependencies(["SOS-1", "SOS-2"], "  "))
+
+
+def test_linked_batch_is_atomic(agent_env):
+    first = {"key": "one", "title": "First"}
+    for second in [
+        {"key": "one"}, {"blocked_by": ["unknown"]}, {"blocked_by": ["two"]},
+        {"prefer_after": [{"target": "one", "reason": " "}]},
+        {"labels": ["nonexistent"]}, {"parent": "two"},
+    ]:
+        with pytest.raises(RuntimeError):
+            _run(mcp_server.create_items("SOS", [first, {"title": "Second", "key": "two", **second}]))
+    assert _run(mcp_server.list_items("SOS")) == []
+    existing = _run(mcp_server.create_item("SOS", "Existing"))["ref"]
+    rows = _run(mcp_server.create_items("SOS", [{"title": "New", "blocked_by": [existing]}]))
+    assert rows[0]["relations"]["blocked_by"] == [existing]
+
+
+def test_batch_rejects_targets_outside_key_scope(client, auth, project):
+    client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"})
+    client.post("/api/v1/projects/OTHER/items", headers=auth, json={"title": "Restricted"})
+    actor = client.post("/api/v1/users", headers=auth, json={"handle": "batch", "display_name": "Batch"}).json()
+    client.patch("/api/v1/users/batch", headers=auth, json={"api_key_projects": [project]})
+    headers = {"Authorization": f"Bearer {actor['api_key']}"}
+    result = client.post("/api/v1/projects/SOS/items/batch", headers=headers,
+                         json=[{"title": "Example", "blocked_by": ["OTHER-1"]}])
+    assert result.status_code == 403
+    assert client.get("/api/v1/projects/SOS/items", headers=auth).json() == []

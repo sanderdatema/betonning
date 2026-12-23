@@ -406,6 +406,7 @@ async def create_item(
 ) -> dict:
     """Maak een nieuw ticket in een project aan.
 
+    Meerdere tickets? Gebruik create_items met relaties en controleer via review_dependencies.
     ``human_test_by``: alleen bij noodzakelijk menselijk oordeel of expliciet testmoment,
     geef de handle van de tester. Laat weg voor regulier werk.
     ``project`` is de key (bv. ``SOS``). ``assignee`` = handle, ``parent`` = ref,
@@ -439,25 +440,27 @@ async def create_item(
         body["due_date"] = due_date
     if plan_md is not None:
         body["plan_md"] = plan_md
+    if labels is not None:
+        body["labels"] = labels
     async with _client(_resolve_key(ctx)) as client:
         item = await _call(
             client, "POST", f"/api/v1/projects/{project}/items", json=body
         )
-        if labels is not None:
-            item = await _call(
-                client, "PATCH", f"/api/v1/items/{item['ref']}", json={"labels": labels}
-            )
         if not await _is_human(client):
-            steps = []
-            if not item.get("has_plan"):
-                steps.append(_NO_PLAN_NEXT_STEP.format(ref=item["ref"]))
-            classes = {name.lower() for name in item.get("labels", [])} & set(_WORK_CLASS_ORDER)
-            if len(classes) != 1:
-                steps.append("Kies precies één werkklasselabel: routine, standaard, complex of zeer-complex. "
-                             "Gebruik geen modelnamen als labels; de modelkeuze volgt uit de harnasmapping.")
-            if steps:
-                item["next_step"] = "\n\n".join(steps)
+            _creation_hints(item)
         return item
+
+
+def _creation_hints(item: dict) -> None:
+    steps = []
+    if not item.get("has_plan"):
+        steps.append(_NO_PLAN_NEXT_STEP.format(ref=item["ref"]))
+    classes = {name.lower() for name in item.get("labels", [])} & set(_WORK_CLASS_ORDER)
+    if len(classes) != 1:
+        steps.append("Kies precies één werkklasselabel: routine, standaard, complex of zeer-complex. "
+                     "Gebruik geen modelnamen als labels; de modelkeuze volgt uit de harnasmapping.")
+    if steps:
+        item["next_step"] = "\n\n".join(steps)
 
 
 async def update_item(
@@ -1307,27 +1310,120 @@ async def upload_attachment(
 CREATE_ITEMS_MAX = 50
 
 
-async def create_items(
-    project: str, items: list[dict], ctx: Context | None = None
-) -> list[dict]:
-    """Maak tot 50 tickets achter elkaar aan in één project (BETON-466).
+_REVIEW_HINT = (
+    "Beoordeel de onderlinge afhankelijkheden. Leg ontbrekende relaties vast met "
+    "relate_items en controleer met review_dependencies(refs=[...]). Geef voor "
+    "losstaande tickets independent_reason mee en vermeld waarom ze zelfstandig zijn."
+)
 
-    Elk item draagt dezelfde velden als ``create_item`` (``title`` verplicht,
-    ``plan_md``/``workload``/``labels``/…). Je krijgt per item ``ok`` plus de
-    ``ref`` of de ``error``; een fout stopt de rest niet.
+
+def _dependency_review(items: list[dict], reason: str | None) -> dict:
+    refs = {item["ref"] for item in items}
+    linked = set()
+    for item in items:
+        targets = {ref for values in item["relations"].values() for ref in values}
+        targets.update(item.get("children", []))
+        targets.add(item.get("parent"))
+        peers = (targets & refs) - {item["ref"]}
+        if peers:
+            linked.update(peers)
+            linked.add(item["ref"])
+    pending = [] if reason else [i["ref"] for i in items if i["ref"] not in linked]
+    result = {
+        "dependency_review_required": bool(pending),
+        "unreviewed_items": pending,
+        "reviewed_refs": [i["ref"] for i in items if i["ref"] not in pending],
+    }
+    if pending:
+        result["next_step"] = _REVIEW_HINT
+    if reason:
+        result["independent_reason"] = reason
+    return result
+
+
+async def review_dependencies(
+    refs: list[str], independent_reason: str | None = None, ctx: Context | None = None,
+) -> dict:
+    """Lees de opgeslagen relaties van 2–50 tickets terug na aanmaken of opsplitsen.
+
+    Controleer zelf of de volgorde klopt. Geef alleen voor de overgebleven
+    losstaande tickets een concrete independent_reason. Dit wijzigt geen tickets.
+    """
+    if not 2 <= len(refs) <= CREATE_ITEMS_MAX:
+        raise RuntimeError("Geef 2 tot 50 verschillende ticketrefs.")
+    reason = _independent_reason(independent_reason)
+    items = []
+    async with _client(_resolve_key(ctx)) as client:
+        for ref in refs:
+            if len(ref) > 80 or not ref.rpartition("-")[2].isdecimal() or "-" not in ref:
+                raise RuntimeError("Gebruik ticketrefs zoals SOS-42.")
+            item = await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}")
+            items.append({key: item[key] for key in ("ref", "parent", "children", "relations")})
+    if len({item["ref"] for item in items}) != len(items):
+        raise RuntimeError("Geef verschillende ticketrefs.")
+    return {"items": items, **_dependency_review(items, reason)}
+
+
+def _independent_reason(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 300:
+        raise RuntimeError("Geef in 1 tot 300 tekens aan waarom de tickets zelfstandig zijn.")
+    return value.strip()
+
+
+async def create_items(
+    project: str, items: list[dict], ctx: Context | None = None,
+    *, independent_reason: str | None = None,
+) -> list[dict]:
+    """Maak maximaal 50 tickets. Gebruik tijdelijke key-waarden voor onderlinge relaties.
+
+    Voorbeeld: [{"key":"onderzoek","title":"Onderzoek"},
+    {"key":"bouw","title":"Bouwen","blocked_by":["onderzoek"]},
+    {"title":"Handleiding","prefer_after":[{"target":"bouw","reason":"Gebruik de definitieve namen"}]}].
+    blocked_by en relates_to zijn lijsten, parent is één key of ref. Vooruitwijzen mag.
+    Gebruik prefer_after voor advies met reden. Geef independent_reason alleen voor
+    zelfstandige tickets. Controleer de teruggelezen relaties en los next_step op.
+    Bij keys of relaties slaagt de hele groep of niets. Gewone losse invoer behoudt
+    per ticket ok, ref of error. De eerste geslaagde rij bevat de groepscontrole
+    (dependency_review_required, unreviewed_items, reviewed_refs). Elk ticket
+    ondersteunt ook de velden van create_item. Maximaal 250 relaties per batch.
     """
     if len(items) > CREATE_ITEMS_MAX:
         raise RuntimeError(f"Maximaal {CREATE_ITEMS_MAX} items per call")
-    results: list[dict] = []
-    for index, spec in enumerate(items):
-        try:
-            item = await create_item(project, ctx=ctx, **spec)
-            result = {"index": index, "ok": True, "ref": item["ref"]}
-            if "next_step" in item:
-                result["next_step"] = item["next_step"]
-        except (RuntimeError, TypeError, KeyError) as exc:
-            result = {"index": index, "ok": False, "error": str(exc)}
-        results.append(result)
+    reason = _independent_reason(independent_reason)
+    if not items:
+        return []
+    results = []
+    linked = any({"key", "blocked_by", "relates_to", "prefer_after"} & spec.keys() for spec in items)
+    async with _client(_resolve_key(ctx)) as client:
+        agent = not await _is_human(client)
+        if linked:
+            created = await _call(client, "POST", f"/api/v1/projects/{project}/items/batch", json=items)
+            for index, item in enumerate(created):
+                if agent:
+                    _creation_hints(item)
+                results.append({"index": index, "ok": True, **{
+                    k: item[k] for k in ("ref", "key", "parent", "relations", "next_step") if k in item
+                }})
+        else:
+            for index, spec in enumerate(items):
+                try:
+                    item = await create_item(project, ctx=ctx, **spec)
+                    result = {"index": index, "ok": True, "ref": item["ref"],
+                              "parent": item.get("parent"), "relations": {}}
+                    if "next_step" in item:
+                        result["next_step"] = item["next_step"]
+                except (RuntimeError, TypeError, KeyError) as exc:
+                    result = {"index": index, "ok": False, "error": str(exc)}
+                results.append(result)
+    successful = [r for r in results if r["ok"]]
+    if len(successful) > 1:
+        review = _dependency_review(successful, reason)
+        first = successful[0]
+        if agent and review.get("next_step"):
+            first["next_step"] = "\n\n".join(filter(None, (first.get("next_step"), review["next_step"])))
+        first.update({k: v for k, v in review.items() if k != "next_step"})
     return results
 
 
@@ -1384,6 +1480,10 @@ met concrete teststappen. Bij `human_test_pending` stop je de reeks tot menselij
 - `backlog` = nog niet oppakken; `todo` = mag opgepakt worden.
 - Schrijf comments en omschrijvingen overzichtelijk: witregels tussen gedachten, \
 opsommingen, korte koppen, backticks voor code/refs. Geen wall of text.
+- Bij meerdere tickets of opsplitsing: gebruik `create_items` met keys en relaties. Controleer
+de opgeslagen relaties. Bij `dependency_review_required` eerst ontbrekende relaties leggen,
+dan `review_dependencies` met alle refs. Motiveer zelfstandige tickets met `independent_reason`.
+Gebruik `parent` voor subtaken. Meld waarom losse tickets geen afhankelijkheden hebben.
 - Leg na het aanmaken van een ticket de juiste relatie (`relate_items` met \
 `blocks`/`blocked_by` alleen voor echte afhankelijkheden, `relates_to`, `duplicate_of`).
 - Gebruik `prefer_after`/`prefer_before` met korte reden (`reason`) voor vrijblijvend volgordeadvies. Afwijken en parallel starten mag zonder toestemming.
@@ -1502,6 +1602,7 @@ def build_server():
         list_users,
         upload_attachment,
         create_items,
+        review_dependencies,
     ):
         mcp.tool()(fn)
     return mcp

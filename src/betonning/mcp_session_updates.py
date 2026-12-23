@@ -16,6 +16,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
 MAX_WATCHED = 32
+MAX_PENDING_CREATIONS = 50
 
 
 def _canonical(ref):
@@ -44,6 +45,7 @@ def _tool_data(result):
 @dataclass
 class _Watch:
     cursors: OrderedDict[str, int | None] = field(default_factory=OrderedDict)
+    pending_creations: OrderedDict[str, None] = field(default_factory=OrderedDict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def remember(self, ref, cursor=None):
@@ -51,6 +53,17 @@ class _Watch:
         self.cursors[ref] = max(old or 0, cursor) if cursor is not None else old
         while len(self.cursors) > MAX_WATCHED:
             self.cursors.popitem(last=False)
+
+    def remember_creation(self, ref: str) -> list[str]:
+        self.pending_creations[ref] = None
+        self.pending_creations.move_to_end(ref)
+        if len(self.pending_creations) > MAX_PENDING_CREATIONS:
+            self.pending_creations.popitem(last=False)
+        project = ref.rsplit('-', 1)[0]
+        return [
+            pending for pending in self.pending_creations
+            if pending.rsplit('-', 1)[0] == project
+        ]
 
 
 class SessionUpdatesMCP(FastMCP):
@@ -110,6 +123,31 @@ class SessionUpdatesMCP(FastMCP):
                 item = _tool_data(result)
                 if isinstance(item.get('ref'),str):
                     watch.remember(item['ref'], item.get('last_event_id'))
+            if name == 'create_item':
+                item = _tool_data(result)
+                ref = _canonical(item.get('ref'))
+                if ref is not None:
+                    pending = watch.remember_creation(ref)
+                    if len(pending) > 1:
+                        refs = json.dumps(pending)
+                        step = (
+                            "Controleer de afhankelijkheden tussen deze tickets. Voeg "
+                            "benodigde relaties toe via relate_items en roep daarna "
+                            f"review_dependencies(refs={refs}) aan. Geef een "
+                            "independent_reason mee voor onafhankelijke tickets."
+                        )
+                        next_step = item.get('next_step')
+                        item = {
+                            **item,
+                            'dependency_review_required': True,
+                            'unreviewed_items': pending,
+                            'next_step': f'{next_step}\n\n{step}' if next_step else step,
+                        }
+                        content = TextContent(type='text', text=json.dumps(item, ensure_ascii=False, indent=2))
+                        result = [content], item
+            if name == 'review_dependencies':
+                for ref in _tool_data(result).get('reviewed_refs', []):
+                    watch.pending_creations.pop(ref, None)
             notice = await self._poll(watch,key)
         if not notice:
             return result

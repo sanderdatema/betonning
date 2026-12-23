@@ -179,6 +179,22 @@ class ItemCreate(BaseModel):
     plan_md: str | None = Field(default=None, max_length=60000)
 
 
+class OrderingTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    target: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class BatchItem(ItemCreate):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$")
+    blocked_by: list[str] = Field(default_factory=list, max_length=50)
+    relates_to: list[str] = Field(default_factory=list, max_length=50)
+    prefer_after: list[OrderingTarget] = Field(default_factory=list, max_length=50)
+
+
 class SessionHandoff(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
