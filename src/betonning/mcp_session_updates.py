@@ -119,8 +119,10 @@ class SessionUpdatesMCP(FastMCP):
         if self._notification_key(ctx) != key:
             return result
         async with watch.lock:
-            if name == 'get_item':
+            if name in ('get_item', 'get_next_item'):
                 item = _tool_data(result)
+                if name == 'get_next_item':
+                    item = item.get('item') or {}
                 if isinstance(item.get('ref'),str):
                     watch.remember(item['ref'], item.get('last_event_id'))
             if name == 'create_item':

@@ -43,6 +43,17 @@ Use `load_memory` with the project and a matching `ticket_ref` or a specific
 project banks. Project guardrails remain mandatory. Read the ticket and fetch
 its plan when `has_plan` is true. Follow stand-down and blocked instructions.
 
+For authorized project work, use `get_work_queue(project)` to see the ready
+tickets, open prerequisites, human handoffs and cycles within that project.
+The default limit is 20 per list. Counts cover the full project. Parallel
+eligibility only describes recorded dependencies. Check for shared files and
+other conflicts before starting concurrent work.
+
+Use `get_next_item(project)` to read one candidate, its plan, guardrails and
+dependency states. Both tools are read-only. Check the current assignment and
+discussion before starting. Refresh after completing each ticket. Stop when
+`item` is null, the agreed scope is complete or the sequence needs human input.
+
 Manage knowledge in the official Hindsight Control Plane. The existing
 `/wiki` API paths and MCP slugs are compatibility names for managed sources.
 Hegemone retains authorization, approval and revision metadata and queues
@@ -130,7 +141,7 @@ It does not confirm that the prompt was pasted or that work started.
 
 ### Session-local reply hints
 
-MCP follows only tickets opened with `get_item` or addressed by `ask_question` or `request_session_handoff`
+MCP follows only tickets opened with `get_item` or `get_next_item` or addressed by `ask_question` or `request_session_handoff`
 in that MCP session (up to 32 recently used tickets). A later successful tool
 result includes a short hint for new human comments or answers on those tickets.
 Structured results also carry `_session_updates` and `_session_notice`; their

@@ -1,4 +1,16 @@
 {
+  "queue.empty": {
+    "en": "No ticket is ready for you. Check blockers and human handoffs. Leave the backlog unchanged.",
+    "nl": "Er is geen ticket voor jou uitvoerbaar. Controleer blokkades en overdrachten. Laat de backlog staan."
+  },
+  "queue.unavailable": {
+    "en": "The project is archived or you cannot take work in this project.",
+    "nl": "Het project is gearchiveerd of je mag hier geen werk oppakken."
+  },
+  "queue.choice": {
+    "en": "No open blockers. First among eligible tickets by preferred order, priority ({priority}) and ticket number.",
+    "nl": "Geen open blokkades. Eerste beschikbare ticket op basis van volgordeadvies, prioriteit ({priority}) en ticketnummer."
+  },
   "comment.long_format": {
     "nl": "Gebruik bij meer dan 800 tekens een korte eerste alinea (max. 300 tekens) met de uitkomst of benodigde actie. Zet na een lege regel de technische onderbouwing in één ingeklapt blok: <details><summary>Onderbouwing</summary> ... </details>.",
     "en": "For comments over 800 characters, start with a short paragraph (max. 300 characters) stating the outcome or action needed. After a blank line, put the technical evidence in one collapsed block: <details><summary>Evidence</summary> ... </details>."

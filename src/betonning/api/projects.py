@@ -27,7 +27,7 @@ from ..models import (
     StateUpdate,
     TriageOptIn,
 )
-from ..repo import access
+from ..repo import access, work_queue
 from ..repo import events as events_repo
 from ..repo import items as items_repo
 from ..repo import labels as labels_repo
@@ -475,6 +475,23 @@ def delete_milestone(
         raise HTTPException(status_code=404, detail=f"Onbekende milestone: {name}")
     with db_module.transaction(conn):
         milestones_repo.delete(conn, ms["id"])
+
+
+@router.get("/projects/{key}/work-queue")
+def project_work_queue(
+    key: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    next_only: bool = False,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_user),
+) -> dict:
+    """Take a consistent read snapshot without claiming work or changing ticket state."""
+    conn.execute("SAVEPOINT queue_read")
+    try:
+        project = require_project(conn, key)
+        return work_queue.work_queue(conn, project, user, limit=limit, next_only=next_only)
+    finally:
+        conn.execute("RELEASE queue_read")
 
 
 @router.get("/projects/{key}/items")

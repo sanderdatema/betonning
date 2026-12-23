@@ -1065,6 +1065,37 @@ async def backfill_triage(project: str, ctx: Context | None = None) -> dict:
 # --- P3-session-tools (BETON-150: my-issues + inbox) ----------------------
 
 
+async def get_work_queue(
+    project: str, limit: Annotated[int, Field(ge=1, le=100)] = 20, ctx: Context | None = None,
+) -> dict:
+    """Bekijk de actuele werkvolgorde voor jou zonder tickets te claimen.
+
+    Geeft per lijst maximaal limit resultaten en telt de hele voorraad.
+    ready is geordend op vrijblijvend advies, prioriteit en ticketnummer.
+    parallel_possible betreft alleen bekende harde afhankelijkheden.
+    blocked toont open vereisten, cycles bevat kringverwijzingen binnen het project.
+    human_test_required is een test na uitvoering, waiting_for_human wacht al.
+    """
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/projects/{project}/work-queue",
+                           params={"limit": limit})
+
+
+async def get_next_item(project: str, ctx: Context | None = None) -> dict:
+    """Vraag één beschikbaar ticket met plan, guardrails, model en afhankelijkheden.
+
+    Alleen advies, geen claim. Lees item en reason. item=null betekent stoppen.
+    Houd je aan de afgesproken scope en stop bij een menselijke overdracht.
+    Controleer vóór de start de actuele toewijzing en zet het ticket op in-progress.
+    """
+    async with _client(_resolve_key(ctx)) as client:
+        result = await _call(client, "GET", f"/api/v1/projects/{project}/work-queue",
+                             params={"next_only": True})
+        if result.get("item"):
+            _test_instructions(result["item"])
+        return result
+
+
 async def get_my_issues(ctx: Context | None = None) -> list[dict]:
     """Mijn openstaande tickets (cross-project) — het startpunt van een sessie.
 
@@ -1469,6 +1500,11 @@ Gebruik geen modelnamen als labels. Nieuwe projecten hebben deze labels al. \
 - Is een ticket niet (meer) voor jou? Demp het met `mute_item` (`unmute_item` \
 heft het op); je krijgt er dan geen triggers meer van (BETON-466).
 
+Voor projectwerk: gebruik `get_work_queue(project)` voor overzicht en `get_next_item(project)`
+voor het volgende ticket met plan en guardrails. Beide zijn alleen-lezen. Houd je aan de
+opdracht, respecteer toewijzingen en stop bij item=null of een menselijke overdracht.
+Vraag na afronding de actuele volgorde opnieuw op. Kies geen werk uit de backlog.
+
 Altijd geldende werkwijze (samenvatting — `load_memory` heeft de volledige versie):
 
 - Pak je een taak op? Zet 'm meteen op `in-progress` (`set_state(ref, "in-progress")`), \
@@ -1511,7 +1547,7 @@ open staan. Afsluiten met een open vraag geeft een 409 (BETON-454, BETON-481).
 """
 
 
-SERVER_INSTRUCTIONS += "\n\nSessiemeldingen volgen alleen tickets die je in deze MCP-sessie met get_item opent of waarover je ask_question gebruikt. Nieuwe menselijke reacties verschijnen bij een volgende geslaagde toolaanroep als _session_updates/_session_notice en teksthint. Lees het genoemde ticket; er wordt niets globaal als gelezen gemarkeerd. Een stilstaande sessie wordt niet gewekt."
+SERVER_INSTRUCTIONS += "\n\nSessiemeldingen volgen alleen tickets die je in deze MCP-sessie met get_item of get_next_item opent of waarover je ask_question gebruikt. Nieuwe menselijke reacties verschijnen bij een volgende geslaagde toolaanroep als _session_updates/_session_notice en teksthint. Lees het genoemde ticket; er wordt niets globaal als gelezen gemarkeerd. Een stilstaande sessie wordt niet gewekt."
 
 SERVER_INSTRUCTIONS += "\n\n" + outbound("human_comment_references", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_handoff_and_status", language="nl")
@@ -1585,6 +1621,8 @@ def build_server():
         backfill_triage,
         # P3-batch (BETON-150): session-start (my-issues + inbox)
         get_my_issues,
+        get_work_queue,
+        get_next_item,
         get_inbox,
         # Vraagmodule (BETON-219)
         ask_question,

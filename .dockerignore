@@ -177,6 +177,7 @@
 !src/betonning/repo/wiki.py
 !src/betonning/repo/wiki_migration.py
 !src/betonning/repo/wiki_review.py
+!src/betonning/repo/work_queue.py
 !src/betonning/resource_limits.py
 !src/betonning/security.py
 !src/betonning/server.py
