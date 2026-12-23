@@ -3,6 +3,10 @@
 Hegemone is a FastAPI/sqlite3 application with a Svelte UI. The Python package
 retains the name `betonning` for compatibility. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
+- Track every project change in a Betonning ticket, including small ad hoc
+  edits. Before starting, use an existing ticket that covers the change or
+  create one. Keep its status and notes current through completion, including
+  verification and any subsequent commits or deployments.
 - API routers call repository functions; repositories contain data access and
   take a connection first. Keep multi-write operations atomic.
 - MCP is an HTTP client. Do not import repository or database modules there.

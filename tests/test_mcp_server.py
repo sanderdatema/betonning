@@ -129,6 +129,7 @@ def test_set_and_load_memory_global(memory_bank, mcp_env):
     _run(mcp_server.set_memory("stijl", "Stijl", "wees beknopt"))
     md = _run(mcp_server.load_memory())
     assert "wees beknopt" in md
+    assert mcp_server.outbound("agent_ticket_tracking") in md
     assert [p["slug"] for p in _run(mcp_server.list_memory_pages())] == ["stijl"]
 
 
@@ -966,6 +967,7 @@ def test_server_advertises_conventions_via_instructions():
     assert "in-progress" in instr
     assert "witregel" in instr
     assert "KOLOMBEHEER" in instr
+    assert mcp_server.outbound("agent_ticket_tracking", language="nl") in instr
     assert "statusopschoning" in instr
     assert "blocked_by" in instr
 

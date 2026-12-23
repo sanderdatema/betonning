@@ -177,7 +177,7 @@ async def load_memory(
         resp = await client.get(f"{_wiki_base(project)}/context",
                                 params={k: v for k, v in {"ticket_ref": ticket_ref, "query": query}.items() if v is not None} or None)
         resp.raise_for_status()
-        return resp.text
+        return "\n\n".join(filter(None, (resp.text, outbound("agent_ticket_tracking"))))
 
 
 async def list_memory_pages(
@@ -1550,6 +1550,7 @@ open staan. Afsluiten met een open vraag geeft een 409 (BETON-454, BETON-481).
 SERVER_INSTRUCTIONS += "\n\nSessiemeldingen volgen alleen tickets die je in deze MCP-sessie met get_item of get_next_item opent of waarover je ask_question gebruikt. Nieuwe menselijke reacties verschijnen bij een volgende geslaagde toolaanroep als _session_updates/_session_notice en teksthint. Lees het genoemde ticket; er wordt niets globaal als gelezen gemarkeerd. Een stilstaande sessie wordt niet gewekt."
 
 SERVER_INSTRUCTIONS += "\n\n" + outbound("human_comment_references", language="nl")
+SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_ticket_tracking", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_handoff_and_status", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_column_approval", language="nl")
 SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_comment_discipline", language="nl")
