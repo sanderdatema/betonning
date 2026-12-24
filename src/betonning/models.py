@@ -40,12 +40,33 @@ GUARDRAIL_PROJECT_WIDE_MAX = 5
 GUARDRAIL_DEFAULT_REVIEW_DAYS = 90
 
 
-class GuardrailIn(BaseModel):
+class GuardrailDecisionIn(BaseModel):
+    """Optional precondition identifying the proposal a human reviewed."""
+
+    expected_proposed_at: str | None = None
+
+
+class GuardrailIn(GuardrailDecisionIn):
     """Een guardrail zetten of wijzigen (mens-only)."""
 
     guardrail_md: str
     review_by: str  # ISO-datum YYYY-MM-DD
     scope_labels: list[str] = []  # lege lijst = projectbreed
+    scope_kind: Literal["project", "labels"] | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Een guardrail moet een titel hebben.")
+        return value.strip() if value is not None else None
+
+
+class GuardrailCreate(GuardrailIn):
+    title: str = Field(min_length=1, max_length=300)
+    review_by: str | None = None
+    origin_ref: str | None = None
 
 
 # De twee soorten voorstel (BETON-422). Volgorde/spelling zijn contract: ze
@@ -66,6 +87,7 @@ class GuardrailProposalIn(BaseModel):
     kind: str = "set"
     guardrail_md: str = ""
     scope_labels: list[str] = []  # lege lijst = projectbreed
+    scope_kind: Literal["project", "labels"] | None = None
     review_by: str | None = None  # ISO-datum; leeg = default-horizon bij goedkeuren
     reason: str = ""  # verplicht bij kind="lift"
 

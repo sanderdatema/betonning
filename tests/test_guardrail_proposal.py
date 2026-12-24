@@ -62,7 +62,12 @@ def _get(client, auth, ref="SOS-1"):
     return client.get(f"/api/v1/items/{ref}", headers=auth).json()
 
 
-def _types(client, auth, ref="SOS-1"):
+def _rule(client, auth, origin_ref="SOS-1"):
+    rules = client.get("/api/v1/projects/SOS/guardrails", headers=auth).json()
+    return next(rule for rule in rules if rule["guardrail_origin_ref"] == origin_ref)
+
+
+def _types(client, auth, ref):
     return [
         e["type"] for e in client.get(f"/api/v1/items/{ref}/activity", headers=auth).json()
     ]
@@ -75,6 +80,9 @@ def test_agent_stelt_voor_als_concept(seeded, client, auth, agent_auth):
     r = _propose(client, agent_auth, scope_labels=["prompts"], review_by=FUTURE)
     assert r.status_code == 200
     data = r.json()
+    assert data["item_type"] == "guardrail"
+    assert data["guardrail_origin_ref"] == "SOS-1"
+    assert _get(client, auth)["guardrail_proposal"] is None
     assert data["guardrail_proposal"]["kind"] == "set"
     assert data["guardrail_proposal"]["guardrail_md"] == "Houd prompts voor model X kort."
     assert data["guardrail_proposal"]["scope"] == ["prompts"]
@@ -86,15 +94,15 @@ def test_agent_stelt_voor_als_concept(seeded, client, auth, agent_auth):
 
 
 def test_voorstel_maakt_geen_comment_en_geen_open_vraag(seeded, client, auth, agent_auth):
-    _propose(client, agent_auth)
-    item = _get(client, auth)
+    rule = _propose(client, agent_auth).json()
+    item = _get(client, auth, rule["ref"])
     assert item["comments"] == []
     assert client.get("/api/v1/questions?open=true", headers=auth).json() == []
 
 
 def test_voorstel_schrijft_een_event_zonder_de_tekst(seeded, client, auth, agent_auth):
-    _propose(client, agent_auth, scope_labels=["ui"], review_by=FUTURE)
-    events = client.get("/api/v1/items/SOS-1/activity", headers=auth).json()
+    rule = _propose(client, agent_auth, scope_labels=["ui"], review_by=FUTURE).json()
+    events = client.get(f"/api/v1/items/{rule['ref']}/activity", headers=auth).json()
     ev = [e for e in events if e["type"] == "item.guardrail_proposed"][0]
     assert ev["payload"] == {
         "guardrail": {"proposal": "set", "scoped": True, "review_by": FUTURE}
@@ -139,7 +147,7 @@ def test_voorstel_mag_naast_een_actieve_guardrail(seeded, client, auth, agent_au
     _set_guardrail(client, auth)
     r = _propose(client, agent_auth, guardrail_md="Liever anders.")
     assert r.status_code == 200
-    item = _get(client, auth)
+    item = _rule(client, auth)
     assert item["guardrail_md"] == "Geldt nu."
     assert item["has_guardrail"] is True
     assert item["guardrail_proposal"]["guardrail_md"] == "Liever anders."
@@ -161,11 +169,11 @@ def test_voorstel_telt_niet_mee_in_het_plafond(seeded, client, auth, agent_auth)
 def test_tweede_agent_overschrijft_het_concept(seeded, client, auth, agent_auth, agent2_auth):
     _propose(client, agent_auth, guardrail_md="eerste", scope_labels=["prompts"])
     _propose(client, agent2_auth, guardrail_md="tweede")
-    item = _get(client, auth)
+    item = _rule(client, auth)
     assert item["guardrail_proposal"]["guardrail_md"] == "tweede"
     assert item["guardrail_proposal"]["proposed_by"] == "codex"
     assert item["guardrail_proposal"]["scope"] == []
-    assert _types(client, auth).count("item.guardrail_proposed") == 2
+    assert _types(client, auth, _rule(client, auth)["ref"]).count("item.guardrail_proposed") == 2
 
 
 # --- Opheffing voorstellen -------------------------------------------------
@@ -216,7 +224,37 @@ def test_mens_keurt_goed(seeded, client, auth, agent_auth):
     assert data["guardrail_set_by"] == "person"
     assert data["guardrail_set_at"] is not None
     assert data["guardrail_proposal"] is None
-    assert _types(client, auth).count("item.guardrail_set") == 1
+    assert _types(client, auth, _rule(client, auth)["ref"]).count("item.guardrail_set") == 1
+
+
+def test_vervangen_concept_kan_niet_met_oude_versie_worden_goedgekeurd(
+    seeded, client, auth, agent_auth,
+):
+    first = _propose(client, agent_auth).json()
+    ref = first["ref"]
+    old_version = first["guardrail_proposal"]["proposed_at"]
+    current = _propose(client, agent_auth, ref=ref, guardrail_md="Nieuwe regel.").json()
+    assert current["guardrail_proposal"]["proposed_at"] != old_version
+
+    url = f"/api/v1/items/{ref}/guardrail/approve"
+    assert client.post(
+        url, json={"expected_proposed_at": old_version}, headers=auth,
+    ).status_code == 409
+    result = client.post(
+        url, json={"expected_proposed_at": current["guardrail_proposal"]["proposed_at"]},
+        headers=auth,
+    )
+    assert result.status_code == 200
+    assert result.json()["guardrail_md"] == "Nieuwe regel."
+
+
+def test_goedkeuren_na_labelverwijdering_bewaart_labelscope(seeded, client, auth, agent_auth):
+    concept = _propose(client, agent_auth, scope_labels=["prompts"]).json()
+    assert client.delete("/api/v1/projects/SOS/labels/prompts", headers=auth).status_code == 204
+    result = _approve(client, auth, ref=concept["ref"])
+    assert result.status_code == 200
+    assert result.json()["guardrail_scope_kind"] == "labels"
+    assert result.json()["guardrail_scope"] == []
 
 
 def test_goedkeuren_zonder_voorgestelde_datum_neemt_de_default_horizon(
@@ -230,7 +268,7 @@ def test_goedkeuren_zonder_voorgestelde_datum_neemt_de_default_horizon(
         "SELECT date('now', ?) AS d",
         (f"+{models.GUARDRAIL_DEFAULT_REVIEW_DAYS} days",),
     ).fetchone()["d"]
-    assert _get(client, auth)["guardrail_review_by"] == verwacht
+    assert _rule(client, auth)["guardrail_review_by"] == verwacht
 
 
 def test_verstreken_voorgestelde_datum_wordt_de_default_horizon(
@@ -240,10 +278,9 @@ def test_verstreken_voorgestelde_datum_wordt_de_default_horizon(
     zou de guardrail meteen door de review-finder laten oppakken."""
     from betonning import models
     from betonning.repo import guardrails as guardrails_repo
-    from betonning.repo import items as items_repo
 
     _propose(client, agent_auth)
-    item_id = items_repo.get_by_ref(conn, "SOS-1")["id"]
+    item_id = _rule(client, auth)["id"]
     conn.execute(
         "UPDATE item_guardrail_proposals SET review_by = '2020-01-01' WHERE item_id = ?",
         (item_id,),
@@ -254,7 +291,7 @@ def test_verstreken_voorgestelde_datum_wordt_de_default_horizon(
         "SELECT date('now', ?) AS d",
         (f"+{models.GUARDRAIL_DEFAULT_REVIEW_DAYS} days",),
     ).fetchone()["d"]
-    assert _get(client, auth)["guardrail_review_by"] == verwacht
+    assert _rule(client, auth)["guardrail_review_by"] == verwacht
     assert guardrails_repo.proposal(conn, item_id) is None
 
 
@@ -264,7 +301,7 @@ def test_goedkeuren_van_een_wijziging_vervangt_de_actieve_versie(
     _set_guardrail(client, auth, scope_labels=["ui"])
     _propose(client, agent_auth, guardrail_md="Nieuwe tekst.", scope_labels=["prompts"])
     _approve(client, auth)
-    item = _get(client, auth)
+    item = _rule(client, auth)
     assert item["guardrail_md"] == "Nieuwe tekst."
     assert item["guardrail_scope"] == ["prompts"]
     assert item["guardrail_proposal"] is None
@@ -280,14 +317,14 @@ def test_goedkeuren_van_een_opheffing(seeded, client, auth, agent_auth):
     assert item["guardrail_lifted_at"] is not None
     assert item["guardrail_md"] == "Geldt nu."  # tekst blijft voor de historie
     assert item["guardrail_proposal"] is None
-    assert _types(client, auth).count("item.guardrail_lifted") == 1
+    assert _types(client, auth, _rule(client, auth)["ref"]).count("item.guardrail_lifted") == 1
 
 
 def test_agent_mag_niet_goedkeuren_of_afwijzen(seeded, client, auth, agent_auth):
     _propose(client, agent_auth)
     assert _approve(client, agent_auth).status_code == 403
     assert _reject(client, agent_auth).status_code == 403
-    assert _get(client, auth)["guardrail_proposal"] is not None
+    assert _rule(client, auth)["guardrail_proposal"] is not None
 
 
 def test_goedkeuren_zonder_key_is_401(seeded, client, agent_auth):
@@ -313,24 +350,26 @@ def test_tweede_afwijzing_is_409(seeded, client, auth, agent_auth):
 
 
 def test_goedkeuren_bij_vol_plafond_is_409(seeded, client, auth, agent_auth):
+    refs = []
     for n in range(3, 8):
-        client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
-        _set_guardrail(client, auth, ref=f"SOS-{n}", guardrail_md=f"regel {n}")
+        task = client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
+        rule = _set_guardrail(client, auth, ref=task.json()["ref"], guardrail_md=f"regel {n}")
+        refs.append(rule.json()["ref"])
     _propose(client, agent_auth)
     r = _approve(client, auth)
     assert r.status_code == 409
     assert "plafond" in r.json()["detail"].lower()
     # Het concept blijft liggen: de mens kan eerst een guardrail opheffen.
-    assert _get(client, auth)["guardrail_proposal"] is not None
+    assert _rule(client, auth)["guardrail_proposal"] is not None
 
-    client.post("/api/v1/items/SOS-3/guardrail/lift", headers=auth)
+    client.post(f"/api/v1/items/{refs[0]}/guardrail/lift", headers=auth)
     assert _approve(client, auth).status_code == 200
 
 
 def test_gescoped_concept_kent_geen_plafond(seeded, client, auth, agent_auth):
     for n in range(3, 8):
-        client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
-        _set_guardrail(client, auth, ref=f"SOS-{n}", guardrail_md=f"regel {n}")
+        task = client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
+        assert _set_guardrail(client, auth, ref=task.json()["ref"]).status_code == 200
     _propose(client, agent_auth, scope_labels=["ui"])
     assert _approve(client, auth).status_code == 200
 
@@ -341,8 +380,8 @@ def test_wijziging_van_een_actieve_projectbrede_telt_niet_dubbel(
     """Het plafond wordt op de UITKOMST getoetst: deze guardrail was al een van
     de vijf, dus corrigeren moet kunnen ook als het plafond vol staat."""
     for n in range(3, 7):
-        client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
-        _set_guardrail(client, auth, ref=f"SOS-{n}", guardrail_md=f"regel {n}")
+        task = client.post("/api/v1/projects/SOS/items", json={"title": f"g{n}"}, headers=auth)
+        assert _set_guardrail(client, auth, ref=task.json()["ref"]).status_code == 200
     _set_guardrail(client, auth)  # de vijfde, op SOS-1
     _propose(client, agent_auth, guardrail_md="Scherper geformuleerd.")
     r = _approve(client, auth)
@@ -354,7 +393,6 @@ def test_wijziging_van_een_actieve_projectbrede_telt_niet_dubbel(
 
 
 def test_afwijzen_laat_de_actieve_versie_staan(seeded, client, auth, agent_auth):
-    from betonning.repo import items as items_repo
 
     conn = seeded
     _set_guardrail(client, auth)
@@ -365,7 +403,7 @@ def test_afwijzen_laat_de_actieve_versie_staan(seeded, client, auth, agent_auth)
     assert item["guardrail_proposal"] is None
     assert item["guardrail_md"] == "Geldt nu."
     assert item["has_guardrail"] is True
-    item_id = items_repo.get_by_ref(conn, "SOS-1")["id"]
+    item_id = _rule(client, auth)["id"]
     assert (
         conn.execute(
             "SELECT COUNT(*) AS n FROM item_guardrail_proposal_labels WHERE item_id = ?",
@@ -373,7 +411,7 @@ def test_afwijzen_laat_de_actieve_versie_staan(seeded, client, auth, agent_auth)
         ).fetchone()["n"]
         == 0
     )
-    assert _types(client, auth).count("item.guardrail_rejected") == 1
+    assert _types(client, auth, _rule(client, auth)["ref"]).count("item.guardrail_rejected") == 1
 
 
 def test_afwijzen_van_een_opheffingsvoorstel_laat_de_guardrail_gelden(
@@ -382,7 +420,7 @@ def test_afwijzen_van_een_opheffingsvoorstel_laat_de_guardrail_gelden(
     _set_guardrail(client, auth)
     _propose(client, agent_auth, kind="lift", reason="weg ermee")
     _reject(client, auth)
-    item = _get(client, auth)
+    item = _rule(client, auth)
     assert item["has_guardrail"] is True
     assert item["guardrail_lifted_at"] is None
 

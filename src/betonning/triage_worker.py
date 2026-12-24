@@ -426,6 +426,7 @@ def find_guardrails_due_review(
     triage_user_id: int,
     limit: int,
     max_attempts: int = MAX_ATTEMPTS,
+    item_id: int | None = None,
 ) -> list[int]:
     """Id's van items met een actieve guardrail waarvan de reviewdatum verstreken
     is en waarover nog niet gevraagd is (BETON-420).
@@ -452,6 +453,7 @@ def find_guardrails_due_review(
              AND i.guardrail_review_by <= date('now')
              AND i.guardrail_review_asked_at IS NULL
              AND i.triage_attempts < ?
+             AND (? IS NULL OR i.id = ?)
              -- BETON-422: ligt er al een openstaand voorstel om deze guardrail
              -- OP TE HEFFEN, dan ligt "geldt hij nog?" al bij de mens. Een
              -- reviewvraag ernaast zou dezelfde beslissing twee keer stellen,
@@ -472,6 +474,8 @@ def find_guardrails_due_review(
            ORDER BY i.id LIMIT ?""",
         (
             int(max_attempts),
+            item_id,
+            item_id,
             triage_user_id,
             f"{triage_mod.GUARDRAIL_REVIEW_MARKER}%",
             limit,
@@ -493,17 +497,19 @@ def ask_guardrail_review_once(
 
     Vraag + marker in één transactie, en de marker NÁ de vraag — dezelfde
     valkuil die `039_item_stale.sql` documenteert."""
-    item = items_repo.get(conn, item_id)
-    if item is None or projects_repo.is_archived(conn, item["project_id"]):
-        return
-    human = users_repo.first_human(conn)
-    if human is None:
-        logger.warning("Geen mens voor de guardrail-review op item %s", item_id)
-        return
-    body = triage_mod.format_guardrail_review_question(
-        item["guardrail_md"] or "", item["guardrail_review_by"] or "", mention=human["handle"]
-    )
     with db_module.transaction(conn):
+        if not find_guardrails_due_review(
+            conn, triage_user_id=triage_user_id, limit=1, item_id=item_id,
+        ):
+            return
+        item = items_repo.get_required(conn, item_id)
+        human = users_repo.first_human(conn)
+        if human is None:
+            logger.warning("Geen mens voor de guardrail-review op item %s", item_id)
+            return
+        body = triage_mod.format_guardrail_review_question(
+            item["guardrail_md"], item["guardrail_review_by"], mention=human["handle"]
+        )
         triage_mod.post_triage_comment(
             conn,
             item,

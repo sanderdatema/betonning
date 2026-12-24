@@ -50,11 +50,11 @@ def _entries(client, headers):
 
 
 def test_concept_geeft_de_mens_een_inbox_entry(seeded, client, auth, agent_auth):
-    _propose(client, agent_auth)
+    rule = _propose(client, agent_auth).json()
     entries = _entries(client, auth)
     assert len(entries) == 1
     entry = entries[0]
-    assert entry["ref"] == "SOS-1"
+    assert entry["ref"] == rule["ref"]
     assert entry["title"] == "een"
     assert entry["type"] == "item.guardrail_proposed"
     assert entry["actor"] == "claude"
@@ -106,22 +106,22 @@ def test_actieve_guardrail_zonder_concept_geeft_geen_entry(seeded, client, auth)
 
 
 def test_gelezen_volgt_uit_het_openen_van_het_ticket(seeded, client, auth, agent_auth):
-    _propose(client, agent_auth)
-    client.post("/api/v1/items/SOS-1/read", headers=auth)
+    rule = _propose(client, agent_auth).json()
+    client.post(f"/api/v1/items/{rule['ref']}/read", headers=auth)
     entries = _entries(client, auth)
     assert len(entries) == 1
     assert entries[0]["read"] is True
 
 
-def test_gearchiveerd_ticket_geeft_geen_entry(seeded, client, auth, agent_auth):
-    _propose(client, agent_auth)
+def test_archiveren_van_de_brontaak_laat_het_concept_behouden(seeded, client, auth, agent_auth):
+    rule = _propose(client, agent_auth).json()
     client.delete("/api/v1/items/SOS-1", headers=auth)
-    assert _entries(client, auth) == []
+    assert [entry["ref"] for entry in _entries(client, auth)] == [rule["ref"]]
 
 
 def test_concept_op_meerdere_tickets_staat_op_volgorde_van_voorstellen(
     seeded, client, auth, agent_auth
 ):
-    _propose(client, agent_auth, ref="SOS-2")
-    _propose(client, agent_auth, ref="SOS-1")
-    assert [e["ref"] for e in _entries(client, auth)] == ["SOS-2", "SOS-1"]
+    first = _propose(client, agent_auth, ref="SOS-2").json()
+    second = _propose(client, agent_auth, ref="SOS-1").json()
+    assert [e["ref"] for e in _entries(client, auth)] == [first["ref"], second["ref"]]

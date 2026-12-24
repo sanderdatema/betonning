@@ -428,6 +428,31 @@ def test_mens_zet_guardrail(seeded, client, auth):
     assert data["guardrail_scope"] == ["prompts"]
 
 
+def test_mens_maakt_regel_zonder_brontaak(seeded, client, auth, agent_auth):
+    url = "/api/v1/projects/SOS/guardrails"
+    body = {"title": "Korte prompts", "guardrail_md": "Houd prompts kort."}
+    assert client.post(url, json=body, headers=agent_auth).status_code == 403
+    created = client.post(url, json=body, headers=auth)
+    assert created.status_code == 201
+    rule = created.json()
+    assert rule["item_type"] == "guardrail"
+    assert rule["guardrail_origin_ref"] is None
+    assert rule["state"] is None
+    assert rule["guardrail_status"] == "active"
+    listing = client.get(url, headers=auth)
+    assert [item["ref"] for item in listing.json()] == [rule["ref"]]
+
+
+def test_taakacties_kunnen_een_regel_niet_wijzigen(seeded, client, auth, agent_auth):
+    rule = _post_guardrail(client, auth).json()
+    path = f"/api/v1/items/{rule['ref']}"
+    assert client.patch(path, json={"state": "done"}, headers=agent_auth).status_code == 409
+    assert client.delete(path, headers=agent_auth).status_code == 409
+    assert client.delete(f"{path}?hard=true", headers=auth).status_code == 409
+    assert client.post(f"{path}/move", json={"project": "ALT"}, headers=auth).status_code == 409
+    assert client.get(path, headers=auth).json()["guardrail_status"] == "active"
+
+
 def test_guardrail_zonder_key_is_401(seeded, client):
     assert _post_guardrail(client, {}).status_code == 401
 
@@ -495,26 +520,26 @@ def test_gescopede_guardrail_kent_geen_plafond(seeded, client, auth):
 
 
 def test_opheffen_is_idempotent_en_schrijft_een_event(seeded, client, auth):
-    _post_guardrail(client, auth)
+    ref = _post_guardrail(client, auth).json()["ref"]
     assert client.post("/api/v1/items/SOS-1/guardrail/lift", headers=auth).status_code == 200
-    first = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    first = client.get(f"/api/v1/items/{ref}", headers=auth).json()
     assert first["has_guardrail"] is False
     assert first["guardrail_md"]  # tekst blijft staan
     assert client.post("/api/v1/items/SOS-1/guardrail/lift", headers=auth).status_code == 200
-    second = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    second = client.get(f"/api/v1/items/{ref}", headers=auth).json()
     assert second["guardrail_lifted_at"] == first["guardrail_lifted_at"]
 
     types = [
         e["type"]
-        for e in client.get("/api/v1/items/SOS-1/activity", headers=auth).json()
+        for e in client.get(f"/api/v1/items/{ref}/activity", headers=auth).json()
     ]
     assert types.count("item.guardrail_lifted") == 1
     assert types.count("item.guardrail_set") == 1
 
 
 def test_event_payload_draagt_de_tekst_niet(seeded, client, auth):
-    _post_guardrail(client, auth, scope_labels=["prompts"])
-    events = client.get("/api/v1/items/SOS-1/activity", headers=auth).json()
+    rule = _post_guardrail(client, auth, scope_labels=["prompts"]).json()
+    events = client.get(f"/api/v1/items/{rule['ref']}/activity", headers=auth).json()
     ev = [e for e in events if e["type"] == "item.guardrail_set"][0]
     assert ev["payload"] == {
         "guardrail": {"active": True, "review_by": FUTURE, "scoped": True}

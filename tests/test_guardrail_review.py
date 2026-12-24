@@ -189,16 +189,28 @@ def test_open_review_vraag_houdt_een_tweede_tegen(seeded):
 
 def test_de_vraag_is_een_vraagmodule_vraag_aan_de_mens(seeded, client, auth):
     conn = seeded
-    item = _set(conn)
+    created = client.post(
+        "/api/v1/items/SOS-1/guardrail",
+        json={"guardrail_md": "Houd prompts kort.", "review_by": "2099-01-01"},
+        headers=auth,
+    ).json()
+    ref = created["ref"]
+    item = _set(conn, ref)
     triage_worker.ask_guardrail_review_once(conn, item["id"], triage_user_id=_triage_id(conn))
-    detail = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    triage_worker.ask_guardrail_review_once(conn, item["id"], triage_user_id=_triage_id(conn))
+    detail = client.get(f"/api/v1/items/{ref}", headers=auth).json()
     question = [c for c in detail["comments"] if c["kind"] == "question"][-1]
     assert question["author"] == "triage"
     assert question["question_options"] == triage_mod.GUARDRAIL_REVIEW_OPTIONS
     assert "@person" in question["body_md"]
     # Hij bereikt de mens via de mention (hij is geen assignee).
     open_qs = client.get("/api/v1/questions?open=true", headers=auth).json()
-    assert [q["item"]["ref"] for q in open_qs] == ["SOS-1"]
+    assert [q["item"]["ref"] for q in open_qs] == [ref]
+    assert _answer(client, auth, question["id"], option_index=0).status_code == 200
+    assert client.get(f"/api/v1/items/{ref}", headers=auth).json()["guardrail_review_by"] > "2020-01-01"
+    source = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert source["comments"] == []
+    assert source["assignee"] is None
 # --- Stap 4.3: antwoordpad -------------------------------------------------
 
 

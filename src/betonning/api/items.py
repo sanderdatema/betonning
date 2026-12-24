@@ -9,6 +9,7 @@ import json
 import re
 import sqlite3
 from contextlib import nullcontext
+from datetime import date
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Query
 
@@ -20,6 +21,7 @@ from ..deps import (
     llm_rate_limited,
     require_item as _require_item,
     require_llm_client,
+    require_project,
 )
 from .. import models
 from ..models import (
@@ -27,6 +29,8 @@ from ..models import (
     QuestionWithdraw,
     CommentCreate,
     CommentUpdate,
+    GuardrailCreate,
+    GuardrailDecisionIn,
     GuardrailIn,
     GuardrailProposalIn,
     ItemMove,
@@ -610,12 +614,7 @@ def unlock_item(
     return items_repo.serialize(conn, fresh, viewer_id=user["id"])
 
 
-# --- Guardrails (BETON-420) ------------------------------------------------
-#
-# Mens-only, net als lock/unlock: een guardrail bindt élke agent, dus een agent
-# mag hem niet zelf zetten of opheffen (voorstellen doet hij via de vraagmodule).
-# `guardrail_md` staat daarom bewust NIET in `items_repo._PATCHABLE` — anders
-# zette elke `current_user` hem alsnog via PATCH en was de mens-poort er niet.
+# --- Guardrails -----------------------------------------------------------
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -631,15 +630,6 @@ def _default_review_by(conn: sqlite3.Connection) -> str:
         (f"+{models.GUARDRAIL_DEFAULT_REVIEW_DAYS} days",),
     ).fetchone()
     return row["d"]
-
-
-def _validate_guardrail(
-    conn: sqlite3.Connection, project_id: int, body: GuardrailIn
-) -> tuple[str, list[int]]:
-    """Valideer tekst, reviewdatum en scope-labels. Geeft (tekst, label_ids)."""
-    text = _validate_guardrail_text(body.guardrail_md)
-    _validate_review_by(conn, (body.review_by or "").strip())
-    return text, _resolve_scope_labels(conn, project_id, body.scope_labels)
 
 
 def _validate_guardrail_text(raw: str | None) -> str:
@@ -664,7 +654,11 @@ def _validate_guardrail_text(raw: str | None) -> str:
 
 def _validate_review_by(conn: sqlite3.Connection, review_by: str) -> None:
     """ISO-datum, niet in het verleden (klok van de database) — anders 422."""
-    if not _ISO_DATE_RE.match(review_by):
+    try:
+        if not _ISO_DATE_RE.fullmatch(review_by):
+            raise ValueError
+        date.fromisoformat(review_by)
+    except ValueError:
         raise HTTPException(
             status_code=422,
             detail="review_by moet een ISO-datum zijn (YYYY-MM-DD).",
@@ -675,20 +669,31 @@ def _validate_review_by(conn: sqlite3.Connection, review_by: str) -> None:
         )
 
 
+def _scope(
+    conn: sqlite3.Connection,
+    item: sqlite3.Row,
+    body: GuardrailIn | GuardrailProposalIn,
+) -> tuple[str, list[int]]:
+    kind = body.scope_kind
+    if kind is None:
+        if "scope_labels" not in body.model_fields_set and item["guardrail_scope_kind"] == "labels":
+            label_ids = guardrails_repo.scope_label_ids(conn, item["id"])
+            return "labels", label_ids
+        kind = "labels" if body.scope_labels else "project"
+    if kind == "project" and body.scope_labels:
+        raise HTTPException(422, "Een projectbrede guardrail kan geen scope-labels hebben.")
+    return kind, _resolve_scope_labels(conn, item["project_id"], body.scope_labels)
+
+
 def _require_project_wide_room(
-    conn: sqlite3.Connection, item: sqlite3.Row, label_ids: list[int]
+    conn: sqlite3.Connection, item: sqlite3.Row, scope_kind: str
 ) -> None:
-    """409 als deze guardrail een NIEUWE projectbrede plek zou innemen terwijl
-    het plafond vol staat. Een al actieve projectbrede wijzigen telt niet
-    dubbel, anders is hij niet meer te corrigeren zodra het plafond vol is."""
-    if label_ids:
+    if scope_kind != "project":
         return
-    already_project_wide = _guardrail_is_active(item) and not (
-        guardrails_repo.scope_labels(conn, item["id"])
-    )
+    if guardrails_repo.is_active(item) and item["guardrail_scope_kind"] == "project":
+        return
     if (
-        not already_project_wide
-        and guardrails_repo.project_wide_count(conn, item["project_id"])
+        guardrails_repo.project_wide_count(conn, item["project_id"])
         >= models.GUARDRAIL_PROJECT_WIDE_MAX
     ):
         raise HTTPException(
@@ -703,14 +708,9 @@ def _require_project_wide_room(
 def _resolve_scope_labels(
     conn: sqlite3.Connection, project_id: int, names: list[str]
 ) -> list[int]:
-    """Scope-labelnamen → label-ids. Onbekend label = 422.
-
-    Bewust niet `_resolve_label_id`: die geeft 400, en voor de guardrail-bodies
-    is een onbekend label een validatiefout zoals de rest. Gedeeld door het
-    mens-endpoint en het voorstel-endpoint, zodat de melding op één plek staat.
-    """
+    """Scope-labelnamen → label-ids. Onbekend label = 422."""
     label_ids: list[int] = []
-    for name in names:
+    for name in dict.fromkeys(names):
         label = labels_repo.get_by_name(conn, project_id, name)
         if label is None:
             raise HTTPException(
@@ -720,12 +720,153 @@ def _resolve_scope_labels(
     return label_ids
 
 
-def _guardrail_is_active(item: sqlite3.Row) -> bool:
-    """De Python-kant van `items_repo.GUARDRAIL_ACTIVE` op één itemrij."""
-    return (
-        item["guardrail_md"] is not None
-        and item["guardrail_lifted_at"] is None
-        and item["archived_at"] is None
+def _require_guardrail_writable(item: sqlite3.Row) -> None:
+    if item["archived_at"] is not None:
+        raise HTTPException(409, "Een gearchiveerd item kan geen guardrail wijzigen.")
+
+
+def _require_task_mutation(item: sqlite3.Row) -> None:
+    if item["item_type"] == "guardrail":
+        raise HTTPException(409, "Wijzig de guardrail via de guardrail-acties.")
+
+
+def _guardrail_target(
+    conn: sqlite3.Connection, item: sqlite3.Row
+) -> sqlite3.Row | None:
+    """Resolve a legacy task ref when it identifies a single rule."""
+    _require_guardrail_writable(item)
+    if (
+        item["item_type"] == "guardrail"
+        or item["guardrail_md"] is not None
+        or guardrails_repo.proposal(conn, item["id"]) is not None
+    ):
+        return item
+    rules = guardrails_repo.rules_for_origin(conn, item)
+    if len(rules) > 1:
+        raise HTTPException(409, "Gebruik de ref van de guardrail zelf.")
+    if not rules:
+        return None
+    _require_guardrail_writable(rules[0])
+    return rules[0]
+
+
+def _rule_result(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> dict:
+    return items_repo.serialize(
+        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
+    )
+
+
+_NO_PROPOSAL = "Er staat geen guardrail-concept op dit ticket."
+_NO_ACTIVE_RULE = "Er staat geen actieve guardrail op dit ticket om op te heffen."
+
+
+def _decision_proposal(
+    conn: sqlite3.Connection,
+    item: sqlite3.Row,
+    decision: GuardrailDecisionIn | None,
+) -> sqlite3.Row | None:
+    proposal = guardrails_repo.proposal(conn, item["id"])
+    if decision is not None and decision.expected_proposed_at is not None and (
+        proposal is None or proposal["proposed_at"] != decision.expected_proposed_at
+    ):
+        raise HTTPException(409, "Het guardrail-concept is intussen gewijzigd.")
+    return proposal
+
+
+def _withdraw_guardrail_reviews(
+    conn: sqlite3.Connection, item_id: int, actor_id: int
+) -> None:
+    for question in comments_repo.open_questions_for_item(conn, item_id):
+        if _is_guardrail_review_question(conn, question):
+            comments_repo.mark_withdrawn(
+                conn, question["id"], reason="De guardrail is intussen gewijzigd."
+            )
+            events_repo.record(
+                conn, type="question.withdrawn", item_id=item_id, actor_id=actor_id,
+                payload={"comment_id": question["id"]},
+            )
+
+
+def _activate_rule(
+    conn: sqlite3.Connection,
+    item: sqlite3.Row,
+    *,
+    text: str,
+    review_by: str,
+    scope_kind: str,
+    label_ids: list[int],
+    actor_id: int,
+    title: str | None = None,
+) -> None:
+    _require_project_wide_room(conn, item, scope_kind)
+    if title is not None and title != item["title"]:
+        items_repo.update(conn, item["id"], {"title": title})
+    guardrails_repo.set_guardrail(
+        conn, item["id"], text=text, review_by=review_by, set_by=actor_id
+    )
+    guardrails_repo.set_scope(conn, item["id"], label_ids, scope_kind=scope_kind)
+    guardrails_repo.delete_proposal(conn, item["id"])
+    _withdraw_guardrail_reviews(conn, item["id"], actor_id)
+    events_repo.record(
+        conn,
+        type="item.guardrail_set",
+        item_id=item["id"],
+        actor_id=actor_id,
+        payload={"guardrail": {
+            "active": True, "review_by": review_by, "scoped": scope_kind == "labels",
+        }},
+    )
+
+
+@router.get("/projects/{key}/guardrails")
+def list_project_guardrails(
+    key: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_user),
+) -> list[dict]:
+    project = require_project(conn, key)
+    return [
+        items_repo.serialize(conn, item, viewer_id=user["id"])
+        for item in guardrails_repo.list_rules(conn, project["id"])
+    ]
+
+
+@router.post("/projects/{key}/guardrails", status_code=201)
+def create_project_guardrail(
+    key: str,
+    body: GuardrailCreate,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_human),
+) -> dict:
+    with db_module.transaction(conn):
+        project = require_project(conn, key)
+        origin = None
+        if body.origin_ref:
+            if body.origin_ref.rpartition("-")[0].upper() != project["key"]:
+                raise HTTPException(422, "De brontaak moet bij dit project horen.")
+            origin = _require_item(conn, body.origin_ref)
+        if origin is not None:
+            if origin["item_type"] != "task":
+                raise HTTPException(422, "De brontaak moet bij dit project horen.")
+            _require_guardrail_writable(origin)
+        item = guardrails_repo.create_rule(
+            conn, project_id=project["id"], title=body.title, actor_id=user["id"], origin=origin,
+        )
+        _save_rule(conn, item, body, user["id"])
+        return _rule_result(conn, item, user)
+
+
+def _save_rule(
+    conn: sqlite3.Connection, item: sqlite3.Row, body: GuardrailIn, actor_id: int
+) -> None:
+    _decision_proposal(conn, item, body)
+    text = _validate_guardrail_text(body.guardrail_md)
+    review_by = _default_review_by(conn) if body.review_by is None else body.review_by.strip()
+    _validate_review_by(conn, review_by)
+    scope_kind, label_ids = _scope(conn, item, body)
+    _activate_rule(
+        conn, item, text=text, review_by=review_by, scope_kind=scope_kind, label_ids=label_ids,
+        actor_id=actor_id, title=body.title,
     )
 
 
@@ -736,48 +877,16 @@ def set_guardrail(
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_human),
 ) -> dict:
-    """Zet (of wijzig) de guardrail van een ticket. Mens-only (403 voor agents).
-
-    Zonder scope-labels is de guardrail projectbreed en telt hij mee in het
-    plafond van `GUARDRAIL_PROJECT_WIDE_MAX`; een bestaande projectbrede
-    guardrail wijzigen mag altijd, anders is hij niet meer te corrigeren zodra
-    het plafond vol is.
-
-    Alles in één transactie — velden, scope en event. Het event draagt een
-    marker-payload zonder de tekst (de Hermes-gateway knipt payloads op 4000
-    tekens) en gaat bewust ZONDER fanout: de guardrail bereikt de agent al via
-    de wiki-context en `get_item`."""
-    item = _require_item(conn, ref)
-    text, label_ids = _validate_guardrail(conn, item["project_id"], body)
-    _require_project_wide_room(conn, item, label_ids)
-
     with db_module.transaction(conn):
-        guardrails_repo.set_guardrail(
-            conn, item["id"], text=text, review_by=body.review_by, set_by=user["id"]
-        )
-        guardrails_repo.set_scope(conn, item["id"], label_ids)
-        # BETON-422: "goedkeuren met wijzigingen" loopt hier langs — de mens
-        # bewerkt het concept in de Drawer en slaat op. Deze route is dus zelf
-        # de beslissing, dus het concept mag daarna niet blijven hangen (het zou
-        # anders het conceptblok én de inbox-entry laten staan voor een voorstel
-        # dat net verwerkt is).
-        guardrails_repo.delete_proposal(conn, item["id"])
-        events_repo.record(
-            conn,
-            type="item.guardrail_set",
-            item_id=item["id"],
-            actor_id=user["id"],
-            payload={
-                "guardrail": {
-                    "active": True,
-                    "review_by": body.review_by,
-                    "scoped": bool(label_ids),
-                }
-            },
-        )
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-    )
+        source = _require_item(conn, ref)
+        item = _guardrail_target(conn, source)
+        if item is None:
+            item = guardrails_repo.create_rule(
+                conn, project_id=source["project_id"], title=body.title or source["title"],
+                actor_id=user["id"], origin=source,
+            )
+        _save_rule(conn, item, body, user["id"])
+        return _rule_result(conn, item, user)
 
 
 @router.post("/items/{ref}/guardrail/propose")
@@ -787,30 +896,7 @@ def propose_guardrail(
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
-    """Stel een guardrail-wijziging voor als CONCEPT (BETON-422). Dit mag een agent.
-
-    Het concept staat NAAST de actieve versie en bindt niets: zolang een mens het
-    niet goedkeurt blijft de actieve guardrail onverkort gelden, wordt het
-    concept nergens geleverd (wiki-context, `applicable_guardrails`) en telt het
-    niet mee in het plafond. Dat is de reden dat er hier geen plafondpoort staat:
-    die hoort bij goedkeuren, want een voorstel mag juist kunnen als het plafond
-    vol staat — dát is het moment waarop de mens moet kunnen kiezen.
-
-    Eén concept-slot per ticket: een nieuw voorstel (van welke agent ook)
-    overschrijft het openstaande. Onschadelijk, want de actieve versie blijft
-    gelden; `proposed_by` en het event leggen vast wie het laatst voorstelde.
-
-    Het event gaat via `events_repo.record`, nooit via `record_and_fanout`, en
-    draagt een marker-payload zonder de tekst (de Hermes-gateway knipt payloads
-    op 4000 tekens) — net als de andere guardrail-events.
-    """
-    item = _require_item(conn, ref)
-    # Het slot expliciet hier: `_require_unlocked` laat vragen sinds BETON-339
-    # altijd door (de vraagmodule is de nooduitgang waarmee een agent om
-    # ingrijpen vraagt). Een guardrail-voorstel is dat niet — het is werk dat kan
-    # wachten tot de noodstop eraf is.
-    _require_unlocked(item, user)
-
+    """Store a proposal independently of the active rule."""
     kind = (body.kind or "").strip()
     if kind not in models.GUARDRAIL_PROPOSAL_KINDS:
         raise HTTPException(
@@ -818,187 +904,113 @@ def propose_guardrail(
             detail="kind moet 'set' (voorstellen/wijzigen) of 'lift' (opheffen) zijn.",
         )
 
-    text: str | None = None
-    reason: str | None = None
-    review_by: str | None = None
-    label_ids: list[int] = []
-
-    if kind == "lift":
-        reason = (body.reason or "").strip()
-        if not reason:
-            raise HTTPException(
-                status_code=422,
-                detail="Een opheffingsvoorstel moet uitleggen waarom — lege reden kan niet.",
-            )
-        if len(reason) > models.GUARDRAIL_MAX_CHARS:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"Reden is {len(reason)} tekens; maximaal "
-                    f"{models.GUARDRAIL_MAX_CHARS}."
-                ),
-            )
-        if not _guardrail_is_active(item):
-            raise HTTPException(
-                status_code=409,
-                detail="Er staat geen actieve guardrail op dit ticket om op te heffen.",
-            )
-    else:
-        text = _validate_guardrail_text(body.guardrail_md)
-        label_ids = _resolve_scope_labels(conn, item["project_id"], body.scope_labels)
-        review_by = (body.review_by or "").strip() or None
-        if review_by is not None:
-            _validate_review_by(conn, review_by)
-
     with db_module.transaction(conn):
+        source = _require_item(conn, ref)
+        _require_unlocked(source, user)
+        item = _guardrail_target(conn, source)
+        if item is not None and item["id"] != source["id"]:
+            _require_unlocked(item, user)
+
+        text = reason = review_by = None
+        scope_kind, label_ids = "project", []
+        if kind == "lift":
+            reason = (body.reason or "").strip()
+            if not reason or len(reason) > models.GUARDRAIL_MAX_CHARS:
+                raise HTTPException(
+                    422, f"Geef een reden van maximaal {models.GUARDRAIL_MAX_CHARS} tekens."
+                )
+            if item is None or not guardrails_repo.is_active(item):
+                raise HTTPException(409, _NO_ACTIVE_RULE)
+        else:
+            text = _validate_guardrail_text(body.guardrail_md)
+            review_by = (body.review_by or "").strip() or None
+            if review_by is not None:
+                _validate_review_by(conn, review_by)
+            if item is None:
+                item = guardrails_repo.create_rule(
+                    conn, project_id=source["project_id"], title=source["title"],
+                    actor_id=user["id"], origin=source,
+                )
+            scope_kind, label_ids = _scope(conn, item, body)
+
         guardrails_repo.propose(
-            conn,
-            item["id"],
-            kind=kind,
-            text=text,
-            review_by=review_by,
-            reason=reason,
-            proposed_by=user["id"],
-            label_ids=label_ids,
+            conn, item["id"], kind=kind, text=text, review_by=review_by,
+            reason=reason, proposed_by=user["id"], label_ids=label_ids, scope_kind=scope_kind,
         )
         events_repo.record(
             conn,
             type="item.guardrail_proposed",
             item_id=item["id"],
             actor_id=user["id"],
-            payload={
-                "guardrail": {
-                    "proposal": kind,
-                    "scoped": bool(label_ids),
-                    "review_by": review_by,
-                }
-            },
+            payload={"guardrail": {
+                "proposal": kind, "scoped": scope_kind == "labels", "review_by": review_by,
+            }},
         )
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
+        return _rule_result(conn, item, user)
+
+
+def _lift_rule(conn: sqlite3.Connection, item: sqlite3.Row, actor_id: int) -> None:
+    guardrails_repo.lift(conn, item["id"])
+    guardrails_repo.delete_proposal(conn, item["id"])
+    _withdraw_guardrail_reviews(conn, item["id"], actor_id)
+    events_repo.record(
+        conn, type="item.guardrail_lifted", item_id=item["id"], actor_id=actor_id,
+        payload={"guardrail": {"active": False}},
     )
-
-
-_NO_PROPOSAL = "Er staat geen guardrail-concept op dit ticket."
 
 
 @router.post("/items/{ref}/guardrail/approve")
 def approve_guardrail(
     ref: str,
+    body: GuardrailDecisionIn | None = None,
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_human),
 ) -> dict:
-    """Keur het openstaande concept goed. Mens-only (403 voor agents).
-
-    Bij `kind="set"` vervangt het concept de actieve inhoud (tekst, scope,
-    reviewdatum) en wordt de guardrail actief; bij `kind="lift"` wordt hij
-    opgeheven. In beide gevallen verdwijnt het concept.
-
-    Het plafond wordt op de UITKOMST getoetst: een concept dat een al actieve
-    PROJECTBREDE guardrail wijzigt telt niet dubbel (anders is hij niet meer te
-    corrigeren zodra het plafond vol staat), maar een concept dat een nieuwe
-    projectbrede guardrail activeert — of een gescopede projectbreed maakt —
-    kan 409 geven.
-
-    Het event is bewust het bestaande `item.guardrail_set` resp.
-    `item.guardrail_lifted`: het feit is identiek aan wat die types al betekenen,
-    dus de activiteitenweergave en de SSE-consumers hoeven er niets voor te
-    leren.
-
-    De noodstop (BETON-302) gaat hier bewust NIET voor: dat slot legt agents
-    stil, en dit is precies de menselijke beslissing die zo'n stilgelegd ticket
-    weer vlot moet trekken — net als `lock_item`/`unlock_item` zelf. Bij
-    `propose` staat de poort er wél: dat is agentwerk dat kan wachten."""
-    item = _require_item(conn, ref)
-    proposal = guardrails_repo.proposal(conn, item["id"])
-    if proposal is None:
-        raise HTTPException(status_code=409, detail=_NO_PROPOSAL)
-
-    if proposal["kind"] == "lift":
-        if not _guardrail_is_active(item):
-            raise HTTPException(
-                status_code=409,
-                detail="Er staat geen actieve guardrail op dit ticket om op te heffen.",
-            )
-        with db_module.transaction(conn):
-            guardrails_repo.lift(conn, item["id"])
-            guardrails_repo.delete_proposal(conn, item["id"])
-            events_repo.record(
-                conn,
-                type="item.guardrail_lifted",
-                item_id=item["id"],
-                actor_id=user["id"],
-                payload={"guardrail": {"active": False}},
-            )
-        return items_repo.serialize(
-            conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-        )
-
-    label_ids = guardrails_repo.proposal_scope_label_ids(conn, item["id"])
-    _require_project_wide_room(conn, item, label_ids)
-
-    # Een concept kan lang blijven liggen: een voorgestelde datum die intussen
-    # verstreken is zou de guardrail meteen door de review-finder laten oppakken.
-    review_by = proposal["review_by"]
-    if not review_by or review_by < db_module.today(conn):
-        review_by = _default_review_by(conn)
-
     with db_module.transaction(conn):
-        guardrails_repo.set_guardrail(
-            conn,
-            item["id"],
-            text=proposal["guardrail_md"] or "",
-            review_by=review_by,
-            set_by=user["id"],
-        )
-        guardrails_repo.set_scope(conn, item["id"], label_ids)
-        guardrails_repo.delete_proposal(conn, item["id"])
-        events_repo.record(
-            conn,
-            type="item.guardrail_set",
-            item_id=item["id"],
-            actor_id=user["id"],
-            payload={
-                "guardrail": {
-                    "active": True,
-                    "review_by": review_by,
-                    "scoped": bool(label_ids),
-                }
-            },
-        )
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-    )
+        item = _guardrail_target(conn, _require_item(conn, ref))
+        if item is None:
+            raise HTTPException(409, _NO_PROPOSAL)
+        proposal = _decision_proposal(conn, item, body)
+        if proposal is None:
+            raise HTTPException(409, _NO_PROPOSAL)
+        if proposal["kind"] == "lift":
+            if not guardrails_repo.is_active(item):
+                raise HTTPException(409, _NO_ACTIVE_RULE)
+            _lift_rule(conn, item, user["id"])
+        else:
+            review_by = proposal["review_by"]
+            if not review_by or review_by < db_module.today(conn):
+                review_by = _default_review_by(conn)
+            _validate_review_by(conn, review_by)
+            _activate_rule(
+                conn, item, text=_validate_guardrail_text(proposal["guardrail_md"]),
+                review_by=review_by, scope_kind=proposal["scope_kind"],
+                label_ids=guardrails_repo.proposal_scope_label_ids(conn, item["id"]),
+                actor_id=user["id"],
+            )
+        return _rule_result(conn, item, user)
 
 
 @router.post("/items/{ref}/guardrail/reject")
 def reject_guardrail(
     ref: str,
+    body: GuardrailDecisionIn | None = None,
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_human),
 ) -> dict:
-    """Wijs het openstaande concept af. Mens-only.
-
-    Het concept verdwijnt, de actieve versie blijft exact zoals hij was en het
-    event blijft in de activiteit staan — dus de historie is leesbaar.
-    Idempotentie hoeft niet apart: een tweede afwijzing vindt geen concept meer
-    en geeft 409."""
-    item = _require_item(conn, ref)
-    proposal = guardrails_repo.proposal(conn, item["id"])
-    if proposal is None:
-        raise HTTPException(status_code=409, detail=_NO_PROPOSAL)
     with db_module.transaction(conn):
+        item = _guardrail_target(conn, _require_item(conn, ref))
+        if item is None:
+            raise HTTPException(409, _NO_PROPOSAL)
+        proposal = _decision_proposal(conn, item, body)
+        if proposal is None:
+            raise HTTPException(409, _NO_PROPOSAL)
         guardrails_repo.delete_proposal(conn, item["id"])
         events_repo.record(
-            conn,
-            type="item.guardrail_rejected",
-            item_id=item["id"],
-            actor_id=user["id"],
+            conn, type="item.guardrail_rejected", item_id=item["id"], actor_id=user["id"],
             payload={"guardrail": {"proposal": proposal["kind"]}},
         )
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-    )
+        return _rule_result(conn, item, user)
 
 
 @router.post("/items/{ref}/guardrail/lift")
@@ -1007,27 +1019,14 @@ def lift_guardrail(
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_human),
 ) -> dict:
-    """Hef de guardrail op. Mens-only. De tekst blijft staan voor de historie;
-    bezorging en markering stoppen meteen. Idempotent: een al opgeheven (of
-    nooit gezette) guardrail levert geen tweede event op — net als `lock_item`."""
-    item = _require_item(conn, ref)
-    if item["guardrail_md"] is None or item["guardrail_lifted_at"] is not None:
-        return items_repo.serialize(conn, item, viewer_id=user["id"])
     with db_module.transaction(conn):
-        guardrails_repo.lift(conn, item["id"])
-        # BETON-422: idem als bij `set_guardrail` — de mens heft hier zelf op,
-        # dus een openstaand concept (van welke soort ook) is daarmee afgedaan.
-        guardrails_repo.delete_proposal(conn, item["id"])
-        events_repo.record(
-            conn,
-            type="item.guardrail_lifted",
-            item_id=item["id"],
-            actor_id=user["id"],
-            payload={"guardrail": {"active": False}},
-        )
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-    )
+        source = _require_item(conn, ref)
+        item = _guardrail_target(conn, source)
+        if item is None:
+            return _rule_result(conn, source, user)
+        if guardrails_repo.is_active(item):
+            _lift_rule(conn, item, user["id"])
+        return _rule_result(conn, item, user)
 
 
 @router.post("/items/{ref}/relations", status_code=201)
@@ -1602,6 +1601,7 @@ def apply_item_update(
                 conn, ref, body, user, if_match=if_match, within_transaction=True,
             )
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     project = conn.execute(
         "SELECT * FROM projects WHERE id = ?", (item["project_id"],)
     ).fetchone()
@@ -2177,9 +2177,12 @@ def answer_question(
 
     if question["session_handoff"]:
         raise HTTPException(status_code=409, detail="Use the session handoff copy action")
-    answer_text, answer_index = _resolve_answer(question, body)
 
     with db_module.transaction(conn):
+        question = comments_repo.get(conn, comment_id)
+        if question is None or question["answered_at"] or question["withdrawn_at"]:
+            raise HTTPException(409, "Vraag is al afgehandeld.")
+        answer_text, answer_index = _resolve_answer(question, body)
         comments_repo.mark_answered(
             conn,
             comment_id,
@@ -2328,6 +2331,8 @@ def withdraw_question(
         assert fresh is not None
         if fresh["answered_at"] is not None or fresh["withdrawn_at"] is not None:
             raise HTTPException(status_code=409, detail="Vraag is al afgehandeld")
+        if user["kind"] != "human" and _is_guardrail_review_question(conn, fresh):
+            raise HTTPException(403, "Alleen mensen handelen een guardrail-review af.")
         comments_repo.mark_withdrawn(conn, comment_id, reason=body.reason.strip())
         events_repo.record(
             conn,
@@ -2416,7 +2421,7 @@ def _apply_stale_answer_if_any(
     if not triage_mod.is_stale_question(question["body_md"]):
         return
     item = items_repo.get(conn, question["item_id"])
-    if item is None:
+    if item is None or item["item_type"] == "guardrail":
         return
     before = items_repo.serialize(conn, item)
     fields = triage_mod.apply_stale_answer(conn, item, answer_index)
@@ -2441,6 +2446,13 @@ def _apply_stale_answer_if_any(
     )
 
 
+def _is_guardrail_review_question(conn: sqlite3.Connection, question: sqlite3.Row) -> bool:
+    if not triage_mod.is_guardrail_review_question(question["body_md"]):
+        return False
+    triage_id = _triage_actor_id(conn)
+    return triage_id is not None and question["author_id"] == triage_id
+
+
 def _apply_guardrail_review_answer_if_any(
     conn: sqlite3.Connection,
     question: sqlite3.Row,
@@ -2453,7 +2465,7 @@ def _apply_guardrail_review_answer_if_any(
     `evaluated_at` vooruit (anders legt BETON-389 er alsnog een LLM-ronde
     overheen) en schrijft het bijbehorende event met marker-payload, zonder
     fanout — net als het zetten/opheffen zelf."""
-    if not triage_mod.is_guardrail_review_question(question["body_md"]):
+    if not _is_guardrail_review_question(conn, question):
         return
     if user["kind"] != "human":
         raise HTTPException(
@@ -2468,8 +2480,12 @@ def _apply_guardrail_review_answer_if_any(
         (question["id"],),
     )
     item = items_repo.get(conn, question["item_id"])
-    if item is None:
-        return
+    if (
+        item is None
+        or not guardrails_repo.is_active(item)
+        or not item["guardrail_review_asked_at"]
+    ):
+        raise HTTPException(409, "De guardrail-review is intussen afgehandeld.")
     fields = triage_mod.apply_guardrail_review_answer(conn, item, answer_index)
     if not fields:
         return
@@ -2483,11 +2499,12 @@ def _apply_guardrail_review_answer_if_any(
                 "guardrail": {
                     "active": True,
                     "review_by": fields["guardrail_review_by"],
-                    "scoped": bool(guardrails_repo.scope_labels(conn, item["id"])),
+                    "scoped": item["guardrail_scope_kind"] == "labels",
                 }
             },
         )
     else:
+        guardrails_repo.delete_proposal(conn, item["id"])
         events_repo.record(
             conn,
             type="item.guardrail_lifted",
@@ -2555,6 +2572,7 @@ def add_label(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     project = conn.execute(
         "SELECT * FROM projects WHERE id = ?", (item["project_id"],)
     ).fetchone()
@@ -2574,6 +2592,7 @@ def remove_label(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     project = conn.execute(
         "SELECT * FROM projects WHERE id = ?", (item["project_id"],)
     ).fetchone()
@@ -2602,6 +2621,7 @@ def archive_item(
     verwijderen is mens-only (BETON-377): agents mogen archiveren maar niet
     hard-deleten."""
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     if hard:
         if user["kind"] != "human":
             raise HTTPException(
@@ -2656,6 +2676,7 @@ def move_item(
 
     404 bij onbekend item/project, 400 als het item al in het doelproject staat."""
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     target = projects_repo.get_by_key(conn, body.project.strip().upper())
     if target is None:
         raise HTTPException(status_code=404, detail=f"Onbekend project: {body.project}")
@@ -2703,6 +2724,7 @@ def restore_item(
 
     Idempotent: een niet-gearchiveerd item blijft ongemoeid (geen event)."""
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     if item["archived_at"] is None:
         return items_repo.serialize(conn, item)
     with db_module.transaction(conn):
@@ -2741,6 +2763,7 @@ def enrich_item(
     het beantwoorden opnieuw op Verrijk klikt krijgt alsnog een proposal.
     """
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     data = items_repo.serialize(conn, item)
     comments = [
         comments_repo.serialize(conn, c)
@@ -2819,6 +2842,7 @@ def decompose_item(
     client de subtaken aan via /decompose/apply. 503 zonder LLM, 409 als het item al
     is opgeknipt (decomposed_at)."""
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     if _has_living_children(conn, item):
         raise HTTPException(status_code=409, detail="Item is al opgeknipt")
     data = items_repo.serialize(conn, item)
@@ -2856,6 +2880,7 @@ def apply_decompose_item(
     409 als het item al is opgeknipt; 422 bij een nee-voorstel
     (should_decompose=false) of zonder subtaken."""
     item = _require_item(conn, ref)
+    _require_task_mutation(item)
     if _has_living_children(conn, item):
         raise HTTPException(status_code=409, detail="Item is al opgeknipt")
     if not body.should_decompose:

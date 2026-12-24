@@ -17,17 +17,21 @@ def create_rule(
     origin: sqlite3.Row | None = None,
 ) -> sqlite3.Row:
     """Reserve a project ref for a rule and capture its optional task of origin."""
-    origin_id = origin_ref = None
+    origin_id = None
+    origin_ref = None
     if origin is not None:
         if origin["project_id"] != project_id or origin["item_type"] != "task":
             raise ValueError("A guardrail must originate from a task in the same project")
-        project = conn.execute("SELECT key FROM projects WHERE id = ?", (project_id,)).fetchone()
+        project = conn.execute(
+            "SELECT key FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
         origin_id = origin["id"]
         origin_ref = f"{project['key']}-{origin['seq']}"
     seq = projects_repo.next_seq(conn, project_id)
     row = conn.execute(
         """INSERT INTO items
-           (project_id, seq, title, created_by, item_type, guardrail_origin_id, guardrail_origin_ref)
+           (project_id, seq, title, created_by, item_type,
+            guardrail_origin_id, guardrail_origin_ref)
            VALUES (?, ?, ?, ?, 'guardrail', ?, ?) RETURNING *""",
         (project_id, seq, title, actor_id, origin_id, origin_ref),
     ).fetchone()
@@ -40,6 +44,16 @@ def list_rules(conn: sqlite3.Connection, project_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM items WHERE project_id = ? AND item_type = 'guardrail' ORDER BY seq",
         (project_id,),
+    ).fetchall()
+
+
+def rules_for_origin(conn: sqlite3.Connection, origin: sqlite3.Row) -> list[sqlite3.Row]:
+    """Resolve legacy task-addressed operations only in the task's current project."""
+    return conn.execute(
+        """SELECT * FROM items
+           WHERE project_id = ? AND guardrail_origin_id = ?
+           ORDER BY seq""",
+        (origin["project_id"], origin["id"]),
     ).fetchall()
 
 
@@ -137,6 +151,14 @@ def scope_labels(conn: sqlite3.Connection, item_id: int) -> list[str]:
     return [r["name"] for r in rows]
 
 
+def scope_label_ids(conn: sqlite3.Connection, item_id: int) -> list[int]:
+    rows = conn.execute(
+        "SELECT label_id FROM item_guardrail_labels WHERE item_id = ? ORDER BY label_id",
+        (item_id,),
+    ).fetchall()
+    return [row["label_id"] for row in rows]
+
+
 # --- Concept-voorstellen (BETON-422) ---------------------------------------
 #
 # Een agent zet nooit rechtstreeks een guardrail. Zijn voorstel — nieuw zetten
@@ -169,12 +191,15 @@ def propose(
     `set_guardrail`.
     """
     scope_kind = _scope_kind(label_ids, scope_kind)
+    previous = proposal(conn, item_id)
     delete_proposal(conn, item_id)
     conn.execute(
         "INSERT INTO item_guardrail_proposals "
         "(item_id, kind, guardrail_md, review_by, reason, proposed_by, proposed_at, scope_kind) "
-        "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)",
-        (item_id, kind, text, review_by, reason, proposed_by, scope_kind),
+        "VALUES (?, ?, ?, ?, ?, ?, MAX(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), "
+        "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+0.001 seconds'), '')), ?)",
+        (item_id, kind, text, review_by, reason, proposed_by,
+         previous["proposed_at"] if previous is not None else None, scope_kind),
     )
     for lid in label_ids or []:
         conn.execute(
