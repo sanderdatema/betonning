@@ -60,23 +60,26 @@ def _labels_for(conn: sqlite3.Connection, item_id: int) -> list[str]:
     return [r["name"] for r in rows]
 
 
-def _guardrail_proposal(conn: sqlite3.Connection, item_id: int, handle) -> dict | None:
+def _guardrail_proposal(conn: sqlite3.Connection, item: sqlite3.Row, handle) -> dict | None:
     """Het openstaande guardrail-concept (BETON-422), of None.
 
     Los van de actieve versie: een concept bindt niets tot een mens het
     goedkeurt, dus het mag nergens met de `guardrail_*`-velden samenvallen."""
-    p = guardrails_repo.proposal(conn, item_id)
+    p = guardrails_repo.proposal(conn, item["id"])
     if p is None:
         return None
-    return {
+    data = {
         "kind": p["kind"],
         "guardrail_md": p["guardrail_md"],
         "review_by": p["review_by"],
         "reason": p["reason"],
-        "scope": guardrails_repo.proposal_scope_labels(conn, item_id),
+        "scope": guardrails_repo.proposal_scope_labels(conn, item["id"]),
         "proposed_by": handle(p["proposed_by"]),
         "proposed_at": p["proposed_at"],
     }
+    if item["item_type"] == "guardrail":
+        data["scope_kind"] = p["scope_kind"]
+    return data
 
 
 # Quarantainegrens van de triage-bot (BETON-41); `triage_worker.MAX_ATTEMPTS`
@@ -182,12 +185,14 @@ def serialize(
 
     done, total = children_counts(conn, row["id"])
     work_signals = work_signals_bulk(conn, [row["id"]], viewer_id)[row["id"]]
+    guardrail_proposal = _guardrail_proposal(conn, row, _handle)
     return {
         "id": row["id"],
         "ref": ref,
         "project": project["key"],
         "project_archived_at": project["archived_at"],
         "seq": row["seq"],
+        "item_type": row["item_type"],
         "title": row["title"],
         "description_md": row["description_md"],
         "content_revision": row["content_revision"],
@@ -253,16 +258,11 @@ def serialize(
         "guardrail_set_at": row["guardrail_set_at"],
         "guardrail_lifted_at": row["guardrail_lifted_at"],
         "guardrail_scope": guardrails_repo.scope_labels(conn, row["id"]),
-        "has_guardrail": bool(
-            row["guardrail_md"]
-            and row["guardrail_lifted_at"] is None
-            and row["archived_at"] is None
-        ),
-        # BETON-422: het openstaande CONCEPT, los van de actieve versie — een
-        # agent stelt voor, een mens keurt goed, en tot dat moment geldt de
-        # actieve versie hierboven onverkort. Daarom een eigen sleutel en géén
-        # status op de velden erboven: de UI moet beide tegelijk kunnen tonen.
-        "guardrail_proposal": _guardrail_proposal(conn, row["id"], _handle),
+        "guardrail_scope_kind": row["guardrail_scope_kind"],
+        "guardrail_origin_ref": row["guardrail_origin_ref"],
+        "guardrail_status": guardrails_repo.status(row, has_proposal=guardrail_proposal is not None),
+        "has_guardrail": guardrails_repo.is_active(row),
+        "guardrail_proposal": guardrail_proposal,
         # BETON-369: volgt de aanroepende user dit item expliciet? Alleen in de
         # volledige serialisatie (de drawer heeft het nodig), niet in `compact`:
         # het bord toont geen volg-status en dat zou een query per kaart kosten.

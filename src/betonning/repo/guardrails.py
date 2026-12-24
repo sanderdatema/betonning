@@ -1,24 +1,62 @@
-"""Guardrail-repository (BETON-420): zetten/opheffen, scope en plafondtelling.
-
-Een guardrail is kennis die niet in een regressietest past en die elke agent
-hierna moet naleven. Hij hangt aan een ticket (`items.guardrail_*`) en heeft
-nul of meer projectlabels als scope (`item_guardrail_labels`). Zonder scope is
-hij projectbreed; dán telt hij mee in het plafond van
-`models.GUARDRAIL_PROJECT_WIDE_MAX`.
-
-Pure sqlite3, connectie als eerste arg, geen ORM — conform de andere repos.
-
-De SQL-fragmenten uit `repo/items.py` (`GUARDRAIL_ACTIVE`, `LIVE_PROJECT`)
-worden bewust pas IN de functies gedereferenced en niet in module-constanten:
-`items.py` importeert deze module voor `serialize`, dus op importmoment is hij
-nog maar half geïnitialiseerd.
-"""
+"""Standalone and legacy task-attached guardrails, their scope, and delivery."""
 
 from __future__ import annotations
 
 import sqlite3
 
 from . import items as items_repo
+from . import projects as projects_repo
+
+
+def create_rule(
+    conn: sqlite3.Connection,
+    *,
+    project_id: int,
+    title: str,
+    actor_id: int,
+    origin: sqlite3.Row | None = None,
+) -> sqlite3.Row:
+    """Reserve a project ref for a rule and capture its optional task of origin."""
+    origin_id = origin_ref = None
+    if origin is not None:
+        if origin["project_id"] != project_id or origin["item_type"] != "task":
+            raise ValueError("A guardrail must originate from a task in the same project")
+        project = conn.execute("SELECT key FROM projects WHERE id = ?", (project_id,)).fetchone()
+        origin_id = origin["id"]
+        origin_ref = f"{project['key']}-{origin['seq']}"
+    seq = projects_repo.next_seq(conn, project_id)
+    row = conn.execute(
+        """INSERT INTO items
+           (project_id, seq, title, created_by, item_type, guardrail_origin_id, guardrail_origin_ref)
+           VALUES (?, ?, ?, ?, 'guardrail', ?, ?) RETURNING *""",
+        (project_id, seq, title, actor_id, origin_id, origin_ref),
+    ).fetchone()
+    assert row is not None
+    return row
+
+
+def list_rules(conn: sqlite3.Connection, project_id: int) -> list[sqlite3.Row]:
+    """Return standalone guardrails in ref order, including lifted rules."""
+    return conn.execute(
+        "SELECT * FROM items WHERE project_id = ? AND item_type = 'guardrail' ORDER BY seq",
+        (project_id,),
+    ).fetchall()
+
+
+def is_active(item: sqlite3.Row) -> bool:
+    """The row-level counterpart of the shared delivery predicate."""
+    return (
+        item["guardrail_md"] is not None
+        and item["guardrail_lifted_at"] is None
+        and item["archived_at"] is None
+    )
+
+
+def status(item: sqlite3.Row, *, has_proposal: bool) -> str | None:
+    """Report the current rule status separately from any pending change."""
+    if item["guardrail_md"] is not None:
+        return "active" if item["guardrail_lifted_at"] is None else "lifted"
+    return "concept" if has_proposal else None
 
 
 def set_guardrail(
@@ -60,9 +98,26 @@ def lift(conn: sqlite3.Connection, item_id: int) -> None:
     )
 
 
-def set_scope(conn: sqlite3.Connection, item_id: int, label_ids: list[int]) -> None:
-    """Vervang de scope volledig (spiegelt `labels_repo.set_for_item`, maar op
-    `item_guardrail_labels` — de labels van het ticket zélf blijven ongemoeid)."""
+def _scope_kind(label_ids: list[int] | None, scope_kind: str | None) -> str:
+    if scope_kind is None:
+        return "labels" if label_ids else "project"
+    if scope_kind == "project" and label_ids:
+        raise ValueError("Project-wide guardrails cannot have scope labels")
+    return scope_kind
+
+
+def set_scope(
+    conn: sqlite3.Connection,
+    item_id: int,
+    label_ids: list[int],
+    *,
+    scope_kind: str | None = None,
+) -> None:
+    """Replace the rule scope while preserving an explicitly empty label scope."""
+    conn.execute(
+        "UPDATE items SET guardrail_scope_kind = ? WHERE id = ?",
+        (_scope_kind(label_ids, scope_kind), item_id),
+    )
     conn.execute("DELETE FROM item_guardrail_labels WHERE item_id = ?", (item_id,))
     for lid in label_ids:
         conn.execute(
@@ -72,7 +127,7 @@ def set_scope(conn: sqlite3.Connection, item_id: int, label_ids: list[int]) -> N
 
 
 def scope_labels(conn: sqlite3.Connection, item_id: int) -> list[str]:
-    """De labelnamen van de scope, gesorteerd. Leeg = projectbreed."""
+    """Return the remaining scope labels in name order."""
     rows = conn.execute(
         "SELECT l.name FROM item_guardrail_labels g "
         "JOIN labels l ON l.id = g.label_id "
@@ -104,6 +159,7 @@ def propose(
     reason: str | None = None,
     proposed_by: int | None,
     label_ids: list[int] | None = None,
+    scope_kind: str | None = None,
 ) -> None:
     """Zet (of vervang) het concept van een ticket.
 
@@ -112,12 +168,13 @@ def propose(
     Raakt `items` niet aan — dus ook `items.updated_at` niet, net als
     `set_guardrail`.
     """
+    scope_kind = _scope_kind(label_ids, scope_kind)
     delete_proposal(conn, item_id)
     conn.execute(
         "INSERT INTO item_guardrail_proposals "
-        "(item_id, kind, guardrail_md, review_by, reason, proposed_by, proposed_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-        (item_id, kind, text, review_by, reason, proposed_by),
+        "(item_id, kind, guardrail_md, review_by, reason, proposed_by, proposed_at, scope_kind) "
+        "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)",
+        (item_id, kind, text, review_by, reason, proposed_by, scope_kind),
     )
     for lid in label_ids or []:
         conn.execute(
@@ -135,7 +192,7 @@ def proposal(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
 
 
 def proposal_scope_labels(conn: sqlite3.Connection, item_id: int) -> list[str]:
-    """De voorgestelde scope (labelnamen, gesorteerd). Leeg = projectbreed."""
+    """Return the remaining proposed scope labels in name order."""
     rows = conn.execute(
         "SELECT l.name FROM item_guardrail_proposal_labels g "
         "JOIN labels l ON l.id = g.label_id "
@@ -162,12 +219,6 @@ def delete_proposal(conn: sqlite3.Connection, item_id: int) -> None:
     conn.execute("DELETE FROM item_guardrail_proposals WHERE item_id = ?", (item_id,))
 
 
-def _no_scope() -> str:
-    return (
-        "NOT EXISTS (SELECT 1 FROM item_guardrail_labels g WHERE g.item_id = i.id)"
-    )
-
-
 def project_wide_count(conn: sqlite3.Connection, project_id: int) -> int:
     """Aantal actieve projectbrede (ongescopede) guardrails in dit project.
 
@@ -181,7 +232,7 @@ def project_wide_count(conn: sqlite3.Connection, project_id: int) -> int:
             WHERE i.project_id = ?
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
-              AND {_no_scope()}""",
+              AND i.guardrail_scope_kind = 'project'""",
         (project_id,),
     ).fetchone()
     return int(row["n"] or 0)
@@ -201,7 +252,7 @@ def project_wide(conn: sqlite3.Connection, project_id: int) -> list[dict]:
             WHERE i.project_id = ?
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
-              AND {_no_scope()}
+              AND i.guardrail_scope_kind = 'project'
             ORDER BY i.guardrail_set_at, i.id""",
         (project_id,),
     ).fetchall()
@@ -234,6 +285,7 @@ def applicable_for_item(conn: sqlite3.Connection, item_id: int) -> list[dict]:
             WHERE il.item_id = ?
               AND i.id != ?
               AND i.project_id = (SELECT project_id FROM items WHERE id = ?)
+              AND i.guardrail_scope_kind = 'labels'
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
             ORDER BY i.seq""",
