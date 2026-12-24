@@ -107,3 +107,43 @@ def test_skill_hints_preserve_results(mcp_env, monkeypatch):
         response = _instr({"type": trigger, "mentioned_by": None, "addressed_to": None if expected else ["other"]},
                           {"work_allowed": True, "state": "todo"})
         assert ("hegemone-start-here" in response["instructions"]) == expected
+
+
+def test_changed_skills_are_session_local(mcp_env, monkeypatch):
+    from types import SimpleNamespace
+    from betonning import agent_skills
+
+    class Session:
+        pass
+
+    server = mcp_server.build_server()
+    ctx = SimpleNamespace(session=Session())
+    monkeypatch.setattr(server, "get_context", lambda: ctx)
+    guide = agent_skills.guide
+    revision = "A"
+
+    def current(name):
+        return {**guide(name), "version": revision, "body_md": revision}
+
+    monkeypatch.setattr("betonning.api.skills.guide", current)
+
+    async def scenario():
+        nonlocal revision
+
+        async def queue():
+            response = await server.call_tool("get_work_queue", {"project": "SOS"})
+            return json.loads(response[0].text)
+
+        await server.read_resource("hegemone://skills/hegemone-start-here")
+        await server.get_prompt("work-queue")
+        assert "updated_skills" not in await queue()
+        revision = "B"
+        assert (await queue())["updated_skills"] == ["hegemone-start-here", "work-queue"]
+        assert "updated_skills" not in await queue()
+        result = await server.call_tool("get_skill", {"name": "work-queue"})
+        assert json.loads(result[0].text)["body_md"] == "B"
+        revision = "C"
+        assert "work-queue" in (await queue())["updated_skills"]
+        ctx.session = Session()
+        assert "updated_skills" not in await queue()
+    asyncio.run(scenario())

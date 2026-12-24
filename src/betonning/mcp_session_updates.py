@@ -88,7 +88,13 @@ def _with_hint(result, fields, hint):
 class _Watch:
     cursors: OrderedDict[str, int | None] = field(default_factory=OrderedDict)
     pending_creations: OrderedDict[str, None] = field(default_factory=OrderedDict)
+    versions: dict[str, str] = field(default_factory=dict)
+    notified: dict[str, str] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def read_skill(self, doc):
+        self.versions[doc["name"]] = doc["version"]
+        self.notified.pop(doc["name"], None)
 
     def remember(self, ref, cursor=None):
         old = self.cursors.pop(ref, None)
@@ -132,14 +138,14 @@ class SessionUpdatesMCP(FastMCP):
     async def read_resource(self, uri):
         if not str(uri).startswith(SKILL_URI):
             raise ValueError("Unknown skill resource")
-        doc = await self._skill_request(self.get_context(), str(uri)[len(SKILL_URI):])
+        doc = await self._read_guide(str(uri)[len(SKILL_URI):])
         body = doc.pop("body_md")
         return [ReadResourceContents(content=body, mime_type="text/markdown", meta=doc)]
 
     async def get_prompt(self, name, arguments=None):
         if arguments:
             raise ValueError("Skill prompts do not accept arguments")
-        doc = await self._skill_request(self.get_context(), name)
+        doc = await self._read_guide(name)
         body = doc.pop("body_md")
         return GetPromptResult(description=doc["description"], _meta=doc, messages=[
             PromptMessage(role="user", content=TextContent(type="text", text=body)),
@@ -165,20 +171,52 @@ class SessionUpdatesMCP(FastMCP):
             # Keep cursors so a later successful request can retry the read.
             return None
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        ctx = self.get_context()
+    def _watch(self, ctx, key):
         try:
             session = ctx.session
-        except (ValueError, LookupError):
-            return await super().call_tool(name, arguments)
-        key = self._notification_key(ctx)
+        except (ValueError, LookupError, AttributeError):
+            return None
         identity = hashlib.sha256(key.encode()).digest()
         existing = self._watches.get(session)
         if existing is None or existing[0] != identity:
-            watch = _Watch()
-            self._watches[session] = (identity, watch)
-        else:
-            watch = existing[1]
+            existing = (identity, _Watch())
+            self._watches[session] = existing
+        return existing[1]
+
+    async def _read_guide(self, name):
+        ctx = self.get_context()
+        key = self._notification_key(ctx)
+        doc = await self._skill_request(ctx, name)
+        watch = self._watch(ctx, key)
+        if watch is not None and self._notification_key(ctx) == key:
+            async with watch.lock:
+                watch.read_skill(doc)
+        return doc
+
+    async def _changed_guides(self, ctx, watch, skill):
+        check = [n for n in ("hegemone-start-here", skill) if n in watch.versions]
+        if not check:
+            return []
+        try:
+            catalogue = await asyncio.wait_for(self._skill_request(ctx), timeout=2)
+            versions = {entry["name"]: entry["version"] for entry in catalogue}
+        except Exception:
+            # A failed advisory read cannot invalidate or replay an accepted write.
+            return []
+        changed = []
+        for name in check:
+            version = versions.get(name)
+            if version and version != watch.versions[name] and watch.notified.get(name) != version:
+                watch.notified[name] = version
+                changed.append(name)
+        return changed
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        ctx = self.get_context()
+        key = self._notification_key(ctx)
+        watch = self._watch(ctx, key)
+        if watch is None:
+            return await super().call_tool(name, arguments)
         # A first question may be answered before its result reaches the client.
         # Establish its baseline before asking, not after a possible answer.
         if name in ('ask_question', 'request_session_handoff') and _canonical(arguments.get('ref')) is not None:
@@ -222,10 +260,18 @@ class SessionUpdatesMCP(FastMCP):
             if name == 'review_dependencies':
                 for ref in _tool_data(result).get('reviewed_refs', []):
                     watch.pending_creations.pop(ref, None)
+            if name == "get_skill":
+                watch.read_skill(_tool_data(result))
             skill = _recommended(name, arguments, _tool_data(result))
             if skill:
                 hint = f'get_skill(name="{skill}")'
-                result = _with_hint(result, {"recommended_skill": skill, "skill_hint": hint}, hint)
+                fields: dict[str, Any] = {"recommended_skill": skill}
+                changed = await self._changed_guides(ctx, watch, skill)
+                if changed:
+                    fields["updated_skills"] = changed
+                    hint = "Reload " + ", ".join(f'get_skill(name="{n}")' for n in changed)
+                fields["skill_hint"] = hint
+                result = _with_hint(result, fields, hint)
             notice = await self._poll(watch,key)
         if not notice:
             return result
