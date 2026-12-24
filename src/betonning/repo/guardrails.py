@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 
+from ..outbound import outbound
 from . import items as items_repo
 from . import projects as projects_repo
+
+TASK_RULE_WARNING_THRESHOLD = 5
 
 
 def create_rule(
@@ -263,28 +266,33 @@ def project_wide_count(conn: sqlite3.Connection, project_id: int) -> int:
     return int(row["n"] or 0)
 
 
-def project_wide(conn: sqlite3.Connection, project_id: int) -> list[dict]:
-    """Dezelfde set als `project_wide_count`, met ref/titel/tekst/reviewdatum.
-
-    Voedt het guardrail-blok bovenaan de wiki-context. Oudste eerst (stabiel):
-    zo verandert de volgorde van het blok niet bij elke nieuwe guardrail."""
+def _delivery_rules(
+    conn: sqlite3.Connection, project_id: int, item_id: int | None,
+) -> list[dict]:
     rows = conn.execute(
-        f"""SELECT p.key AS pkey, i.seq AS seq, i.title AS title,
-                   i.guardrail_md AS guardrail_md,
+        f"""SELECT i.id, p.key || '-' || i.seq AS ref, i.title, i.guardrail_md,
+                   i.guardrail_scope_kind AS scope_kind,
                    i.guardrail_review_by AS review_by
             FROM items i
             JOIN projects p ON p.id = i.project_id
             WHERE i.project_id = ?
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
-              AND i.guardrail_scope_kind = 'project'
-            ORDER BY i.guardrail_set_at, i.id""",
-        (project_id,),
+              AND (i.guardrail_scope_kind = 'project'
+                   OR (i.guardrail_scope_kind = 'labels' AND EXISTS (
+                       SELECT 1 FROM item_guardrail_labels g
+                       JOIN item_labels il ON il.label_id = g.label_id
+                       WHERE g.item_id = i.id AND il.item_id = ?
+                   )))
+            ORDER BY i.guardrail_scope_kind DESC, i.guardrail_set_at, i.id""",
+        (project_id, item_id),
     ).fetchall()
     return [
         {
-            "ref": f"{r['pkey']}-{r['seq']}",
+            "ref": r["ref"],
             "title": r["title"],
+            "scope": scope_labels(conn, r["id"]) if r["scope_kind"] == "labels" else [],
+            "scope_kind": r["scope_kind"],
             "guardrail_md": r["guardrail_md"],
             "review_by": r["review_by"],
         }
@@ -292,36 +300,32 @@ def project_wide(conn: sqlite3.Connection, project_id: int) -> list[dict]:
     ]
 
 
-def applicable_for_item(conn: sqlite3.Connection, item_id: int) -> list[dict]:
-    """Actieve GESCOPEDE guardrails van andere tickets in hetzelfde project
-    waarvan de scope-labels snijden met de labels van dít ticket.
+def project_wide(conn: sqlite3.Connection, project_id: int) -> list[dict]:
+    """Return all active project-wide rules."""
+    return _delivery_rules(conn, project_id, None)
 
-    Projectbrede guardrails zitten hier bewust niet in: die krijgt de agent al
-    via de wiki-context (`load_memory`), en twee keer leveren is twee keer
-    betalen. Het ticket ziet zichzelf niet."""
-    rows = conn.execute(
-        f"""SELECT DISTINCT p.key AS pkey, i.seq AS seq, i.title AS title,
-                   i.guardrail_md AS guardrail_md,
-                   i.guardrail_review_by AS review_by
-            FROM items i
-            JOIN projects p ON p.id = i.project_id
-            JOIN item_guardrail_labels g ON g.item_id = i.id
-            JOIN item_labels il ON il.label_id = g.label_id
-            WHERE il.item_id = ?
-              AND i.id != ?
-              AND i.project_id = (SELECT project_id FROM items WHERE id = ?)
-              AND i.guardrail_scope_kind = 'labels'
-              AND {items_repo.LIVE_PROJECT}
-              AND {items_repo.guardrail_active_sql("i")}
-            ORDER BY i.seq""",
-        (item_id, item_id, item_id),
-    ).fetchall()
+
+def delivery_context(
+    conn: sqlite3.Connection, project_id: int | None, *, item_id: int | None = None,
+) -> dict:
+    """Return the full binding rule list and a warning when task scope exceeds five."""
+    rules = [] if project_id is None else _delivery_rules(conn, project_id, item_id)
+    warning = None
+    if item_id is not None and len(rules) > TASK_RULE_WARNING_THRESHOLD:
+        warning = outbound("guardrails.warning", count=len(rules))
+    return {"applicable_guardrails": rules, "guardrails_warning": warning}
+
+
+def applicable_for_item(conn: sqlite3.Connection, item_id: int) -> list[dict]:
+    """Return the legacy list of matching label rules from other tickets."""
+    item = conn.execute(
+        "SELECT i.project_id, p.key || '-' || i.seq AS ref "
+        "FROM items i JOIN projects p ON p.id = i.project_id WHERE i.id = ?",
+        (item_id,),
+    ).fetchone()
+    if item is None:
+        return []
     return [
-        {
-            "ref": f"{r['pkey']}-{r['seq']}",
-            "title": r["title"],
-            "guardrail_md": r["guardrail_md"],
-            "review_by": r["review_by"],
-        }
-        for r in rows
+        rule for rule in _delivery_rules(conn, item["project_id"], item_id)
+        if rule["scope_kind"] == "labels" and rule["ref"] != item["ref"]
     ]

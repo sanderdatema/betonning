@@ -263,7 +263,7 @@ async def current_user(
             except ValueError:
                 body = None
             if isinstance(body, dict):
-                for field in ("project", "target", "parent", "target_ref"):
+                for field in ("project", "target", "parent", "target_ref", "origin_ref"):
                     candidate = body.get(field)
                     if candidate:
                         target_key = (

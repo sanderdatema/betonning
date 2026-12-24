@@ -742,5 +742,33 @@
   "content_revision.initial": {
     "en": "Initial content update",
     "nl": "Eerste inhoudsactualisering"
+  },
+  "guardrails.warning": {
+    "en": "{count} binding guardrails apply to this task. Read all of them before acting.",
+    "nl": "Voor deze taak gelden {count} bindende guardrails. Lees ze allemaal voordat je handelt."
+  },
+  "guardrails.task_heading": {
+    "en": "# Binding guardrails for this task",
+    "nl": "# Bindende guardrails voor deze taak"
+  },
+  "guardrails.project_scope": {
+    "en": "Entire project",
+    "nl": "Hele project"
+  },
+  "guardrails.metadata": {
+    "en": "_Scope: {scope}. Review by: {review_by}._",
+    "nl": "_Bereik: {scope}. Reviewdatum: {review_by}._"
+  },
+  "guardrails.hindsight_unavailable": {
+    "en": "Hindsight unavailable.",
+    "nl": "Hindsight is niet beschikbaar."
+  },
+  "guardrails.webhook_inline": {
+    "en": "Read and follow all rules in applicable_guardrails before acting.",
+    "nl": "Lees en volg alle regels in applicable_guardrails voordat je handelt."
+  },
+  "guardrails.webhook_fetch": {
+    "en": "Before acting, use authenticated get_item(\"{ref}\") or GET guardrails_fetch.item_api_url and read all applicable_guardrails. Stop if you cannot retrieve the complete list.",
+    "nl": "Roep voordat je handelt geauthenticeerd get_item(\"{ref}\") of GET guardrails_fetch.item_api_url aan en lees alle applicable_guardrails. Stop als je de volledige lijst niet kunt ophalen."
   }
 }

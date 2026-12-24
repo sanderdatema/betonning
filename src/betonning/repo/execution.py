@@ -13,7 +13,7 @@ import time
 
 from .. import credential_policy
 from ..execution_errors import message
-from . import access, comments, items, projects, users
+from . import access, comments, guardrails, items, projects, users
 
 LEASE_SECONDS = 120
 MAX_TRANSPORT_ATTEMPTS = 3
@@ -91,11 +91,16 @@ def configure(conn, user, *, enabled: bool, profile: str, capabilities: list[str
     return binding_public(binding(conn, user['id'])), token
 
 
-def revision(conn, item) -> str:
+def revision(conn, item, *, rules=None) -> str:
     # Mutable execution state/own comments must not generate another task.
     fields = ('project_id','title','description_md','plan_md','priority','workload',
               'parent_id','milestone_id','due_date','deferred_until','guardrail_md','guardrail_review_by')
     content = {key: item[key] for key in fields}
+    if rules is None:
+        delivery = guardrails.delivery_context(conn, item['project_id'], item_id=item['id'])
+        rules = delivery['applicable_guardrails']
+    if rules:
+        content['applicable_guardrails'] = rules
     content['labels'] = [r['label_id'] for r in conn.execute(
         'SELECT label_id FROM item_labels WHERE item_id=? ORDER BY label_id', (item['id'],))]
     # Ordering advice can change while a worker is preparing or running a task.
@@ -303,14 +308,17 @@ def observe_item(conn, item_id: int, *, prerequisite_changed: bool = False, now:
 
 def context(conn, request):
     item = items.get(conn,request['item_id'])
-    if item is None:
+    if not items.is_task(item):
         raise LookupError('Unknown task')
     attempts = [serialize_run(row) for row in conn.execute('SELECT * FROM execution_runs WHERE request_id=? ORDER BY fence', (request['id'],))]
     config = binding(conn,request['user_id'])
+    rules = guardrails.delivery_context(conn, item['project_id'], item_id=item['id'])
     return {'execution': serialize(conn,request), 'attempts': attempts,
             'required_capabilities':json.loads(config['capabilities']) if config is not None else [],
             'item': items.serialize(conn,item),
-            'plan_md': item['plan_md'], 'context_digest': revision(conn,item),
+            **rules,
+            'plan_md': item['plan_md'],
+            'context_digest': revision(conn, item, rules=rules['applicable_guardrails']),
             'comments': [comments.serialize(conn,row) for row in comments.list_for_item(conn,item['id'])]}
 
 

@@ -157,9 +157,11 @@ class ExecutionToolGuard:
 def native_task_body(context) -> str:
     return json.dumps({
         'contract':'hegemone-execution-v1',
-        'instruction':'Use the complete task, plan and prior attempts below. Do not execute until the trusted host tool gate confirms the current execution claim. Respect all existing profile approvals and tool restrictions.',
+        'instruction':'Use the complete task, plan and prior attempts below. Do not execute until the trusted host tool gate confirms the current execution claim. Follow all applicable_guardrails. Respect all existing profile approvals and tool restrictions.',
         'execution_id':context['execution']['id'],'profile':context['execution']['profile'],
         'context_digest':context['context_digest'],'item':context['item'],'plan_md':context['plan_md'],
+        'applicable_guardrails':context.get('applicable_guardrails', []),
+        'guardrails_warning':context.get('guardrails_warning'),
         'comments':context['comments'],'attempts':context['attempts'],
     },ensure_ascii=False)
 

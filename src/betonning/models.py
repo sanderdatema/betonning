@@ -50,7 +50,7 @@ class GuardrailIn(GuardrailDecisionIn):
     """Een guardrail zetten of wijzigen (mens-only)."""
 
     guardrail_md: str
-    review_by: str  # ISO-datum YYYY-MM-DD
+    review_by: str | None  # ISO-datum YYYY-MM-DD
     scope_labels: list[str] = []  # lege lijst = projectbreed
     scope_kind: Literal["project", "labels"] | None = None
     title: str | None = Field(default=None, min_length=1, max_length=300)

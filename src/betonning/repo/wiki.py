@@ -10,6 +10,7 @@ import sqlite3
 from .. import hindsight
 from ..config import env
 from ..llm import clamp, fenced
+from ..outbound import outbound
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -329,36 +330,31 @@ def _task_relevance(page, ticket_context: dict, project_slugs: set[str]) -> tupl
 GUARDRAIL_HEADING = "# Guardrails (projectbreed — lees dit eerst)"
 
 
-def guardrail_block(conn: sqlite3.Connection, project_id: int | None) -> str:
-    """Markdown-blok met de actieve projectbrede guardrails van dit project
-    (BETON-420).
-
-    Staat BUITEN de budgetverdeling van Hindsight: een guardrail mag niet
-    verdrongen worden door wiki-pagina's, en andersom mag hij de wiki niet
-    opeten. Het blok is per constructie begrensd (max
-    GUARDRAIL_PROJECT_WIDE_MAX × GUARDRAIL_MAX_CHARS ≈ 5.000 tekens tegen een
-    budget van 12.000). Geen project_id of geen guardrails → lege string.
-    """
-    if project_id is None:
-        return ""
+def guardrail_block(
+    conn: sqlite3.Connection, project_id: int | None, *, item_id: int | None = None,
+) -> str:
+    """Render the complete binding rule set outside the Hindsight budget."""
     from . import guardrails as guardrails_repo  # laat import: items ↔ guardrails
 
-    rows = guardrails_repo.project_wide(conn, project_id)
+    delivery = guardrails_repo.delivery_context(conn, project_id, item_id=item_id)
+    rows = delivery["applicable_guardrails"]
     if not rows:
         return ""
     parts = [
-        GUARDRAIL_HEADING,
+        GUARDRAIL_HEADING if item_id is None else outbound("guardrails.task_heading"),
         "",
         "Deze regels zijn BINDEND: lees ze vóór je aan een ticket in dit "
         "project werkt.",
     ]
+    if delivery["guardrails_warning"]:
+        parts.extend(["", delivery["guardrails_warning"]])
     for row in rows:
-        parts.append("")
-        parts.append(f"## {row['ref']} — {row['title']}")
-        parts.append("")
-        parts.append(row["guardrail_md"])
-        parts.append("")
-        parts.append(f"_Reviewdatum: {row['review_by']}._")
+        scope = ", ".join(row["scope"]) if row["scope_kind"] == "labels" else outbound("guardrails.project_scope")
+        parts.extend([
+            "", f"## {row['ref']} — {row['title']}", "",
+            outbound("guardrails.metadata", scope=scope, review_by=row["review_by"]), "",
+            row["guardrail_md"],
+        ])
     return "\n".join(parts)
 
 
@@ -367,12 +363,21 @@ def context_markdown(
     ticket_context: dict | None = None, query: str | None = None,
 ) -> str:
     """Recall current documents from authorized banks. Never dump a local page index."""
+    item_id = ticket_context.get("id") if ticket_context else None
+    rules = guardrail_block(conn, project_id, item_id=item_id)
+    try:
+        memory = _hindsight_context(conn, project_id, budget, ticket_context, query)
+    except hindsight.HindsightUnavailable:
+        if not rules:
+            raise
+        memory = outbound("guardrails.hindsight_unavailable")
+    return "\n\n".join(part for part in (rules, memory) if part)
+
+
+def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
     from .. import hindsight_tickets
 
-    rules = guardrail_block(conn, project_id)
     if not hindsight.enabled():
-        if rules:
-            return rules + "\n\nHindsight unavailable."
         raise hindsight.HindsightUnavailable()
     if budget is None:
         budget = context_budget()
@@ -439,4 +444,4 @@ def context_markdown(
             body = hindsight.dashboard_text(hindsight.bank_id(scope), identifier)
             if body:
                 append(fenced("hindsight-source", clamp(chunk if chunk and chunk in body else body, 2000)))
-    return "\n\n".join(([rules] if rules else []) + sections)
+    return "\n\n".join(sections)

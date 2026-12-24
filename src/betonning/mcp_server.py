@@ -320,8 +320,8 @@ def _test_instructions(item: dict) -> dict:
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
     """Haal ticket, comments, relaties, subtaken en plan op (bv. ``SOS-42``).
     Bij ``has_plan``: lees ``plan_md`` vóór uitvoering; ``get_plan`` geeft de rest.
-    ``guardrail_md``/``applicable_guardrails`` zijn bindend; projectregels via
-    ``load_memory``. ``model_for_you`` vertaalt de werkklasse naar jouw model,
+    Actieve ``guardrail_md`` en ``applicable_guardrails`` zijn bindend.
+    Concepten en opgeheven regels gelden niet. ``model_for_you`` vertaalt de werkklasse naar jouw model,
     of is null zonder mapping.
     """
     async with _client(_resolve_key(ctx)) as client:
@@ -1114,7 +1114,10 @@ async def get_next_item(project: str, ctx: Context | None = None) -> dict:
         result = await _call(client, "GET", f"/api/v1/projects/{project}/work-queue",
                              params={"next_only": True})
         if result.get("item"):
-            _test_instructions(result["item"])
+            item = result["item"]
+            if "guardrails_warning" in item:
+                item.pop("project_guardrails", None)
+            _test_instructions(item)
         return result
 
 
@@ -1217,12 +1220,13 @@ async def propose_guardrail(
     elke agent moet naleven (bv. "prompts voor model X kort houden").
 
     De drempel is hoog: kun je er een test voor schrijven, schrijf die test.
-    Dit zet een CONCEPT (één slot per ticket); alleen een mens keurt goed, een
+    Gebruik de regelref of de brontaak voor een nieuw CONCEPT. Bewaar de
+    teruggegeven regelref. Alleen een mens keurt goed, een
     actieve guardrail blijft tot dan gelden.
 
     ``kind="set"``: ``guardrail_md`` verplicht, max 1000 tekens (wat, waarom, wat
-    te doen). ``labels`` scopet tot tickets met die labels; zonder labels geldt
-    hij projectbreed (plafond vijf). ``review_by``: YYYY-MM-DD, niet in het
+    te doen). Bij een nieuwe regel is de standaard projectbreed (plafond vijf).
+    Bij wijzigen behoudt weglaten van labels het bereik. [] maakt het projectbreed. ``review_by``: YYYY-MM-DD, niet in het
     verleden (default 90 dagen). ``kind="lift"``: stel opheffen voor; ``reason``
     verplicht.
     """
@@ -1231,7 +1235,8 @@ async def propose_guardrail(
         payload["reason"] = reason
     else:
         payload["guardrail_md"] = guardrail_md
-        payload["scope_labels"] = labels or []
+        if labels is not None:
+            payload["scope_labels"] = labels
         if review_by:
             payload["review_by"] = review_by
     async with _client(_resolve_key(ctx)) as client:

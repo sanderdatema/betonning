@@ -44,10 +44,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import db as db_module
+from . import credential_policy
 from . import mentions as mentions_mod
 from .repo import access
 from .repo import comments as comments_repo
 from .repo import events as events_repo
+from .repo import guardrails as guardrails_repo
 from .repo import items as items_repo
 from .repo import model_classes as model_classes_repo
 from .repo import mutes as mutes_repo
@@ -1480,6 +1482,10 @@ def instruction_context(
     access_level = None
     if item_row is not None:
         access_level = access.effective_level(conn, item_row["project_id"], user)
+        allowed_projects = credential_policy.projects(user)
+        if ("read" not in credential_policy.scopes(user)
+                or (allowed_projects is not None and slim_item["project"] not in allowed_projects)):
+            access_level = "none"
 
     return item_row, agent_policy, trigger, slim_item, access_level
 
@@ -1511,6 +1517,35 @@ def _execution_instructions(conn, user, item_row, instructions):
     return result
 
 
+WEBHOOK_PROMPT_BUDGET = 4000
+
+
+def _guardrail_instructions(conn, item, instructions, access_level, *, budget=None):
+    if (
+        instructions is None or instructions["expected_action"] in ("none", "stand_down")
+        or access_level == "none" or not items_repo.is_task(item)
+    ):
+        return instructions
+    context = guardrails_repo.delivery_context(conn, item["project_id"], item_id=item["id"])
+    if not context["applicable_guardrails"]:
+        return instructions
+
+    text = outbound("guardrails.webhook_inline") + "\n\n" + instructions["instructions"]
+    prefix = {"expected_action": instructions["expected_action"], "instructions": text, **context}
+    if budget is None or len(json.dumps(prefix, indent=2)) <= budget:
+        return {**instructions, **prefix}
+
+    reply = instructions["reply"]
+    fetch = {"required": True, "ref": reply["ref"], "item_api_url": reply["item_api_url"]}
+    text = outbound("guardrails.webhook_fetch", ref=fetch["ref"])
+    return {
+        **instructions,
+        "instructions": text + "\n\n" + instructions["instructions"],
+        "guardrails_fetch": fetch,
+        "guardrails_warning": context["guardrails_warning"],
+    }
+
+
 def build_agent_instructions(
     conn: sqlite3.Connection, event: sqlite3.Row, user: sqlite3.Row
 ) -> dict | None:
@@ -1535,7 +1570,8 @@ def build_agent_instructions(
             conn, event["item_id"], user["handle"]
         ),
     )
-    return _execution_instructions(conn,user,_item_row,instructions)
+    instructions = _execution_instructions(conn, user, _item_row, instructions)
+    return _guardrail_instructions(conn, _item_row, instructions, access_level)
 
 
 
@@ -1590,14 +1626,23 @@ def build_delivery_payload(
             ),
         )
 
-    instr = _execution_instructions(conn,user,_item_row,instr)
+    instr = _execution_instructions(conn, user, _item_row, instr)
+    instr = _guardrail_instructions(
+        conn, _item_row, instr, access_level, budget=WEBHOOK_PROMPT_BUDGET,
+    )
     payload: dict = {}
     if instr is not None:
         # Plat op topniveau (instructions / expected_action / do / do_not / read /
         # reply), zoals het goedgekeurde ontwerp op BETON-246 — vooraan (BETON-290)
         # en `do`/`do_not`/`read` direct ná `instructions` (BETON-292).
         payload["expected_action"] = instr["expected_action"]
+        if "guardrails_fetch" in instr:
+            payload["guardrails_fetch"] = instr["guardrails_fetch"]
+            payload["guardrails_warning"] = instr["guardrails_warning"]
         payload["instructions"] = instr["instructions"]
+        if "applicable_guardrails" in instr:
+            payload["applicable_guardrails"] = instr["applicable_guardrails"]
+            payload["guardrails_warning"] = instr["guardrails_warning"]
         payload["do"] = instr["do"]
         payload["do_not"] = instr["do_not"]
         payload["read"] = instr["read"]

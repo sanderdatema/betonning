@@ -69,6 +69,7 @@ def _ordered(ready, advice):
 
 def _selected(conn, row, summary, allowed):
     ticket = items.get_required(conn, row["id"])
+    delivery = guardrails.delivery_context(conn, ticket["project_id"], item_id=ticket["id"])
     detail = relations.for_item_detail(conn, row["id"])
     if allowed is not None:
         for kind, targets in detail.items():
@@ -83,9 +84,10 @@ def _selected(conn, row, summary, allowed):
         "plan_md": ticket["plan_md"],
         "has_plan": bool(ticket["plan_md"]),
         "content_revision": ticket["content_revision"],
-        "guardrail_md": None if ticket["guardrail_lifted_at"] else ticket["guardrail_md"],
-        "project_guardrails": guardrails.project_wide(conn, ticket["project_id"]),
-        "applicable_guardrails": guardrails.applicable_for_item(conn, row["id"]),
+        **delivery,
+        # Keep the existing REST projection for clients using the old split.
+        "project_guardrails": [r for r in delivery["applicable_guardrails"] if r["scope_kind"] == "project"],
+        "guardrail_md": None,
         "relations_detail": {kind: targets for kind, targets in detail.items() if targets},
     }
 

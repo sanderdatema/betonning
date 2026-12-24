@@ -34,6 +34,7 @@ def guard(adapter,context_value,**extra):
 def test_native_staging_uses_full_stdin_context_and_never_passes_credentials(client,configured):
     work=configured
     value=context(client,work)
+    value['applicable_guardrails']=[{'ref':'DEMO-2','guardrail_md':'Check metadata.'}]
     value['item']['title']='--yolo $(untrusted input)'
     captured=[]
     def run(argv,**kwargs):
@@ -48,6 +49,7 @@ def test_native_staging_uses_full_stdin_context_and_never_passes_credentials(cli
     assert '--provider' not in argv
     assert '--yolo' not in argv
     body=json.loads(options['input'])
+    assert body['applicable_guardrails']==value['applicable_guardrails']
     assert body['plan_md']==value['plan_md']
     assert len(body['plan_md'])>8000
     assert work['headers']['X-Execution-Key'] not in options['input']

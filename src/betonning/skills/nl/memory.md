@@ -9,3 +9,5 @@ WANNEER TE GEBRUIKEN: Bij het ophalen van relevante projectkennis of onderhouden
 
 ## Valkuilen en afronding
 Hindsight is de kennisbron; zonder Hindsight is er geen lokale terugval. Geheugen gaat niet boven actuele toewijzing, rechten of uitvoeringsbeperkingen. Controleer de teruggegeven status en neem niet aan dat een voorstel actief is.
+
+Lees vóór uitvoering alle `applicable_guardrails`. Haal bij verplichte `guardrails_fetch` eerst het ticket op en stop als dat mislukt. Doe een voorstel met `propose_guardrail` en bewaar de aparte regelref. Alleen een mens mag een regel activeren, wijzigen of opheffen.

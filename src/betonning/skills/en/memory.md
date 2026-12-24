@@ -9,3 +9,5 @@ WHEN TO USE: Loading relevant project knowledge or maintaining durable Hindsight
 
 ## Pitfalls and completion
 Hindsight is the knowledge source; there is no local fallback when it is unavailable. Memory does not override current assignment, permissions or execution restrictions. Confirm the returned status rather than assuming a proposal is active.
+
+Before work read all `applicable_guardrails`. If a webhook requires `guardrails_fetch`, fetch the referenced ticket first and stop if unavailable. Use `propose_guardrail` for a proposal and retain the separate rule ref. Only a human can activate, edit or lift a rule.

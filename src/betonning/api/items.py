@@ -339,14 +339,10 @@ def get_item(
     data["relations"] = {
         g: [d["ref"] for d in items] for g, items in data["relations_detail"].items()
     }
-    # BETON-420: gescopede guardrails van ANDERE tickets in dit project waarvan
-    # de scope-labels snijden met de labels van dit ticket. Projectbrede
-    # guardrails zitten hier bewust niet in — die krijgt de agent al via de
-    # wiki-context (`load_memory`), en twee keer leveren is twee keer betalen.
-    # De eigen guardrail van dit ticket zit al in `serialize`.
-    data["applicable_guardrails"] = guardrails_repo.applicable_for_item(
-        conn, item["id"]
-    )
+    if items_repo.is_task(item):
+        data.update(guardrails_repo.delivery_context(
+            conn, item["project_id"], item_id=item["id"],
+        ))
     from ..credential_policy import projects as credential_projects
     allowed = credential_projects(user)
     if allowed is not None:
