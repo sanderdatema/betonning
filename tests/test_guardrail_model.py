@@ -28,7 +28,8 @@ def test_standalone_rule_keeps_origin_ref_and_review_history(conn):
     guardrails.set_guardrail(
         conn, rule["id"], text="Keep review notes", review_by="2030-01-01", set_by=person["id"]
     )
-    assert items.serialize(conn, items.get_required(conn, rule["id"]))["guardrail_status"] == "active"
+    data = items.serialize(conn, items.get_required(conn, rule["id"]))
+    assert data["guardrail_status"] == "active"
     review = comments.create(
         conn, item_id=rule["id"], author_id=person["id"], body_md="Review concluded."
     )
@@ -65,14 +66,16 @@ def test_deleting_last_label_does_not_make_rule_or_concept_project_wide(conn):
         conn, concept["id"], kind="set", text="Proposed rule text", review_by="2030-01-01",
         proposed_by=person["id"], label_ids=[label_id],
     )
-    assert [rule["ref"] for rule in guardrails.applicable_for_item(conn, task["id"])] == ["RULE-2"]
+    applicable = guardrails.applicable_for_item(conn, task["id"])
+    assert [rule["ref"] for rule in applicable] == ["RULE-2"]
 
     labels.delete(conn, label_id)
     assert guardrails.applicable_for_item(conn, task["id"]) == []
     assert guardrails.project_wide(conn, project_id) == []
     assert guardrails.project_wide_count(conn, project_id) == 0
-    assert items.serialize(conn, items.get_required(conn, active["id"]))["guardrail_scope_kind"] == "labels"
-    assert items.serialize(conn, items.get_required(conn, active["id"]))["guardrail_scope"] == []
+    data = items.serialize(conn, items.get_required(conn, active["id"]))
+    assert data["guardrail_scope_kind"] == "labels"
+    assert data["guardrail_scope"] == []
     data = items.serialize(conn, items.get_required(conn, concept["id"]))
     assert data["guardrail_status"] == "concept"
     assert data["guardrail_proposal"]["scope_kind"] == "labels"
@@ -95,7 +98,9 @@ def test_deleting_last_label_does_not_make_rule_or_concept_project_wide(conn):
 
 def test_rule_scope_backfill_in_archived_project(db_path, monkeypatch):
     with closing(db.connect(db_path)) as conn:
-        previous_migrations = [(version, sql) for version, sql in db._migration_files() if version <= 68]
+        previous_migrations = [
+            (version, sql) for version, sql in db._migration_files() if version <= 68
+        ]
         with monkeypatch.context() as patch:
             patch.setattr(db, "_migration_files", lambda: previous_migrations)
             db.migrate(conn)
@@ -117,10 +122,16 @@ def test_rule_scope_backfill_in_archived_project(db_path, monkeypatch):
         )
         projects.archive(conn, project_id)
 
-        assert db.migrate(conn) >= 69
+        through_model = [(v, sql) for v, sql in db._migration_files() if v <= 69]
+        with monkeypatch.context() as patch:
+            patch.setattr(db, "_migration_files", lambda: through_model)
+            assert db.migrate(conn) == 69
         assert items.get_required(conn, task["id"])["guardrail_scope_kind"] == "labels"
         assert guardrails.proposal(conn, task["id"])["scope_kind"] == "labels"
         with pytest.raises(sqlite3.IntegrityError, match="archived_project_readonly"):
             conn.execute("UPDATE items SET title = 'New title' WHERE id = ?", (task["id"],))
         with pytest.raises(sqlite3.IntegrityError, match="archived_project_readonly"):
-            conn.execute("UPDATE item_guardrail_proposals SET scope_kind = 'project' WHERE item_id = ?", (task["id"],))
+            conn.execute(
+                "UPDATE item_guardrail_proposals SET scope_kind = 'project' WHERE item_id = ?",
+                (task["id"],),
+            )

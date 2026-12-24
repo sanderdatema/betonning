@@ -60,6 +60,32 @@ migration compatibility before deployment; any database restore is a separate,
 deliberate operation using the matching backup. Previous releases and staging
 bundles are retained for operator inspection; prune them deliberately as needed.
 
+## Standalone guardrail cutover
+
+Deploy migration 070 together with the standalone management, delivery, review
+and client changes. Before activation, use the application API to record each
+project's active, lifted and archived rules, pending proposals, scopes, review
+dates and matching task refs. Include archived projects. Pause writes, stop all
+service instances sharing the data directory and retain a consistent backup of
+that directory and its matching configuration. Keep the previous release.
+
+On startup each task with a rule or pending proposal gets one new guardrail ref
+in its project. Pending triage review questions move to the rule with their
+original IDs. Completed reviews and discussion stay on the source task. An archived
+task's rule stays archived. Archiving a source task after conversion leaves its
+standalone rule in effect. Before reopening writes, compare counts, text, review
+markers, proposals and matching tasks by origin ref against the inventory. Check
+that each applicable rule appears once and that concepts remain inactive.
+
+If conversion fails, stop the service and resolve any reported scope or origin
+conflict before retrying. An interrupted transaction rolls back on close, and
+replaying a committed conversion skips converted tasks. If validation fails
+after commit, keep writes paused, stop any automatically restarted service and
+preserve the failed data for diagnosis. Restore the complete pre-cutover backup
+with its matching configuration and previous release, then verify health and
+the original inventory before reopening access. A source-only rollback cannot
+restore task-attached rules.
+
 ## Hindsight on the application host
 
 Hindsight is required for agent memory. Finish the verified source transfer before
