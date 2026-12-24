@@ -1,4 +1,5 @@
 <script>
+  import GuardrailTasks from "./GuardrailTasks.svelte";
   import { t as uiText } from "./lib/i18n.js";
   import { tick, onMount } from "svelte";
   import { api, subscribe, getKey, setKey, clearKey } from "./api.js";
@@ -228,7 +229,13 @@
   let rulesStatus = $state("all");
   let rulesQuery = $state("");
   let rulesError = $state("");
-  let filteredRules = $derived((rulesProjectKey === current ? rules : []).filter((r) => (rulesStatus === "all" || r.guardrail_status === rulesStatus || (rulesStatus === "concept" && r.guardrail_proposal)) && `${r.ref} ${r.title}`.toLowerCase().includes(rulesQuery.trim().toLowerCase())));
+  let filteredRules = $derived((rulesProjectKey === current ? rules : []).filter((rule) => {
+    const status = rule.archived_at ? "archived" : rule.guardrail_status;
+    const matchesStatus = rulesStatus === "all" || status === rulesStatus
+      || (rulesStatus === "concept" && !rule.archived_at && rule.guardrail_proposal);
+    return matchesStatus && [rule.ref, rule.title, rule.guardrail_md, rule.guardrail_proposal?.guardrail_md,
+      ...rule.guardrail_scope].join(" ").toLowerCase().includes(rulesQuery.trim().toLowerCase());
+  }));
   async function loadRules(key) {
     try { const result = await api.projectGuardrails(key); if (current === key) { rules = result; rulesProjectKey = key; rulesError = ""; } }
     catch (e) { if (current === key) rulesError = e.message; }
@@ -390,6 +397,7 @@
   let newColumn = $state("");
   // Voorinvulling voor NewItem (BETON-373: "Dupliceer" vanuit de Drawer).
   let newItemInitial = $state({});
+  const newRule = $derived(showRules && me?.kind === "human");
   let error = $state("");
   let loading = $state(false);
   let dragRef = $state(null);
@@ -829,6 +837,8 @@
   }
   async function switchProject(k) {
     current = k;
+    rulesQuery = "";
+    rulesStatus = "all";
     selectedRef = null;
     filters = { ...DEFAULT_FILTERS };
     searchScope = "project";
@@ -1559,7 +1569,7 @@
          views die niet over één project gaan: wiki (eigen zoek/navigatie),
          activiteitenfeed (BETON-372, eigen actor/type-filters) en overzicht
          (BETON-371, cross-project) — zie hidesProjectFilters. -->
-    <div class="tb-cluster tb-center" class:tb-hidden={hidesProjectFilters(activeView)}>
+    <div class="tb-cluster tb-center" class:tb-hidden={showRules || hidesProjectFilters(activeView)}>
       <button
         class="icon-btn search-toggle"
         class:open={searchOpen}
@@ -1659,7 +1669,7 @@
         >
           <List size={16} /> <span class="nav-label">{$t("nav.list")}</span>
         </button>
-        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { showRules = true; }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
+        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { exitSelectMode(); showRules = true; }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
         <button
           class="nav-tab"
           class:active={!showRules && activeView === "activity"}
@@ -1737,8 +1747,8 @@
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
-        <Plus size={16} /> <span class="tb-label">{$t("nav.newTicket")}</span>
+      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew("", { guardrail: newRule })} aria-label={$t(newRule ? "rules.new" : "nav.newTicket")} title={$t(newRule ? "rules.new" : "nav.newTicket")}>
+        <Plus size={16} /> <span class="tb-label">{$t(newRule ? "rules.new" : "nav.newTicket")}</span>
       </button>
 
       <!-- Avatar-menu: eigen instellingen, mijn tickets, thema, live, uitloggen. -->
@@ -1861,7 +1871,7 @@
   {/snippet}
 
   <!-- Snelfilters (BETON-357): één klik, client-side, geen popover nodig. -->
-  {#if !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
+  {#if !showRules && !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
     <div class="quick-filters" role="region" aria-label={$t("filter.quick")}>
       <Chip tone="label" hue={220} selected={filters.mine} onclick={() => toggleQuickFilter("mine")}>
         {$t("filter.mine")}
@@ -1885,7 +1895,7 @@
   {/if}
 
   <!-- Actieve filters als verwijderbare chips onder de bar (BETON-222). -->
-  {#if activeFilterCount && !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
+  {#if activeFilterCount && !showRules && !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
     <div class="filter-chips" role="region" aria-label={$t("filter.active")}>
       {#each filterChips as chip (chip.key)}
         <Chip removable onremove={() => clearOneFilter(chip.key)}>
@@ -2009,31 +2019,51 @@
 
   {#if projectReadOnly}<p class="project-readonly-note" role="status">{$t("api.project_archived_readonly")}</p>{/if}
   {#if showRules && current}
-    <section class="results rule-list" aria-label={$t("rules.title")}>
-      <h2>{$t("rules.title")}</h2>
-      <div class="rule-filters">
-      <label>{$t("rules.search")} <input type="search" bind:value={rulesQuery} /></label>
-      <label>{$t("rules.status")} <select bind:value={rulesStatus}>
-        {#each ["all", "active", "lifted", "concept"] as status}<option value={status}>{$t(`rules.${status}`)}</option>{/each}
-      </select></label>
+    <section class="rule-list" aria-label={$t("rules.title")}>
+      <div class="rule-toolbar">
+        <h1>{$t("rules.title")}</h1>
+        <div class="rule-filters">
+          <input type="search" bind:value={rulesQuery} aria-label={$t("rules.searchRules")} placeholder={$t("rules.searchRules")} />
+          <select aria-label={$t("rules.status")} bind:value={rulesStatus}>
+            {#each ["all", "active", "lifted", "concept", "archived"] as status}
+              <option value={status}>{$t(`rules.${status}`)}</option>
+            {/each}
+          </select>
+        </div>
       </div>
-      {#if rulesError}<p role="alert">{rulesError}</p>{/if}
-      {#if filteredRules.length}
-        <ul class="result-list">
-          {#each filteredRules as rule (rule.ref)}
-            <li>
-              <button class="result-row" onclick={() => navigateRef(rule.ref)}>
-                <span class="result-proj">{rule.ref}</span>
-                <span class="result-title">{rule.title}</span>
-                {#if rule.guardrail_proposal && rule.guardrail_status !== "concept"}
-                  <span class="muted">{$t("rules.concept")}</span>
+      {#if rulesError}
+        <p role="alert">{rulesError}</p>
+      {:else if rulesProjectKey === current}
+        {#each filteredRules as rule (rule.ref)}
+          {@const status = rule.archived_at ? "archived" : rule.guardrail_status ?? "rejected"}
+          {@const scope = rule.guardrail_md ? rule.guardrail_scope : rule.guardrail_proposal?.scope}
+          {@const scopeKind = rule.guardrail_md ? rule.guardrail_scope_kind : rule.guardrail_proposal?.scope_kind}
+          <article class="rule-sheet" class:active-rule={status === "active"}>
+            <div class="rule-copy">
+              <div class="rule-line">
+                <ShieldAlert size={18} />
+                <span>{rule.ref}</span>
+                <span class="rule-state">{$t(`rules.${status}`)}</span>
+                {#if rule.guardrail_proposal && status !== "concept"}<span>{$t("rules.concept")}</span>{/if}
+              </div>
+              <h2><button class="rule-title" onclick={() => navigateRef(rule.ref)}>{rule.title}</button></h2>
+              <p class="rule-body">{rule.guardrail_md || rule.guardrail_proposal?.guardrail_md || ""}</p>
+              <div class="rule-meta">
+                {#if scopeKind}
+                  <span>{$t("rules.scope")} · {scopeKind === "project" ? $t("rules.project") : scope?.join(", ") || $t("rules.emptyLabels")}</span>
                 {/if}
-                <span class="result-state">{rule.guardrail_status ? $t(`rules.${rule.guardrail_status}`) : $t("rules.rejected")}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {:else}<p class="muted">{$t("rules.empty")}</p>{/if}
+                {#if rule.guardrail_review_by}<span>{$uiText("guardrail.reviewOn", {date: rule.guardrail_review_by})}</span>{/if}
+              </div>
+              <button class="link rule-open" onclick={() => navigateRef(rule.ref)}>{$t("rules.open")} <ChevronRight size={15} /></button>
+            </div>
+            {#if status === "active"}
+              <aside><GuardrailTasks {rule} onopen={navigateRef} preview /></aside>
+            {/if}
+          </article>
+        {:else}
+          <p class="muted">{$t("rules.empty")}</p>
+        {/each}
+      {/if}
     </section>
   {:else if activeView === "overview"}
     <Overview
@@ -2619,10 +2649,41 @@
 {/if}
 
 <style>
-  .rule-list { max-width: 860px; margin: 0 auto; padding: 16px; }
-  .rule-filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
-  .rule-filters label { display: grid; gap: 4px; font-size: var(--text-sm); }
-  .rule-filters label:first-child { flex: 1 1 250px; }
+  .rule-list { max-width: 1280px; margin: 0 auto; padding: clamp(18px, 3vw, 44px) clamp(16px, 3vw, 36px); }
+  .rule-toolbar, .rule-filters, .rule-line, .rule-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .rule-toolbar { justify-content: space-between; margin-bottom: 24px; }
+  .rule-toolbar h1 { font-size: clamp(26px, 2.2vw, 34px); font-weight: 650; letter-spacing: -.03em; }
+  .rule-filters { flex-wrap: nowrap; gap: 8px; }
+  .rule-filters input { width: min(255px, 100%); }
+  .rule-filters select { width: auto; }
+  .rule-sheet {
+    display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden;
+    border: 1px solid var(--border); border-left: 4px solid var(--border-strong);
+    background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+    margin-bottom: 24px;
+  }
+  .rule-sheet.active-rule { grid-template-columns: minmax(0, 1.8fr) minmax(340px, 1fr); border-left-color: var(--accent); }
+  .rule-copy, .rule-sheet aside { min-width: 0; padding: clamp(20px, 2.3vw, 34px); }
+  .rule-sheet aside { border-left: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 32%, var(--surface)); }
+  .rule-line { font-size: 13px; font-weight: 600; color: var(--text-secondary); gap: 8px; }
+  .active-rule .rule-line { color: var(--accent); }
+  .rule-state { margin-left: 6px; border-radius: var(--radius-full); padding: 2px 10px; background: var(--surface-2); color: var(--text-secondary); }
+  .active-rule .rule-state { background: var(--success-soft); color: color-mix(in srgb, var(--success) 62%, var(--text)); }
+  button.rule-title {
+    display: block; margin: 16px 0; padding: 0; border: 0; background: none;
+    color: var(--text); text-align: left; white-space: normal; overflow-wrap: anywhere;
+    font-size: clamp(20px, 1.8vw, 26px); line-height: 1.22; letter-spacing: -.02em; font-weight: 650;
+  }
+  button.rule-title:hover { color: var(--accent); }
+  .rule-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; max-width: 76ch; }
+  .rule-meta { color: var(--text-secondary); margin-top: 20px; font-size: 13px; gap: 6px 20px; overflow-wrap: anywhere; }
+  .rule-open { margin-top: 20px; font-weight: 600; }
+  @media (max-width: 880px) {
+    .rule-sheet.active-rule { grid-template-columns: minmax(0, 1fr); }
+    .rule-sheet aside { border-left: 0; border-top: 1px solid var(--border); }
+    .rule-filters { width: 100%; }
+    .rule-filters input { min-width: 0; flex: 1; }
+  }
   /* Board-specifieke topbar-clusters verbergen in de wiki-view (BETON-182). */
   .tb-hidden {
     display: none;

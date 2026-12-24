@@ -283,3 +283,22 @@ def test_webhook_delivers_complete_rules_or_requires_authenticated_fetch(seeded,
     denied = webhooks.build_delivery_payload(conn, event, worker)
     assert denied["expected_action"] == "none" and not denied["read"]
     assert "guardrails_fetch" not in denied and "applicable_guardrails" not in denied
+
+
+def test_reverse_lookup_matches_current_tasks_only(seeded, client, auth):
+    conn = seeded
+    scoped = _standalone(conn, "Scoped", "Review the labels", scope=("prompts", "ui"))
+    global_ref = _standalone(conn, "Everyone", "Check the output")
+    for label in ("prompts", "ui"):
+        client.post(f"/api/v1/items/SOS-1/labels/{label}", headers=auth).raise_for_status()
+    for i in range(5):
+        items_repo.create(conn, project_id=_project_id(conn), title=f"Extra {i}")
+    items_repo.archive(conn, items_repo.get_by_ref(conn, "SOS-2")["id"])
+    listing = client.get("/api/v1/projects/SOS/guardrails", headers=auth).json()
+    matches = {r["ref"]: r["matching_tasks"] for r in listing}
+    assert matches[scoped] == {"count": 1, "tasks": [{"ref": "SOS-1", "title": "een"}]}
+    assert matches[global_ref]["count"] == 7 and len(matches[global_ref]["tasks"]) == 5
+    detail = client.get(f"/api/v1/items/{global_ref}", headers=auth).json()
+    assert len(detail["matching_tasks"]["tasks"]) == 7
+    guardrails_repo.lift(conn, items_repo.get_by_ref(conn, scoped)["id"])
+    assert client.get(f"/api/v1/items/{scoped}", headers=auth).json()["matching_tasks"]["count"] == 0

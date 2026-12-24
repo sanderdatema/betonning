@@ -343,6 +343,9 @@ def get_item(
         data.update(guardrails_repo.delivery_context(
             conn, item["project_id"], item_id=item["id"],
         ))
+    else:
+        matches = guardrails_repo.matching_tasks(conn, item["project_id"], rule_id=item["id"])
+        data["matching_tasks"] = matches.get(item["id"], {"count": 0, "tasks": []})
     from ..credential_policy import projects as credential_projects
     allowed = credential_projects(user)
     if allowed is not None:
@@ -822,8 +825,10 @@ def list_project_guardrails(
     user: sqlite3.Row = Depends(current_user),
 ) -> list[dict]:
     project = require_project(conn, key)
+    matches = guardrails_repo.matching_tasks(conn, project["id"])
     return [
-        items_repo.serialize(conn, item, viewer_id=user["id"])
+        {**items_repo.serialize(conn, item, viewer_id=user["id"]),
+         "matching_tasks": matches.get(item["id"], {"count": 0, "tasks": []})}
         for item in guardrails_repo.list_rules(conn, project["id"])
     ]
 

@@ -1,4 +1,5 @@
 <script>
+  import GuardrailTasks from "./GuardrailTasks.svelte";
   import { quickAssignmentPreferences, quickAssignmentSelection } from "./lib/quickAssignment.js";
   import { t as uiText } from "./lib/i18n.js";
   import { t, locale } from "./lib/i18n.js";
@@ -199,9 +200,6 @@
   let copied = $state(false);
   let copyTimer = null;
 
-  // BETON-223: bits-ui-dialog i.p.v. handgemaakte overlay. `dialogOpen=false`
-  // sluit programmatisch (X-knop / "Toch sluiten") via onOpenChange → onclose.
-  let dialogOpen = $state(true);
   // Property-rail: welke rij staat uitgeklapt (per-rij bewerken). null = alles
   // ingeklapt als samenvattings-chips. Alleen voor de rijen die GEEN eigen
   // open-state hebben (milestone/einddatum/uitstellen + de subtaak-knoppen):
@@ -1505,13 +1503,13 @@
   }
 
   // Header-X / expliciete sluitknop: met onopgeslagen concept eerst waarschuwen,
-  // anders programmatisch sluiten (dialogOpen=false → onOpenChange → onclose).
+  // anders moet de ouder ook de geselecteerde ref wissen.
   function tryClose() {
     if (hasUnsavedComment) {
       confirmClose = true;
       return;
     }
-    dialogOpen = false;
+    onclose?.();
   }
 
   // "Toch sluiten"/"Toch doorgaan": concept-guard opheffen. Stond er een
@@ -1526,7 +1524,7 @@
       onopen?.(target);
       return;
     }
-    dialogOpen = false;
+    onclose?.();
   }
 
   // Gecentraliseerde Escape-ladder (BETON-223): bits-ui roept dit op Content aan.
@@ -1699,7 +1697,6 @@
 <DrawerDialog
   label={item?.ref ?? "Ticket"}
   width="min(1440px, 94vw)"
-  bind:open={dialogOpen}
   {onclose}
   {onEscapeKeydown}
   {onInteractOutside}
@@ -2510,12 +2507,12 @@
           {/if}
           {#if item.item_type === "guardrail"}
             <p>{$t("rules.status")}: {item.guardrail_status ? $t(`rules.${item.guardrail_status}`) : $t("rules.rejected")}</p>
-            {#if item.guardrail_origin_ref}<p>{$t("rules.origin")}: <button class="link" onclick={() => onopen?.(item.guardrail_origin_ref)}>{item.guardrail_origin_ref}</button></p>{/if}
+            {#if item.guardrail_origin_ref}<p>{$t("rules.origin")}: <button class="link" onclick={() => navTo(item.guardrail_origin_ref)}>{item.guardrail_origin_ref}</button></p>{/if}
           {:else}
             <section class="dw-section"><SectionHead>{$t("rules.applicable")}</SectionHead>
               {#each item.applicable_guardrails || [] as rule (rule.ref)}
                 <div class="guardrail-card">
-                  <button class="link" onclick={() => onopen?.(rule.ref)}>{rule.ref} — {rule.title}</button>
+                  <button class="link" onclick={() => navTo(rule.ref)}>{rule.ref} — {rule.title}</button>
                   <p class="guardrail-text">{rule.guardrail_md}</p>
                 </div>
               {/each}
@@ -2558,7 +2555,7 @@
                 <div class="guardrail-card">
                   <div class="guardrail-head">
                     <ShieldAlert size={15} strokeWidth={2.5} />
-                    <span>{guardrail.active ? $uiText("guardrail.applies") : $t("rules.lifted")}</span>
+                    <span>{guardrail.active ? $t("rules.activeHeading") : $t("rules.lifted")}</span>
                   </div>
                   <p class="guardrail-text">{guardrail.text}</p>
                   <div class="guardrail-meta">
@@ -2742,6 +2739,10 @@
                 </div>
               {/if}
             </section>
+          {/if}
+
+          {#if item.item_type === "guardrail" && guardrail.active}
+            <div class="dw-section"><GuardrailTasks rule={item} onopen={navTo} /></div>
           {/if}
 
           <!-- Plan/handover (BETON-218): apart veld, standaard ingeklapt en pas
@@ -3914,6 +3915,16 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .guardrail-card > button.link {
+    align-self: flex-start;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+  .guardrail-card + .guardrail-card, .guardrail-card + button, .guardrail-card + [role="status"] {
+    margin-top: 12px;
   }
   .guardrail-head {
     display: flex;

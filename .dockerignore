@@ -234,6 +234,7 @@
 !ui/src/ErrorNote.svelte
 !ui/src/ExecutionStatus.svelte
 !ui/src/Field.svelte
+!ui/src/GuardrailTasks.svelte
 !ui/src/ImageLightbox.svelte
 !ui/src/Inbox.svelte
 !ui/src/InstallationSettings.svelte

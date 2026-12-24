@@ -266,6 +266,41 @@ def project_wide_count(conn: sqlite3.Connection, project_id: int) -> int:
     return int(row["n"] or 0)
 
 
+def _scope_matches(task_id: str) -> str:
+    """Shared by agent delivery and the reverse lookup in the interface."""
+    return f"""(i.guardrail_scope_kind = 'project'
+                OR (i.guardrail_scope_kind = 'labels' AND EXISTS (
+                    SELECT 1 FROM item_guardrail_labels g
+                    JOIN item_labels il ON il.label_id = g.label_id
+                    WHERE g.item_id = i.id AND il.item_id = {task_id}
+                )))"""
+
+
+def matching_tasks(conn: sqlite3.Connection, project_id: int, *, rule_id: int | None = None) -> dict:
+    """Return one row per matching task. The overview previews five per rule."""
+    where = "AND i.id = ?" if rule_id is not None else ""
+    rows = conn.execute(
+        f"""WITH matches AS (
+            SELECT i.id AS rule_id, p.key || '-' || t.seq AS ref, t.title,
+                   row_number() OVER (PARTITION BY i.id ORDER BY t.seq) AS position,
+                   count(*) OVER (PARTITION BY i.id) AS total
+            FROM items i JOIN projects p ON p.id=i.project_id
+            JOIN items t ON t.project_id=i.project_id AND {items_repo.task_sql("t")}
+            WHERE i.project_id=? {where} AND i.item_type='guardrail'
+              AND {items_repo.LIVE_PROJECT} AND {items_repo.guardrail_active_sql("i")}
+              AND t.archived_at IS NULL AND {_scope_matches("t.id")}
+        )
+        SELECT * FROM matches {"WHERE position <= 5" if rule_id is None else ""}
+        ORDER BY rule_id, position""",
+        (project_id, rule_id) if rule_id is not None else (project_id,),
+    )
+    result: dict[int, dict] = {}
+    for row in rows:
+        entry = result.setdefault(row["rule_id"], {"count": row["total"], "tasks": []})
+        entry["tasks"].append({"ref": row["ref"], "title": row["title"]})
+    return result
+
+
 def _delivery_rules(
     conn: sqlite3.Connection, project_id: int, item_id: int | None,
 ) -> list[dict]:
@@ -278,12 +313,7 @@ def _delivery_rules(
             WHERE i.project_id = ?
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
-              AND (i.guardrail_scope_kind = 'project'
-                   OR (i.guardrail_scope_kind = 'labels' AND EXISTS (
-                       SELECT 1 FROM item_guardrail_labels g
-                       JOIN item_labels il ON il.label_id = g.label_id
-                       WHERE g.item_id = i.id AND il.item_id = ?
-                   )))
+              AND {_scope_matches("?")}
             ORDER BY i.guardrail_scope_kind DESC, i.guardrail_set_at, i.id""",
         (project_id, item_id),
     ).fetchall()
