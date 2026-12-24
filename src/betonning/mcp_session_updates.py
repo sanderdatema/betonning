@@ -46,6 +46,44 @@ def _tool_data(result):
     return {}
 
 
+def _recommended(name, arguments, data):
+    if data.get("dependency_review_required") or name in {"create_items", "review_dependencies", "relate_items"}:
+        return "dependency-planning"
+    item = data.get("item") or data
+    if name in {"ask_question", "request_session_handoff", "get_open_questions"} or (
+        item.get("human_test_by") or item.get("human_test_pending") or arguments.get("handover_md")
+    ):
+        return "human-handoff"
+    if name == "update_item" and arguments.get("assignee"):
+        return "agent-coordination"
+    if (name in {"update_item", "set_state", "move_item"} and arguments.get("state") == "done"
+            or name == "get_item" and item.get("state") == "in-progress"):
+        return "delivery"
+    return {
+        "create_item": "ticket-management", "update_item": "ticket-management",
+        "get_work_queue": "work-queue", "get_next_item": "work-queue",
+        "load_memory": "memory", "set_memory": "memory", "get_memory_page": "memory",
+        "get_inbox": "agent-coordination", "get_my_issues": "agent-coordination",
+    }.get(name)
+
+
+def _with_hint(result, fields, hint):
+    """Preserve list and string payloads. Keep JSON text in sync with structured records."""
+    text = TextContent(type="text", text=hint)
+    if isinstance(result, tuple):
+        content, structured = result
+        if "result" in structured:
+            return [*content, text], {**structured, **fields}
+        data = {**structured, **fields}
+        return [TextContent(type="text", text=json.dumps(data, ensure_ascii=False))], data
+    if isinstance(result, list):
+        if len(result) == 1 and _tool_data(result):
+            data = {**_tool_data(result), **fields}
+            return [TextContent(type="text", text=json.dumps(data, ensure_ascii=False))]
+        return [*result, text]
+    return result
+
+
 @dataclass
 class _Watch:
     cursors: OrderedDict[str, int | None] = field(default_factory=OrderedDict)
@@ -184,6 +222,10 @@ class SessionUpdatesMCP(FastMCP):
             if name == 'review_dependencies':
                 for ref in _tool_data(result).get('reviewed_refs', []):
                     watch.pending_creations.pop(ref, None)
+            skill = _recommended(name, arguments, _tool_data(result))
+            if skill:
+                hint = f'get_skill(name="{skill}")'
+                result = _with_hint(result, {"recommended_skill": skill, "skill_hint": hint}, hint)
             notice = await self._poll(watch,key)
         if not notice:
             return result

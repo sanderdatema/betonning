@@ -1329,6 +1329,8 @@ def build_instructions(
     if action not in ("none", "stand_down"):
         instructions = outbound('build_instructions.9', p0=(instructions), p1=(reply['how']))
     if action not in ("none", "stand_down"):
+        if action == "pick_up":
+            instructions += '\n\nget_skill(name="hegemone-start-here")'
         instructions += "\n\n" + outbound("human_comment_references")
         instructions += "\n\n" + outbound("agent_ticket_tracking")
         instructions += "\n\n" + outbound("agent_handoff_and_status")

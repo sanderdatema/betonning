@@ -77,3 +77,33 @@ def test_http_skills_use_the_callers_credentials(tmp_path, monkeypatch):
         doc = json.loads(tool["content"][0]["text"])
         assert resource["text"] == prompt["messages"][0]["content"]["text"] == doc["body_md"]
         assert resource["_meta"]["version"] == prompt["_meta"]["version"] == doc["version"]
+
+
+def test_skill_hints_preserve_results(mcp_env, monkeypatch):
+    from types import SimpleNamespace
+    from test_webhooks import _instr
+
+    class Session:
+        pass
+
+    server = mcp_server.build_server()
+    ctx = SimpleNamespace(session=Session())
+    monkeypatch.setattr(server, "get_context", lambda: ctx)
+
+    async def scenario():
+        batch = await server.call_tool("create_items", {"project": "SOS", "items": [
+            {"title": "First"}, {"title": "Second"},
+        ]})
+        assert batch[1]["result"][0]["dependency_review_required"]
+        assert batch[1]["recommended_skill"] == "dependency-planning"
+        assert "get_skill" in batch[0][-1].text
+        result = await server.call_tool("create_item", {
+            "project": "SOS", "title": "Manual", "human_test_by": "person",
+        })
+        assert json.loads(result[0].text)["recommended_skill"] == "human-handoff"
+
+    asyncio.run(scenario())
+    for trigger, expected in (("assigned", True), ("participant", False)):
+        response = _instr({"type": trigger, "mentioned_by": None, "addressed_to": None if expected else ["other"]},
+                          {"work_allowed": True, "state": "todo"})
+        assert ("hegemone-start-here" in response["instructions"]) == expected
