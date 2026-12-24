@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Annotated
@@ -165,6 +166,27 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs):
 
 
 # --- Tool-implementaties (async thin wrappers om de REST-API) --------------
+
+
+async def _skill_request(ctx, name=None):
+    if name is not None and not re.fullmatch(r"[a-z0-9-]{1,80}", name):
+        raise ValueError("Invalid skill name")
+    path = "/api/v1/skills" + (f"/{name}" if name else "")
+    async with _client(_resolve_key(ctx)) as client:
+        try:
+            return await _call(client, "GET", path)
+        except httpx.RequestError:
+            raise RuntimeError("Skill service unavailable. Retry before using this procedure.") from None
+
+
+async def list_skills(ctx: Context | None = None) -> list[dict]:
+    """Discover the active server's guides. Start with get_skill(name="hegemone-start-here")."""
+    return await _skill_request(ctx)
+
+
+async def get_skill(name: str, ctx: Context | None = None) -> dict:
+    """Read the current Markdown guide by name, including language and version."""
+    return await _skill_request(ctx, name)
 
 
 async def load_memory(
@@ -1465,6 +1487,8 @@ async def create_items(
 # agent niet te 'weten' dat de wiki bestaat; hij wordt erop gewezen (BETON-36/33).
 SERVER_INSTRUCTIONS = """\
 Betonning beheert tickets. Hindsight is je persistente geheugen.
+Lees `get_skill(name="hegemone-start-here")` of de gelijknamige prompt of resource
+`hegemone://skills/hegemone-start-here`. Ontdek de overige skills met `list_skills()`.
 
 **Laad eerst je geheugen.** Roep `load_memory` (globaal) of \
 `load_memory(project="KEY")` (globaal + project) aan het BEGIN van elke taak aan. \
@@ -1567,6 +1591,7 @@ def build_server():
     # Bearer-key nodig), dus we zetten die hostcheck uit.
     mcp = SessionUpdatesMCP(
         "Betonning memory",
+        skill_request=_skill_request,
         notification_client=_client,
         notification_key=_resolve_key,
         instructions=SERVER_INSTRUCTIONS,
@@ -1578,6 +1603,8 @@ def build_server():
         ),
     )
     for fn in (
+        list_skills,
+        get_skill,
         load_memory,
         list_memory_pages,
         get_memory_page,

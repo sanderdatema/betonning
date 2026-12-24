@@ -13,7 +13,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import CallToolResult, TextContent
+from mcp.server.fastmcp.server import ReadResourceContents
+from mcp.types import CallToolResult, GetPromptResult, Prompt, PromptMessage, Resource, TextContent
+from pydantic import AnyUrl
+
+SKILL_URI = "hegemone://skills/"
 
 MAX_WATCHED = 32
 MAX_PENDING_CREATIONS = 50
@@ -67,11 +71,41 @@ class _Watch:
 
 
 class SessionUpdatesMCP(FastMCP):
-    def __init__(self, *args, notification_client, notification_key, **kwargs):
+    def __init__(self, *args, notification_client, notification_key, skill_request, **kwargs):
+        self._skill_request = skill_request
         self._notification_client = notification_client
         self._notification_key = notification_key
         self._watches: weakref.WeakKeyDictionary[Any, tuple[bytes, _Watch]] = weakref.WeakKeyDictionary()
         super().__init__(*args, **kwargs)
+
+    async def list_resources(self):
+        return [
+            Resource(uri=AnyUrl(SKILL_URI + entry["name"]), name=entry["name"],
+                     description=entry["when_to_use"], mimeType="text/markdown", _meta=entry)
+            for entry in await self._skill_request(self.get_context())
+        ]
+
+    async def list_prompts(self):
+        return [
+            Prompt(name=entry["name"], description=entry["when_to_use"], _meta=entry)
+            for entry in await self._skill_request(self.get_context())
+        ]
+
+    async def read_resource(self, uri):
+        if not str(uri).startswith(SKILL_URI):
+            raise ValueError("Unknown skill resource")
+        doc = await self._skill_request(self.get_context(), str(uri)[len(SKILL_URI):])
+        body = doc.pop("body_md")
+        return [ReadResourceContents(content=body, mime_type="text/markdown", meta=doc)]
+
+    async def get_prompt(self, name, arguments=None):
+        if arguments:
+            raise ValueError("Skill prompts do not accept arguments")
+        doc = await self._skill_request(self.get_context(), name)
+        body = doc.pop("body_md")
+        return GetPromptResult(description=doc["description"], _meta=doc, messages=[
+            PromptMessage(role="user", content=TextContent(type="text", text=body)),
+        ])
 
     async def _poll(self, watch, key, only=None):
         if not watch.cursors:
