@@ -1,0 +1,11 @@
+# Werkvoorraad
+
+WANNEER TE GEBRUIKEN: Bij het kiezen van het volgende ticket in een toegestane projectreeks.
+
+## Stappen
+1. Bekijk `get_work_queue(project="DEMO")` voor beschikbaar werk, voorwaarden, menselijke overdrachten en cycli; aantallen omvatten het hele project.
+2. Lees `get_next_item(project="DEMO")`, de reden, het plan, de guardrails en afhankelijkheidsstatussen. Controleer de actuele toewijzing en discussie vóór de start.
+3. Start alleen binnen de afgesproken scope en zet het ticket in uitvoering wanneer toegestaan werk begint. Vernieuw de voorraad na elke afronding.
+
+## Valkuilen en afronding
+Beide aanroepen zijn alleen-lezen en claimen niets. `parallel_possible` betreft alleen vastgelegde harde afhankelijkheden: controleer zelf gedeelde bestanden en conflicten. Stop als `item` null is, de scope klaar is of menselijke input nodig is; promoveer backlog niet automatisch.
