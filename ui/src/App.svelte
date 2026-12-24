@@ -2133,10 +2133,10 @@
               aria-label={$uiText(isCollapsed(col) ? "board.expandColumn" : "board.collapseColumn", {column: col.name})}
             >
               {#if isCollapsed(col)}<ChevronRight size={15} />{:else}<ChevronDown size={15} />{/if}
+              <span class="col-dot" style:background={dotColor(col)}></span>
+              <span class="col-name">{col.name}</span>
+              <span class="col-count">{columnCount(col, activeFilterCount > 0)}</span>
             </button>
-            <span class="col-dot" style:background={dotColor(col)}></span>
-            <span class="col-name">{col.name}</span>
-            <span class="col-count">{columnCount(col, activeFilterCount > 0)}</span>
             {#if selectMode && col.items.length}
               <!-- BETON-360: alles in deze kolom selecteren/deselecteren. -->
               <button
