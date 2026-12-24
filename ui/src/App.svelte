@@ -222,6 +222,18 @@
   }
   let projects = $state([]);
   let users = $state([]);
+  let showRules = $state(false);
+  let rules = $state([]);
+  let rulesProjectKey = $state(null);
+  let rulesStatus = $state("all");
+  let rulesQuery = $state("");
+  let rulesError = $state("");
+  let filteredRules = $derived((rulesProjectKey === current ? rules : []).filter((r) => (rulesStatus === "all" || r.guardrail_status === rulesStatus || (rulesStatus === "concept" && r.guardrail_proposal)) && `${r.ref} ${r.title}`.toLowerCase().includes(rulesQuery.trim().toLowerCase())));
+  async function loadRules(key) {
+    try { const result = await api.projectGuardrails(key); if (current === key) { rules = result; rulesProjectKey = key; rulesError = ""; } }
+    catch (e) { if (current === key) rulesError = e.message; }
+  }
+  $effect(() => { if (showRules && current) { liveTick; loadRules(current); } });
   let current = $state(null); // project-key
   let states = $state([]);
   let items = $state([]);
@@ -302,6 +314,7 @@
   }
   function setActiveView(v) {
     if (!isView(v)) return;
+    showRules = false;
     activeView = v;
     writePersisted(VIEW_KEY, v);
     // BETON-357: het statusfilter is alleen zichtbaar/bedienbaar in de lijst —
@@ -1456,8 +1469,10 @@
   function onNewSubtask(draft) {
     openNew("", draft);
   }
-  async function onCreated() {
+  async function onCreated(created) {
+    if (showRules && current) await loadRules(current);
     closeOverlayNamed("new");
+    if (created?.item_type === "guardrail" && !showRules) await navigateRef(created.ref);
     // Bewust géén drawer openen: de nieuwe kaart verschijnt via loadBoard() (BETON-3).
     await loadBoard();
   }
@@ -1626,8 +1641,8 @@
       <nav class="tb-nav" aria-label={$t("nav.view")}>
         <button
           class="nav-tab"
-          class:active={activeView === "board"}
-          aria-pressed={activeView === "board"}
+          class:active={!showRules && activeView === "board"}
+          aria-pressed={!showRules && activeView === "board"}
           title={$t("nav.board")}
           aria-label={$t("nav.board")}
           onclick={() => setActiveView("board")}
@@ -1636,18 +1651,19 @@
         </button>
         <button
           class="nav-tab"
-          class:active={activeView === "list"}
-          aria-pressed={activeView === "list"}
+          class:active={!showRules && activeView === "list"}
+          aria-pressed={!showRules && activeView === "list"}
           title={$t("nav.list")}
           aria-label={$t("nav.list")}
           onclick={() => setActiveView("list")}
         >
           <List size={16} /> <span class="nav-label">{$t("nav.list")}</span>
         </button>
+        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { showRules = true; }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
         <button
           class="nav-tab"
-          class:active={activeView === "activity"}
-          aria-pressed={activeView === "activity"}
+          class:active={!showRules && activeView === "activity"}
+          aria-pressed={!showRules && activeView === "activity"}
           title={$t("nav.activity")}
           aria-label={$t("nav.activity")}
           onclick={() => setActiveView("activity")}
@@ -1992,7 +2008,34 @@
   {/if}
 
   {#if projectReadOnly}<p class="project-readonly-note" role="status">{$t("api.project_archived_readonly")}</p>{/if}
-  {#if activeView === "overview"}
+  {#if showRules && current}
+    <section class="results rule-list" aria-label={$t("rules.title")}>
+      <h2>{$t("rules.title")}</h2>
+      <div class="rule-filters">
+      <label>{$t("rules.search")} <input type="search" bind:value={rulesQuery} /></label>
+      <label>{$t("rules.status")} <select bind:value={rulesStatus}>
+        {#each ["all", "active", "lifted", "concept"] as status}<option value={status}>{$t(`rules.${status}`)}</option>{/each}
+      </select></label>
+      </div>
+      {#if rulesError}<p role="alert">{rulesError}</p>{/if}
+      {#if filteredRules.length}
+        <ul class="result-list">
+          {#each filteredRules as rule (rule.ref)}
+            <li>
+              <button class="result-row" onclick={() => navigateRef(rule.ref)}>
+                <span class="result-proj">{rule.ref}</span>
+                <span class="result-title">{rule.title}</span>
+                {#if rule.guardrail_proposal && rule.guardrail_status !== "concept"}
+                  <span class="muted">{$t("rules.concept")}</span>
+                {/if}
+                <span class="result-state">{rule.guardrail_status ? $t(`rules.${rule.guardrail_status}`) : $t("rules.rejected")}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}<p class="muted">{$t("rules.empty")}</p>{/if}
+    </section>
+  {:else if activeView === "overview"}
     <Overview
       {liveTick}
       onopen={(key) => {
@@ -2564,7 +2607,7 @@
       siblings={visibleRefs}
       targetCommentId={selectedCommentTarget}
       onclose={() => (selectedRef = null)}
-      onchanged={loadBoard}
+      onchanged={() => { loadBoard(); if (showRules && current) loadRules(current); }}
       onopen={(r) => navigateRef(r)}
       onscrolledtocomment={() => (selectedCommentTarget = null)}
       onduplicate={onDuplicate}
@@ -2576,6 +2619,10 @@
 {/if}
 
 <style>
+  .rule-list { max-width: 860px; margin: 0 auto; padding: 16px; }
+  .rule-filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+  .rule-filters label { display: grid; gap: 4px; font-size: var(--text-sm); }
+  .rule-filters label:first-child { flex: 1 1 250px; }
   /* Board-specifieke topbar-clusters verbergen in de wiki-view (BETON-182). */
   .tb-hidden {
     display: none;

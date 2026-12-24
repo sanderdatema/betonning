@@ -270,6 +270,8 @@ export const api = {
   // Per-item read-state (BETON-294/286): "ik heb dit ticket geopend/gezien",
   // los van de globale inbox-watermark (inboxSeen).
   markItemRead: (ref, eventId) => req("POST", `/items/${ref}/read${eventId == null ? "" : `?event_id=${eventId}`}`),
+  projectGuardrails: (key) => req("GET", `/projects/${key}/guardrails`),
+  createGuardrail: (key, body) => req("POST", `/projects/${key}/guardrails`, body),
   createItem: (key, body) => req("POST", `/projects/${key}/items`, body),
   updateItem: (ref, body) => req("PATCH", `/items/${ref}`, body),
   archiveItem: (ref) => req("DELETE", `/items/${ref}`),
@@ -294,8 +296,8 @@ export const api = {
   // plafond van vijf vol staat. "Goedkeuren met wijzigingen" gaat NIET hier
   // langs maar via `setGuardrail`: die zet de bewerkte versie meteen actief en
   // wist het concept. Beide geven het verse item terug.
-  approveGuardrail: (ref) => req("POST", `/items/${ref}/guardrail/approve`),
-  rejectGuardrail: (ref) => req("POST", `/items/${ref}/guardrail/reject`),
+  approveGuardrail: (ref, expected_proposed_at) => req("POST", `/items/${ref}/guardrail/approve`, { expected_proposed_at }),
+  rejectGuardrail: (ref, expected_proposed_at) => req("POST", `/items/${ref}/guardrail/reject`, { expected_proposed_at }),
   comment: (ref, body_md) => req("POST", `/items/${ref}/comments`, { body_md }),
   // Vraagmodule (BETON-219). Beantwoorden: body = precies één van {text} of
   // {option_index}. Open vragen gericht aan de ingelogde user.

@@ -66,6 +66,9 @@
   // volledig ge-unmount na sluiten, dus deze init-waarde volstaat.
   const defaults = newItemDefaults(project);
   let moreOpen = $state(defaults.moreOpen);
+  let itemType = $state(initial.originRef ? "guardrail" : "task");
+  let scopeKind = $state("project");
+  let reviewBy = $state("");
   let title = $state(initial.title ?? "");
   let description = $state(initial.description ?? "");
   let stateName = $state(defaultState);
@@ -284,7 +287,7 @@
     const files = imagesFromDataTransfer(e);
     if (!files.length) return;
     e.preventDefault();
-    addImagesAt(files, e.currentTarget?.selectionStart ?? caret);
+    if (itemType !== "guardrail") addImagesAt(files, e.currentTarget?.selectionStart ?? caret);
   }
 
   // --- Gedeelde @mention/#ref-autocomplete (BETON-485) --------------------
@@ -348,6 +351,10 @@
   async function submit(e) {
     e.preventDefault();
     if (!title.trim() || busy) return;
+    if (itemType === "guardrail" && pendingImages.length) {
+      error = $t("rules.noImages");
+      return;
+    }
     busy = true;
     error = "";
     // Zonder placeholders aanmaken (BETON-435): de PATCH hieronder zet de
@@ -368,7 +375,10 @@
     if (milestone) body.milestone = milestone;
     if (parentRef.trim()) body.parent = parentRef.trim();
     try {
-      const created = await api.createItem(projectKey, body);
+      const created = itemType === "guardrail"
+        ? await api.createGuardrail(projectKey, { title: title.trim(), guardrail_md: description.trim(), review_by: reviewBy || null, scope_kind: scopeKind, scope_labels: scopeKind === "labels" ? selectedLabels : [], origin_ref: initial.originRef || null })
+        : await api.createItem(projectKey, body);
+      if (itemType === "guardrail") { oncreated?.(created); return; }
       // Item bestaat nu — de gedeferreerde afbeeldingen alsnog uploaden en de
       // placeholders in de omschrijving vervangen door de echte inline
       // `![filename](url)` (BETON-256, mirror van de Drawer-flow: `resolvePlaceholder`
@@ -467,6 +477,9 @@
       </div>
       {#if error}<p class="error">{error}</p>{/if}
       <form onsubmit={submit}>
+        {#if me?.kind === "human"}
+          <label class="field"><span>{$t("rules.type")}</span><select aria-label={$t("rules.type")} bind:value={itemType}><option value="task">{$t("rules.task")}</option><option value="guardrail">{$t("rules.rule")}</option></select></label>
+        {/if}
         <label class="field">
           <span>{$t("ticket.title")}</span>
           <!-- svelte-ignore a11y_autofocus -->
@@ -481,7 +494,7 @@
           />
         </label>
         <label class="field">
-          <span>{$t("ticket.description")}</span>
+          <span>{$t(itemType === "guardrail" ? "rules.text" : "ticket.description")}</span>
           <MarkdownEditor
             bind:textareaRef={descTextarea}
             value={description}
@@ -525,6 +538,16 @@
             </ul>
           {/if}
         </label>
+        {#if itemType === "guardrail"}
+          {#if initial.originRef}<p class="muted">{$t("rules.origin")} · {initial.originRef}</p>{/if}
+          <label class="field"><span>{$t("ui.reviewDate")}</span><input type="date" bind:value={reviewBy} /></label>
+          <label class="field"><span>{$t("rules.scope")}</span><select aria-label={$t("rules.scope")} bind:value={scopeKind}><option value="project">{$t("rules.project")}</option><option value="labels">{$t("rules.labels")}</option></select></label>
+          {#if scopeKind === "labels"}
+            {#each projectLabels as label}<label><input type="checkbox" checked={selectedLabels.includes(label.name)} onchange={() => toggleLabel(label.name)} /> {label.name}</label>{/each}
+            {#if !selectedLabels.length}<p class="muted">{$t("rules.emptyLabels")}</p>{/if}
+          {/if}
+        {/if}
+        {#if itemType === "task"}
         {#if assignShortcuts.length}
           <div class="quick-assign" aria-label={$t("ticket.quickAssign")}>
             {#each assignShortcuts as target (target.handle)}
@@ -542,13 +565,15 @@
         <p class="hint muted">
           {$t(defaults.showTriageHint ? (assignee ? "ticket.triageKeepsChoice" : "ticket.triageAfterCreate") : "ticket.manualAfterCreate")}
         </p>
+        {/if}
         <div class="modal-foot">
           <Dialog.Close type="button" class="ghost">{$t("common.cancel")}</Dialog.Close>
-          <button class="primary" type="submit" disabled={busy || !title.trim()}>
+          <button class="primary" type="submit" disabled={busy || !title.trim() || (itemType === "guardrail" && !description.trim())}>
             {$t("ticket.create")}
           </button>
         </div>
 
+        {#if itemType === "task"}
         <Collapsible.Root bind:open={moreOpen} class="more-options">
           <Collapsible.Trigger type="button" class="more-toggle">
             {#if moreOpen}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
@@ -726,6 +751,7 @@
             </div>
           </Collapsible.Content>
         </Collapsible.Root>
+        {/if}
       </form>
     </Dialog.Content>
   </Dialog.Portal>

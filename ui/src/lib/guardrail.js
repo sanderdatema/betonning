@@ -158,20 +158,20 @@ export function proposalReviewLabel(reviewBy, today = localToday(), locale = "nl
 export function proposalDiffSegments(active, proposal, today = localToday(), locale = "nl") {
   if (!proposal || proposal.isLift) return null;
   if (!active || !active.active) return null;
-  const lines = (text, scope, reviewLine) => [
+  const lines = (text, scope, scopeKind, reviewLine) => [
     ...String(text || "").split("\n"),
-    `Scope: ${scopeSummary(scope, locale)}`,
+    `Scope: ${scopeKind === "labels" && !scope.length ? translate(locale, "rules.emptyLabels") : scopeSummary(scope, locale)}`,
     reviewLine,
   ];
   return lineDiff(
     lines(
       active.text,
-      active.scope,
+      active.scope, active.scopeKind,
       active.reviewBy ? translate(locale, "guardrail.reviewOn", { date: active.reviewBy }) : translate(locale, "guardrail.reviewNone"),
     ).join("\n"),
     lines(
       proposal.text,
-      proposal.scope,
+      proposal.scope, proposal.scopeKind,
       proposalReviewLabel(proposal.reviewBy, today, locale),
     ).join("\n"),
   );

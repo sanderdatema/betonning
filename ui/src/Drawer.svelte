@@ -319,7 +319,7 @@
   $effect(() => {
     if (liveTick !== lastLive) {
       lastLive = liveTick;
-      if (item && !editingTitle && !editingDesc && !editingPlan && editingCommentId == null) load();
+      if (item && !editingTitle && !editingDesc && !editingPlan && !editingGuardrail && !confirmRejectGuardrail && editingCommentId == null) load();
     }
   });
 
@@ -472,6 +472,8 @@
   let guardrailDraft = $state("");
   let guardrailReviewDraft = $state("");
   let guardrailScopeDraft = $state([]);
+  let guardrailScopeKind = $state("project");
+  let guardrailTitleDraft = $state("");
   let guardrailScopeQuery = $state("");
   let confirmLiftGuardrail = $state(false);
   // Concept-standen (BETON-422): een agent stelt voor, een mens beslist.
@@ -487,7 +489,11 @@
   // Alleen bij een `set`-voorstel náást een actieve guardrail valt er iets te
   // vergelijken; anders toont de sectie het voorstel zelf (zie lib/guardrail.js).
   const guardrailProposalDiff = $derived(
-    proposalDiffSegments(guardrail, guardrailProposal, undefined, $locale),
+    proposalDiffSegments(
+      { ...guardrail, scopeKind: item?.guardrail_scope_kind },
+      guardrailProposal && { ...guardrailProposal, scopeKind: item?.guardrail_proposal?.scope_kind },
+      undefined, $locale,
+    ),
   );
   const guardrailScopeList = $derived(
     labelPickerList(projectLabels, guardrailScopeDraft, guardrailScopeQuery),
@@ -511,6 +517,8 @@
     guardrailDraft = guardrail.text;
     guardrailReviewDraft = guardrail.reviewBy || "";
     guardrailScopeDraft = [...guardrail.scope];
+    guardrailScopeKind = item.guardrail_scope_kind || (guardrail.scope.length ? "labels" : "project");
+    guardrailTitleDraft = item.title;
     guardrailScopeQuery = "";
     editingFromProposal = false;
     editingGuardrail = true;
@@ -529,6 +537,8 @@
       ? proposed
       : "";
     guardrailScopeDraft = [...guardrailProposal.scope];
+    guardrailScopeKind = item.guardrail_proposal?.scope_kind || (guardrailProposal.scope.length ? "labels" : "project");
+    guardrailTitleDraft = item.title;
     guardrailScopeQuery = "";
     editingFromProposal = true;
     editingGuardrail = true;
@@ -538,7 +548,7 @@
     if (projectReadOnly) return;
     busy = true;
     try {
-      await api.approveGuardrail(ref);
+      await api.approveGuardrail(ref, guardrailProposal.proposedAt);
       error = "";
       await load();
       onchanged?.();
@@ -555,7 +565,7 @@
     confirmRejectGuardrail = false;
     busy = true;
     try {
-      await api.rejectGuardrail(ref);
+      await api.rejectGuardrail(ref, guardrailProposal.proposedAt);
       error = "";
       await load();
       onchanged?.();
@@ -583,7 +593,10 @@
       await api.setGuardrail(ref, {
         guardrail_md: guardrailDraft.trim(),
         review_by: guardrailReviewDraft,
-        scope_labels: guardrailScopeDraft,
+        scope_labels: guardrailScopeKind === "labels" ? guardrailScopeDraft : [],
+        scope_kind: guardrailScopeKind,
+        ...(item.item_type === "guardrail" ? { title: guardrailTitleDraft.trim() } : {}),
+        ...(editingFromProposal ? { expected_proposed_at: guardrailProposal?.proposedAt } : {}),
       });
       editingGuardrail = false;
       error = "";
@@ -1629,6 +1642,7 @@
     const action = drawerShortcutAction(e);
     if (!action) return;
     if (action.type === "handoff") {
+      if (item?.item_type === "guardrail") return;
       const target = preferredHandoffTarget(quickHandoffs, item, me);
       if (!target || busy) return;
       e.preventDefault();
@@ -1732,10 +1746,10 @@
         {/if}
         <!-- BETON-240: één pill-designtaal — de status-chip gebruikt nu dezelfde
              neutrale Chip als de ref-chip (statusstip als kind). -->
-        <Chip tone="neutral" title={$t("drawer.status")}>
+        {#if item.item_type !== "guardrail"}<Chip tone="neutral" title={$t("drawer.status")}>
           <span class="col-dot" style:background={stateColor(states, item.state)}></span>
           {item.state}
-        </Chip>
+        </Chip>{/if}
         {#if item.archived_at}<span class="arch-badge">{$t("drawer.archived")}</span>{/if}
         {#if copyMdMsg}<span class="copy-md-msg" role="status">{copyMdMsg}</span>{/if}
         <div class="dw-actions">
@@ -1748,17 +1762,17 @@
                 <DropdownMenu.Item class="dw-menu-item" onSelect={copyAsMarkdown}>
                   <ClipboardCopy size={15} /> {$uiText("detail.copyMarkdown")}
                 </DropdownMenu.Item>
-                {#if !item.archived_at}
+                {#if item.item_type !== "guardrail" && !item.archived_at}
                   <DropdownMenu.Item disabled={projectReadOnly} class="dw-menu-item" onSelect={doDuplicate}>
                     <Files size={15} /> {$uiText("detail.duplicate")}
                   </DropdownMenu.Item>
                 {/if}
-                {#if moveTargets.length && !item.archived_at}
+                {#if item.item_type !== "guardrail" && moveTargets.length && !item.archived_at}
                   <DropdownMenu.Item disabled={projectReadOnly} class="dw-menu-item" onSelect={() => (movePickerOpen = true)}>
                     <FolderInput size={15} /> {$t("drawer.move")}
                   </DropdownMenu.Item>
                 {/if}
-                {#if me?.kind === "human" && !item.archived_at}
+                {#if item.item_type !== "guardrail" && me?.kind === "human" && !item.archived_at}
                   {#if item.locked_at}
                     <!-- Opent de ruimte-keuze in de banner (BETON-338) i.p.v.
                          direct te ontgrendelen. NB: nooit `onSelect={doUnlock}` —
@@ -1913,7 +1927,7 @@
       {#if error}<div class="dw-error"><ErrorNote message={error} onRetry={load} /></div>{/if}
 
       {#if projectReadOnly}<p class="project-readonly-note" role="status">{$uiText("api.project_archived_readonly")}</p>{/if}
-      <div class="dw-cols">
+      <div class="dw-cols" class:rule-detail={item.item_type === "guardrail"}>
         <div class="dw-title-area">
           {#if editingTitle}
             <!-- svelte-ignore a11y_autofocus -->
@@ -1930,7 +1944,7 @@
               <button class="primary sm" onclick={saveTitle}>{$uiText("ui.save")}</button>
             </div>
           {:else}
-            {#if projectReadOnly}
+            {#if projectReadOnly || item.item_type === "guardrail"}
               <h2 class="dw-title">{item.title}</h2>
             {:else}
               <h2
@@ -1943,10 +1957,10 @@
               >{item.title}</h2>
             {/if}
           {/if}
-          <ItemAction {item} virtualHandles={new Set(users.filter(u => u.is_virtual).map(u => u.handle))} />
+          {#if item.item_type !== "guardrail"}<ItemAction {item} virtualHandles={new Set(users.filter(u => u.is_virtual).map(u => u.handle))} />{/if}
         </div>
 
-        <aside class="dw-rail">
+        {#if item.item_type !== "guardrail"}<aside class="dw-rail">
           <!-- BETON-414, laag 1 — de drie mutaties waarvoor de drawer opengaat.
                Sticky op ≥1024px (zie CSS) zodat ze bereikbaar blijven op een
                venster waarop de rail langer is dan het beeld. -->
@@ -2347,13 +2361,14 @@
             </div>
 
           </div>
-        </aside>
+        </aside>{/if}
 
         <div class="dw-main">
           {#if item.execution}
             <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
               onchanged={async () => { await load(); onchanged?.(); }} />
           {/if}
+          {#if item.item_type !== "guardrail"}
           <section class="dw-section" onclick={onTicketClick} onkeydown={onTicketKeydown} role="presentation">
             <!-- BETON-416: geen "OMSCHRIJVING"-kop meer — dit is de eerste
                  sectie en het enige prozablok, de kop voegde niets toe naast
@@ -2492,6 +2507,22 @@
             {/if}
           </section>
 
+          {/if}
+          {#if item.item_type === "guardrail"}
+            <p>{$t("rules.status")}: {item.guardrail_status ? $t(`rules.${item.guardrail_status}`) : $t("rules.rejected")}</p>
+            {#if item.guardrail_origin_ref}<p>{$t("rules.origin")}: <button class="link" onclick={() => onopen?.(item.guardrail_origin_ref)}>{item.guardrail_origin_ref}</button></p>{/if}
+          {:else}
+            <section class="dw-section"><SectionHead>{$t("rules.applicable")}</SectionHead>
+              {#each item.applicable_guardrails || [] as rule (rule.ref)}
+                <div class="guardrail-card">
+                  <button class="link" onclick={() => onopen?.(rule.ref)}>{rule.ref} — {rule.title}</button>
+                  <p class="guardrail-text">{rule.guardrail_md}</p>
+                </div>
+              {/each}
+              {#if item.guardrails_warning}<p role="status">{item.guardrails_warning}</p>{/if}
+              {#if me?.kind === "human"}<button disabled={projectReadOnly} class="sm" onclick={() => onnew?.({ originRef: item.ref })}>{$t("rules.createFrom")}</button>{/if}
+            </section>
+          {/if}
           <!-- Guardrail (BETON-420): bindende kennis die niet in een
                regressietest past. Altijd zichtbaar zodra hij actief is — ook
                voor een agent die meeleest, want hij moet hem naleven. Zetten,
@@ -2501,7 +2532,7 @@
                versie. Een agent mag het lezen (hij moet weten dat er een
                wijziging aankomt) maar niet bedienen — vandaar het concept in de
                poort hieronder en de knoppen achter de mens-poort. -->
-          {#if guardrail.active || guardrailProposal || editingGuardrail}
+          {#if item.item_type === "guardrail" && (guardrail.active || guardrailProposal || editingGuardrail || item.guardrail_status === "lifted")}
             <section class="dw-section">
               <SectionHead>
                 Guardrail
@@ -2523,11 +2554,11 @@
                 {/if}
               </SectionHead>
 
-              {#if guardrail.active && !editingGuardrail}
+              {#if (guardrail.active || item.guardrail_status === "lifted") && !editingGuardrail}
                 <div class="guardrail-card">
                   <div class="guardrail-head">
                     <ShieldAlert size={15} strokeWidth={2.5} />
-                    <span>{$uiText("guardrail.applies")}</span>
+                    <span>{guardrail.active ? $uiText("guardrail.applies") : $t("rules.lifted")}</span>
                   </div>
                   <p class="guardrail-text">{guardrail.text}</p>
                   <div class="guardrail-meta">
@@ -2537,7 +2568,7 @@
                           <Chip tone="label" hue={labelHueOf(name, projectKeyOfRef(item?.ref))}>{name}</Chip>
                         {/each}
                       {:else}
-                        <span class="muted">{scopeSummary(guardrail.scope, $locale)}</span>
+                        <span class="muted">{item.guardrail_scope_kind === "labels" ? $t("rules.emptyLabels") : scopeSummary(guardrail.scope, $locale)}</span>
                       {/if}
                     </span>
                     <span class="guardrail-review" class:overdue={guardrail.overdue}>
@@ -2551,7 +2582,7 @@
                       </span>
                     {/if}
                   </div>
-                  {#if !guardrail.scope.length && me?.kind === "human"}
+                  {#if item.guardrail_scope_kind !== "labels" && !guardrail.scope.length && me?.kind === "human"}
                     <!-- Projectbreed bezet een van de vijf plekken; scopen is
                          daarom één klik. Zie de toelichting bij
                          startGuardrailEdit waarom dit niet alleen ná een
@@ -2594,7 +2625,7 @@
                             <Chip tone="label" hue={labelHueOf(name, projectKeyOfRef(item?.ref))}>{name}</Chip>
                           {/each}
                         {:else}
-                          <span class="muted">{scopeSummary(guardrailProposal.scope, $locale)}</span>
+                          <span class="muted">{item.guardrail_proposal?.scope_kind === "labels" ? $t("rules.emptyLabels") : scopeSummary(guardrailProposal.scope, $locale)}</span>
                         {/if}
                       </span>
                       <span class="muted">{proposalReviewLabel(guardrailProposal.reviewBy, undefined, $locale)}</span>
@@ -2670,9 +2701,11 @@
                       <input disabled={projectReadOnly} type="date" bind:value={guardrailReviewDraft} />
                     </label>
                   </div>
+                  {#if item.item_type === "guardrail"}<label class="field">{$t("ticket.title")} <input bind:value={guardrailTitleDraft} /></label>{/if}
                   <div class="guardrail-scope-edit">
-                    <span class="muted">{$uiText("guardrail.scopeHint")}</span>
-                    {#if projectLabels.length}
+                    <label>{$t("rules.scope")} <select bind:value={guardrailScopeKind}><option value="project">{$t("rules.project")}</option><option value="labels">{$t("rules.labels")}</option></select></label>
+                    {#if guardrailScopeKind === "labels" && !guardrailScopeDraft.length}<span class="muted">{$t("rules.emptyLabels")}</span>{/if}
+                    {#if guardrailScopeKind === "labels" && projectLabels.length}
                       <input disabled={projectReadOnly} class="label-search" placeholder={$t("drawer.searchLabel")} bind:value={guardrailScopeQuery} />
                       <div class="label-options">
                         {#each guardrailScopeList as l (l.name)}
@@ -2714,7 +2747,7 @@
           <!-- Plan/handover (BETON-218): apart veld, standaard ingeklapt en pas
                geladen bij uitklappen — het plan kan groot zijn en zit bewust niet
                in de item-serialisatie (alleen has_plan). -->
-          {#if item.has_plan || editingPlan}
+          {#if item.item_type !== "guardrail" && (item.has_plan || editingPlan)}
           <section class="dw-section" onclick={onTicketClick} onkeydown={onTicketKeydown} role="presentation">
             <SectionHead>
               Plan
@@ -2769,7 +2802,8 @@
           <!-- BETON-459: lege Plan-/Guardrail-secties zijn één rustige regel
                met tekstlinks; zodra er iets is of wordt bewerkt, staat de
                volledige sectie er (BETON-242/420). Guardrail alleen voor mensen. -->
-          {#each [emptyAddLinks({ hasPlan: item.has_plan, planEditing: editingPlan, guardrailVisible: guardrail.active || !!guardrailProposal || editingGuardrail, isHuman: me?.kind === "human" })] as links}
+          {#if item.item_type !== "guardrail"}
+          {#each [emptyAddLinks({ hasPlan: item.has_plan, planEditing: editingPlan, guardrailVisible: guardrail.active || !!guardrailProposal || editingGuardrail, isHuman: false })] as links}
             {#if links.length}
               <div class="add-links">
                 {#each links as l, i (l)}
@@ -2781,6 +2815,7 @@
               </div>
             {/if}
           {/each}
+          {/if}
 
           {#if attachments.length}
             <section class="dw-section">
@@ -3417,6 +3452,7 @@
        rail, niet in de rail. */
     --dw-content-max: 860px;
   }
+  .dw-cols.rule-detail { grid-template-columns: minmax(0, var(--dw-content-max)); grid-template-areas: "title" "main"; }
   .dw-title-area {
     grid-area: title;
     /* Zelfde maat als de content: een titel/titelveld dat 220px breder is dan
@@ -3463,6 +3499,7 @@
        was en de rail uitgerekt bleef — daardoor scrolde de rest wel weg.)
        Onder 1024px geldt dit blok niet: daar stapelt alles en scrolt de rail
        gewoon mee. */
+    .dw-cols.rule-detail { grid-template-columns: minmax(0, var(--dw-content-max)); grid-template-areas: "title" "main"; }
     .dw-rail {
       position: sticky;
       top: 40px;
