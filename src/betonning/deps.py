@@ -177,6 +177,8 @@ def _enforce_policy(request, user, conn):
         return
     if path.startswith("/api/v1/wiki-proposals"):
         raise HTTPException(403, "Review valt buiten de projectscopes")
+    if read and (path == "/api/v1/skills" or (params.get("name") and path == f"/api/v1/skills/{params['name']}")):
+        return
     shared_read = path in (
         "/api/v1/projects",
         "/api/v1/settings/model-classes",

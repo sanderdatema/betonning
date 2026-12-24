@@ -20,6 +20,7 @@ from . import (
     settings,
     setup,
     sessions,
+    skills,
     stream,
     triage_chat,
     users,
@@ -30,6 +31,7 @@ from . import (
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(me.router)
+router.include_router(skills.router)
 router.include_router(sessions.router)
 router.include_router(setup.router)
 router.include_router(onboarding.router)

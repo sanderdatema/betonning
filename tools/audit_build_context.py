@@ -46,6 +46,7 @@ def build_files(root):
     names.update("docs/hegemone/" + name for name in DOCS)
     for directory, suffixes in [
         ("src/betonning", {".py", ".sql"}),
+        ("src/betonning/skills", {".md"}),
         ("ui/src", {".svelte", ".js", ".ts", ".css", ".svg"}),
         ("ui/public", {".svg"}),
     ]:
