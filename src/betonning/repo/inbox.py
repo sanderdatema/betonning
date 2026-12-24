@@ -68,7 +68,7 @@ from .. import webhooks as webhooks_mod
 from . import follows as follows_repo
 from . import item_reads as item_reads_repo
 from . import states as states_repo
-from .items import LIVE_PROJECT
+from .items import LIVE_PROJECT, is_task, task_sql
 from .users import handle_of
 
 # Hoeveel recente events we maximaal aftasten voor relevantie. Ruim boven de
@@ -154,12 +154,12 @@ def _reason(
             return "mention"
 
     # 3. Toewijzing aan de user.
-    if typ == "item.updated" and "assignee" in payload:
+    if is_task(row) and typ == "item.updated" and "assignee" in payload:
         if _to_val(payload["assignee"]) == handle:
             return "assigned"
 
     # 4. Activiteit op een item dat aan de user toegewezen is.
-    if row["item_assignee_id"] == uid:
+    if is_task(row) and row["item_assignee_id"] == uid:
         if typ in ("comment.created", "comment.updated"):
             return "comment"
         if typ == "item.updated":
@@ -211,6 +211,7 @@ def due_entries(
            JOIN states s ON s.id = i.state_id
            LEFT JOIN item_reads r ON r.item_id = i.id AND r.user_id = ?
            WHERE i.archived_at IS NULL AND {LIVE_PROJECT}
+             AND {task_sql("i")}
              AND i.due_date IS NOT NULL
              AND i.due_date <= ?
              AND {states_repo.state_open_sql('s')}
@@ -436,7 +437,7 @@ def list_for_user(
     rows = conn.execute(
         f"""SELECT e.id AS eid, e.type AS type, e.payload AS payload,
                   e.actor_id AS actor_id, e.created_at AS created_at,
-                  i.id AS item_id, i.assignee_id AS item_assignee_id,
+                  i.id AS item_id, i.assignee_id AS item_assignee_id, i.item_type,
                   i.title AS title, i.seq AS seq, p.key AS pkey
            FROM events e
            JOIN items i ON i.id = e.item_id

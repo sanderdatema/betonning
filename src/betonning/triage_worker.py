@@ -80,6 +80,10 @@ def _eligibility_where(alias: str = "i") -> str:
     )
 
 
+def _task_eligibility_where() -> str:
+    return f"{_eligibility_where()} AND {items_repo.task_sql('i')}"
+
+
 def _debounce_clause(column: str) -> str:
     """SQL-fragment voor de debounce-poort op `column` (bv. `i.updated_at`).
     Hoort bij precies één `?`-placeholder: de `-N seconds`-string."""
@@ -110,7 +114,7 @@ def find_untriaged(
         f"""SELECT i.id FROM items i
            JOIN projects p ON p.id = i.project_id
            LEFT JOIN states s ON s.id = i.state_id
-           WHERE i.triaged_at IS NULL AND {_eligibility_where()}
+           WHERE i.triaged_at IS NULL AND {_task_eligibility_where()}
              AND {states_repo.state_open_sql('s')}
              AND i.triage_attempts < ?
              AND {_debounce_clause('i.updated_at')}
@@ -151,7 +155,7 @@ def find_unevaluated_comments(
            JOIN items i ON i.id = c.item_id
            JOIN projects p ON p.id = i.project_id
            WHERE c.evaluated_at IS NULL
-             AND {_eligibility_where()}
+             AND {_task_eligibility_where()}
              AND c.kind = 'comment'
              AND c.body_md LIKE '%@triage%'
              AND c.id NOT IN (
@@ -206,7 +210,7 @@ def find_answered_questions(
              AND c.answered_at IS NOT NULL
              AND c.answer_text LIKE '%@triage%'
              AND (c.evaluated_at IS NULL OR c.answered_at > c.evaluated_at)
-             AND {_eligibility_where()}
+             AND {_task_eligibility_where()}
              AND c.eval_attempts < ?
              AND {_debounce_clause('c.answered_at')}
            ORDER BY c.id LIMIT ?""",
@@ -234,7 +238,7 @@ def evaluate_answer_once(
     ):
         return  # al verwerkt
     item = items_repo.get(conn, question["item_id"])
-    if item is None or projects_repo.is_archived(conn, item["project_id"]):
+    if not items_repo.is_task(item) or projects_repo.is_archived(conn, item["project_id"]):
         return
     # BETON-487: de exacte toets naast de LIKE in de finder. Marker vooruit, zoals
     # `apply_answer_eval` hem zet (`_touch` schrijft alleen als hij NULL is).
@@ -325,7 +329,7 @@ def find_stale(
            JOIN projects p ON p.id = i.project_id
            JOIN states s ON s.id = i.state_id
            WHERE s.grp = 'started'
-             AND {_eligibility_where()}
+             AND {_task_eligibility_where()}
              AND i.triage_attempts < ?
              AND {_LAST_PROGRESS_SQL}
                  < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
@@ -346,6 +350,7 @@ def find_stale(
                  JOIN projects bp ON bp.id=b.project_id
                  LEFT JOIN states bs ON bs.id=b.state_id
                  WHERE r.related_item_id=i.id AND r.type='blocks'
+                   AND {items_repo.task_sql('b')}
                    AND b.archived_at IS NULL AND bp.archived_at IS NULL
                    AND (bs.grp IS NULL OR bs.grp NOT IN ('completed','cancelled'))
              )
@@ -387,7 +392,7 @@ def ask_stale_once(
     zo vallen eventuele toewijzingswijzigingen door de vraag ook vóór de marker.
     Gewone comments tellen niet als voortgang voor een volgende stale-vraag."""
     item = items_repo.get(conn, item_id)
-    if item is None or projects_repo.is_archived(conn, item["project_id"]):
+    if not items_repo.is_task(item) or projects_repo.is_archived(conn, item["project_id"]):
         return
     handle, needs_mention = _stale_addressee(conn, item)
     if not handle:
@@ -597,7 +602,7 @@ def find_assigned_to_triage(
            JOIN projects p ON p.id = i.project_id
            LEFT JOIN states s ON s.id = i.state_id
            WHERE i.assignee_id = ?
-             AND {_eligibility_where()}
+             AND {_task_eligibility_where()}
              AND {states_repo.state_open_sql('s')}
              AND i.triaged_at IS NOT NULL
              AND i.triage_attempts < ?
@@ -634,7 +639,11 @@ def respond_to_assignment_once(
     De marker wordt door `apply_assign_eval` gezet (samen met de reactie, in één
     transactie) — ook bij een noop, zodat dit item niet elke ronde terugkomt."""
     item = items_repo.get(conn, item_id)
-    if item is None or item["assignee_id"] != triage_user_id or projects_repo.is_archived(conn, item["project_id"]):
+    if (
+        not items_repo.is_task(item)
+        or item["assignee_id"] != triage_user_id
+        or projects_repo.is_archived(conn, item["project_id"])
+    ):
         return
     event = latest_assign_event(conn, item_id, triage_user_id)
     if event is None or (
@@ -702,7 +711,7 @@ def evaluate_comment_once(
     if comment["author_id"] == triage_user_id:  # eigen comment → nooit beoordelen
         return
     item = items_repo.get(conn, comment["item_id"])
-    if item is None or projects_repo.is_archived(conn, item["project_id"]):
+    if not items_repo.is_task(item) or projects_repo.is_archived(conn, item["project_id"]):
         return
     # BETON-487: alleen een comment die triage aanspreekt. De finder filtert al
     # met LIKE; dit is de exacte toets (geen `@triage-bot` o.i.d.).
@@ -823,7 +832,7 @@ def _candidates(
     out = []
     for other_id, _score in similar:
         row = items_repo.get(conn, other_id)
-        if row is not None:
+        if items_repo.is_task(row):
             data = items_repo.serialize(conn, row)
             out.append(
                 {
@@ -891,7 +900,11 @@ def triage_once(
 ) -> None:
     """Triage één item: context + kandidaten → LLM → toepassen."""
     item = items_repo.get(conn, item_id)
-    if item is None or item["triaged_at"] is not None or projects_repo.is_archived(conn, item["project_id"]):
+    if (
+        not items_repo.is_task(item)
+        or item["triaged_at"] is not None
+        or projects_repo.is_archived(conn, item["project_id"])
+    ):
         return
     context = _project_context(conn, item["project_id"])
     candidates = _candidates(conn, item, embeddings, top_k=top_k)
@@ -978,7 +991,7 @@ def _record_failure(
         f"UPDATE {table} SET {attempts_col} = {attempts_col} + 1, "
         f"{error_col} = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? "
         f"AND EXISTS (SELECT 1 FROM items owner JOIN projects p ON p.id = owner.project_id "
-        f"WHERE owner.id = {owner} AND p.archived_at IS NULL) "
+        f"WHERE owner.id = {owner} AND p.archived_at IS NULL AND {items_repo.task_sql('owner')}) "
         f"RETURNING {attempts_col}",
         (row_id,),
     ).fetchone()

@@ -206,6 +206,8 @@ def apply_decompose(
     Verwacht dat de caller al heeft gecontroleerd dat het item nog niet is opgeknipt
     (idempotentie via decomposed_at) en dat should_decompose waar is met subtaken.
     """
+    if not items_repo.is_task(item):
+        return []
     created: list[sqlite3.Row] = []
     with db_module.transaction(conn):
         for sub in result.subtasks:

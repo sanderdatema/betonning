@@ -23,6 +23,7 @@ import sqlite3
 from .. import mentions as mentions_mod
 from . import comments as comments_repo
 from . import item_reads as item_reads_repo
+from . import items as items_repo
 from . import states as states_repo
 
 # States zonder `grp` bestaan (items kunnen `state_id IS NULL` hebben — zie
@@ -70,6 +71,7 @@ def _blocked_ids(conn: sqlite3.Connection) -> set[int]:
             JOIN items b ON b.id = r.item_id
             LEFT JOIN states bst ON bst.id = b.state_id
             WHERE r.type = 'blocks' AND b.archived_at IS NULL
+              AND {items_repo.task_sql("b")}
               AND {states_repo.state_open_sql('bst')}""",
     ).fetchall()
     return {r["id"] for r in rows}
@@ -125,6 +127,7 @@ def _next_milestones(conn: sqlite3.Connection) -> dict[int, dict]:
             FROM items i
             LEFT JOIN states st ON st.id = i.state_id
             WHERE i.milestone_id IS NOT NULL AND i.archived_at IS NULL
+              AND {items_repo.task_sql("i")}
             GROUP BY i.project_id, i.milestone_id""",
     ).fetchall()
     progress = {r["mid"]: (int(r["done"] or 0), int(r["total"] or 0)) for r in progress_rows}
@@ -192,6 +195,7 @@ def project_overview(
             LEFT JOIN states st ON st.id = i.state_id
             JOIN projects p ON p.id = i.project_id
             WHERE i.archived_at IS NULL AND p.archived_at IS NULL
+              AND {items_repo.task_sql("i")}
               AND {states_repo.state_open_sql('st')}""",
     ).fetchall()
 

@@ -28,8 +28,8 @@ export function applyEvent(state, event) {
   const items = (state && state.items) || [];
   const type = event.type;
 
-  // Wiki-compilatie raakt het board nooit.
-  if (type === "wiki.compiled") return items;
+  // Wiki- en guardrail-events wijzigen geen taken op het bord.
+  if (type === "wiki.compiled" || event.item_type === "guardrail") return items;
 
   // Hard-delete: het item is weg (item_id=NULL), de ref staat in de payload.
   if (type === "item.deleted") {

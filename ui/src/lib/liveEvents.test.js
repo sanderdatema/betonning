@@ -141,6 +141,17 @@ describe("applyEvent", () => {
     expect(next[0].has_guardrail).toBe(true);
   });
 
+  it("keeps a standalone guardrail event off the task board", () => {
+    const items = [base()];
+    const next = applyEvent(state(items), {
+      type: "comment.created",
+      project: "SOS",
+      ref: "SOS-2",
+      item_type: "guardrail",
+    });
+    expect(next).toBe(items);
+  });
+
   it("verwijderen van een onbekende ref laat de lijst ongemoeid", () => {
     const items = [base()];
     const next = applyEvent(state(items), {

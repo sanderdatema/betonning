@@ -47,6 +47,9 @@ def _enrich_item(
     inmiddels hard-verwijderd item (item_id=None of weg) blijven die velden weg
     en valt de UI terug op een volledige reload.
 
+    Guardrail-events bevatten de ref en het type zodat de discussie live blijft
+    en het takenbord geen kaart toevoegt.
+
     ``viewer_id`` (BETON-294): de stream is per abonnee, dus de snapshot draagt de
     ``has_unread`` van díe user. Zonder viewer zou een live event de vlag op de
     kaart juist wissen i.p.v. zetten."""
@@ -56,12 +59,15 @@ def _enrich_item(
     if row is None:
         return
     full = items_repo.serialize(conn, row, viewer_id)
+    data["ref"] = full["ref"]
+    data["project"] = full["project"]
+    if not items_repo.is_task(row):
+        data["item_type"] = row["item_type"]
+        return
     # BETON-344: `serialize()` draagt zelf geen relaties (net als bij de volle
     # GET /items/{ref}-respons, api/items.py:get_item, is dat een losse
     # `for_item`-call) — nodig zodat de kaart-snapshot ze kan meesturen.
     full["relations"] = relations_repo.for_item(conn, item_id)
-    data["ref"] = full["ref"]
-    data["project"] = full["project"]
     data["item"] = items_repo.compact(full)
 
 

@@ -105,6 +105,7 @@ def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only
             FROM items i LEFT JOIN states s ON s.id=i.state_id
             LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users t ON t.id=i.human_test_by_id
             WHERE i.project_id=? AND i.archived_at IS NULL AND {states.state_open_sql('s')}
+              AND {items.task_sql('i')}
             ORDER BY i.seq""", (pid,),
     ).fetchall()
     ids = [row["id"] for row in rows]

@@ -11,7 +11,7 @@ import sqlite3
 from . import db, hindsight
 from .config import env
 from .llm import clamp, fenced
-from .repo import llm_usage, states
+from .repo import items, llm_usage, states
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ _ELIGIBLE = f"""
 SELECT i.id,i.project_id,p.key,i.seq,i.title,i.description_md,i.created_at
 FROM items i JOIN projects p ON p.id=i.project_id JOIN states s ON s.id=i.state_id
 WHERE i.archived_at IS NULL AND p.archived_at IS NULL AND p.wiki_compile_enabled=1
+  AND {items.task_sql("i")}
   AND {states.state_closed_sql("s")}
 """
 

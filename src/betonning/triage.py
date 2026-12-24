@@ -502,6 +502,8 @@ def apply_comment_eval(
 ) -> None:
     """Pas een CommentEvalResult toe (reassign/vervolgvraag/antwoord) en markeer
     de beoordeelde comment. Eén transactie."""
+    if not items_repo.is_task(item):
+        return
     with db_module.transaction(conn):
         # BETON-282: een reactie op één specifieke comment is gericht aan de
         # auteur daarvan — niet aan de assignee (die kreeg 'm hiervoor blind, en
@@ -682,6 +684,8 @@ def apply_assign_eval(
     een stille beoordeling elke ronde terugkomen (precies de lus die BETON-282 voedt).
     Reactie + marker zitten in één transactie: een crash ertussen kan de marker niet
     zetten zónder de reactie (en andersom)."""
+    if not items_repo.is_task(item):
+        return
     with db_module.transaction(conn):
         _apply_eval_result(conn, item, result, actor_id, addressed_to=addressed_to)
         conn.execute(
@@ -765,6 +769,8 @@ def apply_answer_eval(
     is, en op een vraag stáát `evaluated_at` al (gezet bij het plaatsen). De
     marker moet hier vóórbij `answered_at` schuiven, dus hij wordt onvoorwaardelijk
     opnieuw gezet."""
+    if not items_repo.is_task(item):
+        return
     with db_module.transaction(conn):
         _apply_eval_result(conn, item, result, actor_id, addressed_to=addressed_to)
         conn.execute(
@@ -954,6 +960,8 @@ def apply_re_enrich(
     de triggerende (menselijke) comment als beoordeeld zodat een volgende
     worker-sweep hem niet opnieuw oppakt. Eén transactie (mirror
     apply_comment_eval)."""
+    if not items_repo.is_task(item):
+        return
     if result.kind == "questions" and result.questions:
         body = format_enrich_questions(result.questions)
     else:
@@ -1017,6 +1025,8 @@ def apply_stale_answer(
     - 1 "Terug naar todo"      → state naar de todo/default-state van het project.
     - 2 "Vrijgeven"            → todo-state én toewijzing aan de coding-queue.
     """
+    if not items_repo.is_task(item):
+        return {}
     fields: dict = {}
     if option_index == 1 or option_index == 2:
         state_id = items_repo.default_active_state_id(conn, item["project_id"])
@@ -1131,7 +1141,7 @@ def _add_relation(
         target = items_repo.get_by_ref(conn, target_ref)
     except ValueError:
         target = None
-    if target is None or target["id"] == item["id"]:
+    if not items_repo.is_task(target) or target["id"] == item["id"]:
         return
     stored_type, reversed_ = relations_repo.NORMALIZE[user_type]
     src, dst = (target["id"], item["id"]) if reversed_ else (item["id"], target["id"])
@@ -1177,7 +1187,7 @@ def agent_umbrella_reason(conn: sqlite3.Connection, item: sqlite3.Row) -> str | 
         return outbound('agent_umbrella_reason.2')
     has_children = (
         conn.execute(
-            "SELECT 1 FROM items WHERE parent_id = ? AND archived_at IS NULL LIMIT 1",
+            f"SELECT 1 FROM items WHERE parent_id = ? AND archived_at IS NULL AND {items_repo.task_sql()} LIMIT 1",
             (item["id"],),
         ).fetchone()
         is not None
@@ -1192,6 +1202,8 @@ def apply_triage(
 ) -> None:
     """Pas een TriageResult toe op het item (labels/priority/assignee/state/
     relaties/comment) en markeer het als getriaged. Eén transactie."""
+    if not items_repo.is_task(item):
+        return
     project_id = item["project_id"]
     with db_module.transaction(conn):
         # Veld-updates (priority/assignee/state) — alleen wat oplosbaar is én nog

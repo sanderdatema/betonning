@@ -54,6 +54,8 @@ def reassign_silently(
     event voor SSE en activiteit, maar geen notificatie: die is er al (het
     antwoord) of zou een onterechte `stand_down` geven (BETON-293). De caller
     beheert de transactie."""
+    if not items_repo.is_task(item):
+        return
     items_repo.update(conn, item["id"], {"assignee_id": assignee_id})
     events_repo.record(
         conn,
@@ -137,7 +139,7 @@ def assign_for_question(
     Doet niets als de vraag niet aan een mens gericht is, als die mens al de
     assignee is, of als een mens de huidige assignee zelf koos (BETON-478). De caller beheert de transactie."""
     item = items_repo.get(conn, item_id)
-    if item is None:
+    if not items_repo.is_task(item):
         return
     target = resolve_human_addressee(conn, item, body_md, addressed_to)
     if target is None or target["id"] == item["assignee_id"]:

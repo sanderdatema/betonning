@@ -79,7 +79,8 @@ def configure(conn, user, *, enabled: bool, profile: str, capabilities: list[str
          _hash(token) if token else None),
     )
     # Configuration is an explicit prerequisite change, not a delivery retry.
-    item_ids = {r['id'] for r in conn.execute('SELECT id FROM items WHERE assignee_id=?', (user['id'],))}
+    item_ids = {r['id'] for r in conn.execute(
+        f'SELECT id FROM items WHERE assignee_id=? AND {items.task_sql()}', (user['id'],))}
     item_ids.update(r['item_id'] for r in conn.execute(
         "SELECT item_id FROM execution_requests WHERE user_id=? AND status NOT IN ('completed','cancelled')",
         (user['id'],)))
@@ -119,7 +120,7 @@ def intent_event(conn, item) -> int:
 
 
 def _policy(conn, item, user, config) -> str | None:
-    if item is None:
+    if not items.is_task(item):
         return message('no_task')
     if projects.is_archived(conn, item['project_id']) or item['archived_at'] or item['locked_at']:
         return message('archived_locked')
@@ -136,9 +137,11 @@ def _policy(conn, item, user, config) -> str | None:
         return message('project_permission')
     blocked = conn.execute(
         "SELECT 1 FROM relations r JOIN items parent ON parent.id=r.item_id "
+        "JOIN items peer ON peer.id=r.related_item_id "
         "LEFT JOIN states s ON s.id=parent.state_id WHERE "
-        "(r.related_item_id=? AND r.type='blocks' AND (s.grp IS NULL OR s.grp NOT IN ('completed','cancelled'))) "
-        "OR (r.item_id=? AND r.type='duplicate_of') LIMIT 1", (item['id'],item['id']),
+        f"{items.task_sql('parent')} AND {items.task_sql('peer')} AND "
+        "((r.related_item_id=? AND r.type='blocks' AND (s.grp IS NULL OR s.grp NOT IN ('completed','cancelled'))) "
+        "OR (r.item_id=? AND r.type='duplicate_of')) LIMIT 1", (item['id'],item['id']),
     ).fetchone()
     if blocked:
         return message('relation_blocked')
@@ -146,11 +149,18 @@ def _policy(conn, item, user, config) -> str | None:
 
 
 def latest(conn, item_id: int):
-    return conn.execute('SELECT * FROM execution_requests WHERE item_id=? ORDER BY rowid DESC LIMIT 1', (item_id,)).fetchone()
+    return conn.execute(
+        'SELECT r.* FROM execution_requests r JOIN items i ON i.id=r.item_id '
+        f'WHERE r.item_id=? AND {items.task_sql("i")} ORDER BY r.rowid DESC LIMIT 1',
+        (item_id,),
+    ).fetchone()
 
 
 def get(conn, request_id: str):
-    row = conn.execute('SELECT * FROM execution_requests WHERE id=?', (request_id,)).fetchone()
+    row = conn.execute(
+        'SELECT r.* FROM execution_requests r JOIN items i ON i.id=r.item_id '
+        f'WHERE r.id=? AND {items.task_sql("i")}', (request_id,)
+    ).fetchone()
     if row is None:
         raise LookupError('Unknown execution request')
     return row
@@ -172,7 +182,7 @@ def _end_run(conn, request, phase: str, now: float):
 def _return_to_queue(conn, request):
     """An ended execution must not leave its task marked as active work."""
     item = items.get(conn,request['item_id'])
-    if item is None or item['archived_at'] or projects.is_archived(conn,item['project_id']):
+    if not items.is_task(item) or item['archived_at'] or projects.is_archived(conn,item['project_id']):
         return
     state = conn.execute('SELECT grp FROM states WHERE id=?',(item['state_id'],)).fetchone()
     # Preserve explicit workflow decisions, including waiting and terminal states.
@@ -219,7 +229,7 @@ def observe_item(conn, item_id: int, *, prerequisite_changed: bool = False, now:
     """Idempotent reconciliation under the same write lock as the source event."""
     now = time.time() if now is None else now
     item = items.get(conn,item_id)
-    if item is None:
+    if not items.is_task(item):
         return None
     request = latest(conn,item_id)
     if request is not None and request['status'] in ACTIVE:
@@ -340,7 +350,8 @@ def serialize(conn, request):
 
 def list_for_project(conn, project_id: int, user_id: int | None, limit: int = 100):
     query = ("SELECT r.*,p.key || '-' || i.seq AS item_ref FROM execution_requests r "
-             "JOIN items i ON i.id=r.item_id JOIN projects p ON p.id=i.project_id WHERE i.project_id=?")
+             "JOIN items i ON i.id=r.item_id JOIN projects p ON p.id=i.project_id "
+             f"WHERE i.project_id=? AND {items.task_sql('i')}")
     params: list = [project_id]
     if user_id is not None:
         query += ' AND r.user_id=?'
@@ -351,7 +362,7 @@ def list_for_project(conn, project_id: int, user_id: int | None, limit: int = 10
 
 def poll(conn, project_id: int, user_id: int, *, after_item_id: int = 0, limit: int = 100):
     ids = conn.execute(
-        'SELECT i.id FROM items i WHERE i.project_id=? AND i.id>? AND '
+        f'SELECT i.id FROM items i WHERE i.project_id=? AND i.id>? AND {items.task_sql("i")} AND '
         '(i.assignee_id=? OR EXISTS(SELECT 1 FROM execution_requests r WHERE r.item_id=i.id AND r.user_id=?)) '
         'ORDER BY i.id LIMIT ?', (project_id,after_item_id,user_id,user_id,limit),
     ).fetchall()

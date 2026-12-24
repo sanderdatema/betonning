@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from . import items as items_repo
 from . import states as states_repo
 from . import project_template, model_classes
 
@@ -92,6 +93,7 @@ def with_todo_or_backlog(conn: sqlite3.Connection) -> set[int]:
                 SELECT 1 FROM items i
                 JOIN states s ON s.id = i.state_id
                 WHERE i.project_id = p.id AND i.archived_at IS NULL
+                  AND {items_repo.task_sql("i")}
                   AND s.name COLLATE NOCASE IN ('todo', 'backlog')
                   AND {states_repo.state_open_sql('s')}
             )""",
@@ -149,7 +151,7 @@ def backfill_untriage(conn: sqlite3.Connection, project_id: int) -> int:
     mag afgeronde tickets niet opnieuw laten triagen en heropenen."""
     cur = conn.execute(
         "UPDATE items SET triaged_at = NULL, triage_attempts = 0, triage_error_at = NULL "
-        "WHERE project_id = ? AND archived_at IS NULL "
+        f"WHERE project_id = ? AND archived_at IS NULL AND {items_repo.task_sql()} "
         "  AND (state_id IS NULL OR state_id NOT IN ("
         "        SELECT id FROM states WHERE project_id = ? AND "
         f"{states_repo.state_closed_sql('states')}))",
@@ -164,6 +166,7 @@ def backfill_uncompiled(conn: sqlite3.Connection, project_id: int) -> int:
         f"""SELECT i.id FROM items i JOIN states s ON s.id=i.state_id
             JOIN projects p ON p.id=i.project_id
             WHERE i.project_id=? AND i.archived_at IS NULL AND p.archived_at IS NULL
+              AND {items_repo.task_sql("i")}
               AND p.wiki_compile_enabled=1 AND {states_repo.state_closed_sql('s')}""",
         (project_id,),
     ).fetchall()

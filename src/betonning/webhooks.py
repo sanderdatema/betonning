@@ -432,11 +432,11 @@ def fanout(
     recipients: set[int] = set()
     if item_id is not None:
         item = conn.execute(
-            "SELECT assignee_id, project_id FROM items WHERE id = ?", (item_id,)
+            "SELECT assignee_id, project_id, item_type FROM items WHERE id = ?", (item_id,)
         ).fetchone()
         if item is not None:
             project_id = item["project_id"]
-            if item["assignee_id"] is not None and not directed:
+            if items_repo.is_task(item) and item["assignee_id"] is not None and not directed:
                 recipients.add(item["assignee_id"])
             # BETON-293: de VÓRIGE assignee hoorde tot nu toe nooit dat het ticket
             # bij hem weg was — en kon dus doorwerken aan iets dat niet meer van
@@ -718,14 +718,14 @@ def build_payload(conn: sqlite3.Connection, event: sqlite3.Row) -> dict:
 def build_agent_policy(conn: sqlite3.Connection, item: sqlite3.Row | None) -> dict:
     """Bepaal wat een agent op basis van de huidige state mag doen."""
     state_name = None
-    blocks_work = False
+    blocks_work = item is not None and not items_repo.is_task(item)
     if item is not None and item["state_id"] is not None:
         state = conn.execute(
             "SELECT name, blocks_work FROM states WHERE id = ?", (item["state_id"],)
         ).fetchone()
         if state is not None:
             state_name = state["name"]
-            blocks_work = bool(state["blocks_work"])
+            blocks_work = blocks_work or bool(state["blocks_work"])
     return {
         "state": state_name,
         "work_allowed": not blocks_work,
@@ -826,7 +826,7 @@ def build_trigger(
     handle = user["handle"]
     if handle in mentions_mod.parse(excerpt):
         trigger_type = "mention"
-    elif item["assignee_id"] == user["id"]:
+    elif items_repo.is_task(item) and item["assignee_id"] == user["id"]:
         trigger_type = "assigned"
     elif handle in prior_participants(conn, item_id):
         trigger_type = "participant"
@@ -1247,7 +1247,11 @@ def build_instructions(
     # afleiding en gaat daarom vóórop — zie `_ownership_action`.
     action: str | None
     ownership = _ownership_action(trigger, event_type, is_assignee, work_allowed)
-    if ownership is not None:
+    if ownership == "stand_down":
+        action = ownership
+    elif item.get("item_type") == "guardrail" or access_level == "none":
+        action = "none"
+    elif ownership is not None:
         action = ownership
     elif only_reading or ttype == "subscribe_all":
         action = "none"
@@ -1439,6 +1443,7 @@ _DELIVERY_ITEM_FIELDS = (
     "assignee",
     "labels",
     "has_plan",
+    "item_type",
 )
 
 

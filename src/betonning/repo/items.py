@@ -24,6 +24,14 @@ from ..mentions import parse as parse_mentions
 from ..models import PRIORITIES, WORKLOADS  # noqa: F401 — BETON-327: één bron
 
 
+def is_task(row: sqlite3.Row | None) -> bool:
+    return row is not None and row["item_type"] == "task"
+
+
+def task_sql(alias: str = "items") -> str:
+    return f"{alias}.item_type = 'task'"
+
+
 def parse_ref(ref: str) -> tuple[str, int]:
     """Splits "SOS-42" in ("SOS", 42). Raise ValueError bij onzin."""
     m = re.fullmatch(r"(.+)-(\d+)", ref.strip())
@@ -97,6 +105,8 @@ def triage_assign_pending(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
     (BETON-287). Dezelfde voorwaarden als `triage_worker.find_assigned_to_triage`,
     zonder debounce en zonder de project/slot-poorten: voor de UI-regel en voor
     de answer-eval telt het moment van de menselijke actie, niet de pollronde."""
+    if not is_task(row):
+        return False
     triage = conn.execute("SELECT id, handle FROM users WHERE handle = 'triage'").fetchone()
     if (
         triage is None
@@ -158,8 +168,8 @@ def serialize(
     parent_ref = None
     if row["parent_id"] is not None:
         pr = conn.execute(
-            """SELECT p.key AS key, i.seq AS seq FROM items i
-               JOIN projects p ON p.id = i.project_id WHERE i.id = ?""",
+            f"""SELECT p.key AS key, i.seq AS seq FROM items i
+                JOIN projects p ON p.id = i.project_id WHERE i.id = ? AND {task_sql("i")}""",
             (row["parent_id"],),
         ).fetchone()
         if pr:
@@ -260,7 +270,9 @@ def serialize(
         "guardrail_scope": guardrails_repo.scope_labels(conn, row["id"]),
         "guardrail_scope_kind": row["guardrail_scope_kind"],
         "guardrail_origin_ref": row["guardrail_origin_ref"],
-        "guardrail_status": guardrails_repo.status(row, has_proposal=guardrail_proposal is not None),
+        "guardrail_status": guardrails_repo.status(
+            row, has_proposal=guardrail_proposal is not None
+        ),
         "has_guardrail": guardrails_repo.is_active(row),
         "guardrail_proposal": guardrail_proposal,
         # BETON-369: volgt de aanroepende user dit item expliciet? Alleen in de
@@ -282,6 +294,7 @@ def _to_compact(m: dict) -> dict:
     """
     return {
         "ref": m["ref"],
+        "item_type": m["item_type"],
         "title": m["title"],
         "state": m["state"],
         "priority": m["priority"],
@@ -342,8 +355,9 @@ def children_counts(conn: sqlite3.Connection, parent_id: int) -> tuple[int, int]
     row = conn.execute(
         f"""SELECT COUNT(*) AS total,
                   SUM(CASE WHEN {states_repo.state_closed_sql('st')} THEN 1 ELSE 0 END) AS done
-           FROM items i LEFT JOIN states st ON st.id = i.state_id
-           WHERE i.parent_id = ? AND i.archived_at IS NULL""",
+           FROM items i JOIN items parent ON parent.id = i.parent_id AND {task_sql("parent")}
+           LEFT JOIN states st ON st.id = i.state_id
+           WHERE i.parent_id = ? AND i.archived_at IS NULL AND {task_sql("i")}""",
         (parent_id,),
     ).fetchone()
     return int(row["done"] or 0), int(row["total"] or 0)
@@ -359,8 +373,9 @@ def _children_counts_bulk(
     rows = conn.execute(
         f"""SELECT i.parent_id AS pid, COUNT(*) AS total,
                    SUM(CASE WHEN {states_repo.state_closed_sql('st')} THEN 1 ELSE 0 END) AS done
-            FROM items i LEFT JOIN states st ON st.id = i.state_id
-            WHERE i.parent_id IN ({placeholders}) AND i.archived_at IS NULL
+            FROM items i JOIN items parent ON parent.id = i.parent_id AND {task_sql("parent")}
+            LEFT JOIN states st ON st.id = i.state_id
+            WHERE i.parent_id IN ({placeholders}) AND i.archived_at IS NULL AND {task_sql("i")}
             GROUP BY i.parent_id""",
         parent_ids,
     ).fetchall()
@@ -431,7 +446,7 @@ def _relations_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> dict[int, 
             FROM relations r
             JOIN items i ON i.id = r.related_item_id
             JOIN projects p ON p.id = i.project_id
-            WHERE r.item_id IN ({placeholders})""",
+            WHERE r.item_id IN ({placeholders}) AND (r.type = 'relates_to' OR {task_sql("i")})""",
         item_ids,
     ).fetchall():
         bucket = out.setdefault(r["src"], {t: [] for t in RELATION_VERBS})
@@ -442,7 +457,7 @@ def _relations_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> dict[int, 
             FROM relations r
             JOIN items i ON i.id = r.item_id
             JOIN projects p ON p.id = i.project_id
-            WHERE r.related_item_id IN ({placeholders})""",
+            WHERE r.related_item_id IN ({placeholders}) AND (r.type = 'relates_to' OR {task_sql("i")})""",
         item_ids,
     ).fetchall():
         bucket = out.setdefault(r["src"], {t: [] for t in RELATION_VERBS})
@@ -491,8 +506,10 @@ def work_signals_bulk(
         for row in conn.execute(
             f"SELECT r.related_item_id, p.key || '-' || b.seq AS ref FROM relations r "
             "JOIN items b ON b.id=r.item_id JOIN projects p ON p.id=b.project_id "
+            f"JOIN items target ON target.id=r.related_item_id AND {task_sql('target')} "
             "LEFT JOIN states s ON s.id=b.state_id "
             f"WHERE r.related_item_id IN ({marks}) AND r.type='blocks' "
+            f"AND {task_sql('b')} "
             "AND b.archived_at IS NULL AND p.archived_at IS NULL "
             "AND (s.grp IS NULL OR s.grp NOT IN ('completed','cancelled')) ORDER BY b.id", ids,
         ):
@@ -510,7 +527,7 @@ def work_signals_bulk(
             "FROM items i LEFT JOIN states s ON s.id=i.state_id "
             "LEFT JOIN execution_requests e ON e.rowid=(SELECT MAX(latest.rowid) "
             "FROM execution_requests latest WHERE latest.item_id=i.id) "
-            f"WHERE i.id IN ({marks})", ids,
+            f"WHERE i.id IN ({marks}) AND {task_sql('i')}", ids,
         ):
             signals[row['item_id']]['closed'] = row['grp'] in ('completed', 'cancelled')
             if row['status']:
@@ -544,6 +561,7 @@ def _compact_rows(
         _to_compact(
             {
                 "ref": f"{r['pkey']}-{r['seq']}",
+                "item_type": r["item_type"],
                 "title": r["title"],
                 "state": r["state"],
                 "priority": r["priority"],
@@ -601,6 +619,7 @@ def list_assigned_open(
     placeholders = _in_clause(ids)
     rows = conn.execute(
         f"""SELECT i.id AS id, i.seq AS seq, i.title AS title, i.priority AS priority,
+                  i.item_type,
                   i.workload AS workload, i.progress_percent AS progress_percent,
                   ({guardrail_active_sql("i")}) AS has_guardrail,
                   ({GUARDRAIL_PROPOSAL_EXISTS.format(a="i")}) AS has_guardrail_proposal,
@@ -617,8 +636,9 @@ def list_assigned_open(
            LEFT JOIN milestones m ON m.id = i.milestone_id
            LEFT JOIN users a ON a.id = i.assignee_id
            LEFT JOIN users tester ON tester.id = i.human_test_by_id
-           LEFT JOIN items parent_i ON parent_i.id = i.parent_id
+           LEFT JOIN items parent_i ON parent_i.id = i.parent_id AND {task_sql('parent_i')}
            WHERE i.assignee_id IN ({placeholders}) AND i.archived_at IS NULL
+             AND {task_sql('i')}
              AND {LIVE_PROJECT}
              AND {states_repo.state_open_sql('s')}
            ORDER BY p.key, i.seq""",
@@ -848,7 +868,7 @@ def guardrail_active_sql(alias: str = "items") -> str:
 # parent is een 400 bij het zetten, api/items.py:_resolve_parent_id), dus geen
 # aparte project-key-lookup nodig: `pkey` geldt voor beide.
 _COMPACT_SELECT = (
-    "SELECT DISTINCT items.id AS id, items.seq AS seq, items.title AS title, "
+    "SELECT DISTINCT items.id AS id, items.seq AS seq, items.title AS title, items.item_type, "
     # BETON-420: op de kaart alleen de boolean, berekend uit de item-rij zelf —
     # nul extra query's, geen bulk-helper nodig. De tekst hoort niet in het
     # list-pad.
@@ -869,7 +889,7 @@ _COMPACT_SELECT = (
     "LEFT JOIN milestones ms ON ms.id = items.milestone_id "
     "LEFT JOIN users u ON u.id = items.assignee_id "
     "LEFT JOIN users tester ON tester.id = items.human_test_by_id "
-    "LEFT JOIN items parent_i ON parent_i.id = items.parent_id"
+    f"LEFT JOIN items parent_i ON parent_i.id = items.parent_id AND {task_sql('parent_i')}"
 )
 
 # Zelfde MAX-expressie als elders (_compact_rows / triage_worker._LAST_ACTIVITY_SQL):
@@ -990,7 +1010,7 @@ def list_items(
         """JOIN-fragmenten, WHERE-clausules en params voor alle filters behalve
         de tekst/ref-query zelf — gedeeld door het ref-pad en het FTS/substring-pad."""
         sql: list[str] = []
-        where = ["items.project_id = ?"]
+        where = ["items.project_id = ?", task_sql()]
         params: list = [project_id]
 
         if not include_archived:
@@ -1112,7 +1132,7 @@ def state_counts(
     items-call zelf blijft ongewijzigd van vorm. Items zonder state (of in
     een archiefstate zonder naam) tellen niet mee — de UI kent alleen
     kolommen met een echte state-naam."""
-    where = ["items.project_id = ?", "items.state_id IS NOT NULL"]
+    where = ["items.project_id = ?", "items.state_id IS NOT NULL", task_sql()]
     params: list = [project_id]
     if not include_archived:
         where.append("items.archived_at IS NULL")
@@ -1425,7 +1445,9 @@ def _dedup_rows(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
 
 def children(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM items WHERE parent_id = ? ORDER BY seq", (item_id,)
+        f"""SELECT i.* FROM items i
+            JOIN items parent ON parent.id = i.parent_id AND {task_sql("parent")}
+            WHERE i.parent_id = ? AND {task_sql("i")} ORDER BY i.seq""", (item_id,),
     ).fetchall()
 
 
@@ -1509,13 +1531,13 @@ def reactivate_deferred(conn: sqlite3.Connection, now: str | None = None) -> lis
     if now is None:
         rows = conn.execute(
             "SELECT id, project_id, state_id, deferred_until, deferred_from_state_id "
-            "FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL "
+            f"FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL AND {task_sql()} "
             "AND deferred_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
         ).fetchall()
     else:
         rows = conn.execute(
             "SELECT id, project_id, state_id, deferred_until, deferred_from_state_id "
-            "FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL "
+            f"FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL AND {task_sql()} "
             "AND deferred_until <= ?",
             (now,),
         ).fetchall()

@@ -89,7 +89,7 @@ def resolve_targets(
                 row = items_repo.get_by_ref(conn, ref)
             except ValueError:
                 raise ValueError(outbound("commands.invalid_ref", ref=repr(ref))) from None
-            if row is None:
+            if not items_repo.is_task(row):
                 raise ValueError(outbound('commands.resolve_targets.1', p0=(ref)))
             if row["project_id"] != project_id:
                 raise ValueError(outbound('commands.resolve_targets.2', p0=(ref)))
@@ -98,7 +98,7 @@ def resolve_targets(
 
     filt = selector.get("filter") or {}
     sql = ["SELECT items.* FROM items"]
-    where = ["items.project_id = ?"]
+    where = ["items.project_id = ?", items_repo.task_sql()]
     params: list = [project_id]
     needs_states_join = False
 
@@ -209,7 +209,8 @@ def validate(conn: sqlite3.Connection, command: Command) -> list[str]:
         target_ref = command.params.get("target_ref")
         if rel_type not in relations_repo.NORMALIZE or rel_type in ("prefer_before", "prefer_after"):
             errors.append(outbound('commands.validate.13', p0=(rel_type)))
-        if not target_ref or items_repo.get_by_ref(conn, target_ref) is None:
+        target = items_repo.get_by_ref(conn, target_ref) if target_ref else None
+        if not items_repo.is_task(target):
             errors.append(outbound('commands.validate.14', p0=(target_ref)))
 
     return errors

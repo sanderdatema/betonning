@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from . import items as items_repo
 from . import states as states_repo
 from ..db import today as db_today
 
@@ -48,6 +49,7 @@ def _progress_bulk(
                   SUM(CASE WHEN {states_repo.state_closed_sql('st')} THEN 1 ELSE 0 END) AS done
            FROM items i LEFT JOIN states st ON st.id = i.state_id
            WHERE i.milestone_id IS NOT NULL AND i.archived_at IS NULL
+             AND {items_repo.task_sql("i")}
              AND i.project_id = ?
            GROUP BY i.milestone_id""",
         (project_id,),

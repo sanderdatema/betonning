@@ -101,6 +101,7 @@ def _resolve_parent_id(
         parent = None
     if parent is None:
         raise HTTPException(status_code=400, detail=f"Onbekend parent-item: {ref}")
+    _require_task_mutation(parent)
     if parent["project_id"] != project_id:
         raise HTTPException(
             status_code=400, detail=f"Parent {ref} hoort bij een ander project"
@@ -1038,6 +1039,9 @@ def add_relation(
 ) -> dict:
     item = _require_item(conn, ref)
     target = _require_item(conn, body.target)
+    if body.type != "relates_to":
+        _require_task_mutation(item)
+        _require_task_mutation(target)
     if target["id"] == item["id"]:
         raise HTTPException(
             status_code=400, detail="Item kan niet naar zichzelf verwijzen"
