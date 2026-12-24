@@ -9,3 +9,5 @@ WHEN TO USE: A human decision, explicit test checkpoint or session handoff is ne
 
 ## Pitfalls and completion
 When `human_test_pending` is true, stop the sequence until human approval. Do not manually reverse a question's automatic reassignment. Check existing questions before requesting another session handoff; avoid duplicates.
+
+If another session must continue, first check open questions. Reuse an existing handoff. Otherwise call `request_session_handoff` with the human @handle in `question_md`, the destination in `target`, the reason and a self-contained prompt. Never repeat an unchanged request.

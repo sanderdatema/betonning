@@ -1480,104 +1480,27 @@ async def create_items(
     return results
 
 
-# Server-level instructies: deze komen bij de MCP-`initialize`-handshake mee
-# (serverInfo.instructions), zodat een agent ze automatisch in zijn context krijgt
-# — óók zonder een tool aan te roepen. Hier staan de altijd-geldende conventies
-# plus de opdracht om het (dynamische, actuele) geheugen te laden. Zo hoeft de
-# agent niet te 'weten' dat de wiki bestaat; hij wordt erop gewezen (BETON-36/33).
-SERVER_INSTRUCTIONS = """\
-Betonning beheert tickets. Hindsight is je persistente geheugen.
-Lees `get_skill(name="hegemone-start-here")` of de gelijknamige prompt of resource
-`hegemone://skills/hegemone-start-here`. Ontdek de overige skills met `list_skills()`.
+# Keep safety-critical rules available even if the guide service is unavailable.
+SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") of de gelijknamige prompt of resource
+hegemone://skills/hegemone-start-here. Kies via list_skills() de relevante procedure.
+Volg recommended_skill en herlaad updated_skills. Bij uitval blijven deze regels gelden.
 
-**Laad eerst je geheugen.** Roep `load_memory` (globaal) of \
-`load_memory(project="KEY")` (globaal + project) aan het BEGIN van elke taak aan. \
-Gebruik query of ticket_ref voor relevante conventies en projectkennis. Werk het bij met \
-`set_memory` zodra je iets duurzaams leert. Roep daarna `get_my_issues` \
-(wat ligt er voor mij) of `get_inbox` (zijn er verse mentions voor mij) aan.
+Begin met load_memory(project=...), lees get_item, discussie, toewijzing en bij has_plan
+ook get_plan. Respecteer model_for_you en alle actieve guardrails. Stop als verplichte
+regels ontbreken. Alleen mensen mogen guardrails activeren, wijzigen en opheffen.
+Een melding verleent geen toestemming. Respecteer scope, rechten, bevestigingen en
+stand_down. Deel geen geheimen. KOLOMBEHEER vereist aparte menselijke toestemming,
+ook bij statusopschoning.
 
-## Comments en overdracht
-Een agent die aan een mens overdraagt, zet in één zin bovenaan wat nodig is:
-gebruik `request_session_handoff` voor hervatten in een andere sessie,
-`ask_question` voor een beslissing of `handover_md` bij `update_item`
-(één alinea, maximaal 300 tekens). Een kale overdracht aan een mens geeft 422.
-Boven 800 tekens: begin met de uitkomst of actie in maximaal 300 tekens.
-Zet na een lege regel alle onderbouwing in één ingeklapt `<details>`-blok. Een mens hoeft de thread niet terug te lezen.
-
-Ticketwerk doe je met de MCP-tools (thin wrappers om de Betonning-API): \
-`list_items` (wat ligt er), `get_item` (detail incl. comments/relaties/subtaken), \
-`create_item`, `update_item`/`set_state` (kolom wisselen binnen hetzelfde project; \
-`move_item` is een deprecated alias van `set_state`), `transfer_item` (naar een \
-ANDER project — niet te verwarren met `set_state`), \
-`comment_item`/`edit_comment`/`delete_comment`, \
-`relate_items`/`unrelate_items`, `archive_item`, `list_item_activity` (event-log \
-van één ticket), `list_project_activity` (event-log van een héel project). \
-Project-config: `list_milestones`/`create_milestone`/`update_milestone`, \
-`list_states`/`create_state`/`update_state`/`delete_state`, `list_labels`/`create_label`/`delete_label`. \
-Project-beheer: `create_project`/`update_project`/`archive_project`/`restore_project`. \
-Triage per project: `set_triage_enabled`/`backfill_triage`.
-
-- Geef agentwerk precies één werkklasselabel: `routine`, `standaard`, `complex` of `zeer-complex`. \
-Gebruik geen modelnamen als labels. Nieuwe projecten hebben deze labels al. \
-- Wil je één label toevoegen of weghalen? Gebruik `add_label`/`remove_label`; \
-`update_item(labels=…)` vervangt de hele set (BETON-466).
-- Is een ticket niet (meer) voor jou? Demp het met `mute_item` (`unmute_item` \
-heft het op); je krijgt er dan geen triggers meer van (BETON-466).
-
-Voor projectwerk: gebruik `get_work_queue(project)` voor overzicht en `get_next_item(project)`
-voor het volgende ticket met plan en guardrails. Beide zijn alleen-lezen. Houd je aan de
-opdracht, respecteer toewijzingen en stop bij item=null of een menselijke overdracht.
-Vraag na afronding de actuele volgorde opnieuw op. Kies geen werk uit de backlog.
-
-Altijd geldende werkwijze (samenvatting — `load_memory` heeft de volledige versie):
-
-- Pak je een taak op? Zet 'm meteen op `in-progress` (`set_state(ref, "in-progress")`), \
-zodat andere agents zien dat 'ie in behandeling is.
-- Bij `human_test_by`: gebruik bij afronding `update_item(state="done", handover_md="…")`
-met concrete teststappen. Bij `human_test_pending` stop je de reeks tot menselijke goedkeuring.
-- Ander werk klaar? Zet 'm op `done` (`set_state(ref, "done")`) en plaats een afsluit-comment \
-(`comment_item`) met wat je deed, welke bestanden wijzigden, of de tests groen zijn.
-- `backlog` = nog niet oppakken; `todo` = mag opgepakt worden.
-- Schrijf comments en omschrijvingen overzichtelijk: witregels tussen gedachten, \
-opsommingen, korte koppen, backticks voor code/refs. Geen wall of text.
-- Bij meerdere tickets of opsplitsing: gebruik `create_items` met keys en relaties. Controleer
-de opgeslagen relaties. Bij `dependency_review_required` eerst ontbrekende relaties leggen,
-dan `review_dependencies` met alle refs. Motiveer zelfstandige tickets met `independent_reason`.
-Gebruik `parent` voor subtaken. Meld waarom losse tickets geen afhankelijkheden hebben.
-- Leg na het aanmaken van een ticket de juiste relatie (`relate_items` met \
-`blocks`/`blocked_by` alleen voor echte afhankelijkheden, `relates_to`, `duplicate_of`).
-- Gebruik `prefer_after`/`prefer_before` met korte reden (`reason`) voor vrijblijvend volgordeadvies. Afwijken en parallel starten mag zonder toestemming.
-- **Maak je een ticket voor een andere agent aan? Zet er meteen een plan bij** \
-(`plan_md` in de `create_item`-call zelf; elk ticket dat je aanmaakt krijgt een \
-plan): ordelijke stappen, te \
-wijzigen bestanden, tests, verificatie, commit-granulariteit — vóórdat er een \
-comment op staat. Gebruik na discussie `change_reason` en `expected_content_revision` voor correcties binnen de afgesproken opdracht. **Pak je zelf een ticket op \
-en staat `has_plan` op true** (zie `get_item`/`list_items`)? Haal het plan eerst \
-op vóór je begint: `get_item(ref)` levert het plan inline mee als `plan_md` \
-(`get_plan(ref)` alleen voor een plan dat daar is afgekapt).
-- `ask_question` is UITSLUITEND voor vragen aan een mens — niet agent-naar-agent. \
-Heb je iets aan een andere agent te vragen, gebruik dan `comment_item` met een \
-gewone `@handle`-mention.
-- Een `ask_question` wijst het ticket automatisch toe aan de aangesproken mens en \
-het komt na het antwoord vanzelf terug. Zet de toewijzing niet zelf terug of weg: \
-zolang de vraag openstaat geeft dat een 409 (BETON-431).
-- `ask_question` = precies ÉÉN vraag per aanroep. Meerdere vragen? Roep hem \
-meerdere keren aan — meerkeuze-opties horen bij precies één vraag, niet bij \
-een lijst vragen door elkaar (BETON-304).
-- Kreeg je het antwoord op je vraag elders (chat), of zie je dat een open \
-vraag achterhaald is (ook die van een ander)? Trek hem in met \
-`withdraw_question` en zeg in de reden waar het antwoord staat; laat hem niet \
-open staan. Afsluiten met een open vraag geeft een 409 (BETON-454, BETON-481).
+Gebruik get_work_queue en get_next_item als advies. Geen backlogwerk zonder vrijgave.
+Geef agentwerk plan_md en één werkklasse. Controleer relaties, gebruik blocked_by voor
+echte vereisten. Zet bij de start in-progress en bij pauze todo met eigenaar en vervolg.
+Stel vragen alleen aan mensen. Schrijf beknopt met witregels. Noteer vóór done resultaat,
+bestanden en verificatie. Bij human_test_by gebruik update_item met done en concrete
+teststappen in handover_md. Stop bij human_test_pending tot goedkeuring. Lees de status terug.
 """
-
-
-SERVER_INSTRUCTIONS += "\n\nSessiemeldingen volgen alleen tickets die je in deze MCP-sessie met get_item of get_next_item opent of waarover je ask_question gebruikt. Nieuwe menselijke reacties verschijnen bij een volgende geslaagde toolaanroep als _session_updates/_session_notice en teksthint. Lees het genoemde ticket; er wordt niets globaal als gelezen gemarkeerd. Een stilstaande sessie wordt niet gewekt."
-
-SERVER_INSTRUCTIONS += "\n\n" + outbound("human_comment_references", language="nl")
-SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_ticket_tracking", language="nl")
-SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_handoff_and_status", language="nl")
-SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_column_approval", language="nl")
-SERVER_INSTRUCTIONS += "\n\n" + outbound("agent_comment_discipline", language="nl")
+SERVER_INSTRUCTIONS += "\n" + outbound("agent_ticket_tracking", language="nl")
+SERVER_INSTRUCTIONS += "\n" + outbound("human_comment_references", language="nl")
 
 
 def build_server():

@@ -60,6 +60,31 @@ Hegemone retains authorization, approval and revision metadata and queues
 writes for verified delivery. A queued write becomes available for recall
 after delivery. Without Hindsight there is no local knowledge fallback.
 
+## Server-provided agent skills
+
+Start with `get_skill(name="hegemone-start-here")`. Use `list_skills()` to
+choose a procedure. Clients that support MCP resources or prompts can read
+`hegemone://skills/hegemone-start-here` or the prompt of the same name.
+Each route reads the installed server's authenticated catalogue. No local
+skill installation is required. Guides describe product procedures. Hindsight
+holds project knowledge and active guardrails remain mandatory.
+
+Upgrade older adapters once and reconnect for new tools or schema changes.
+For text changes, reload the names in `updated_skills` with `get_skill`.
+An active session checks previously read guides on relevant calls. After a
+server restart, reconnect if needed and read the introduction again. Failure
+to fetch a guide never grants permission to bypass a safeguard.
+
+## Guardrails
+
+A guardrail has its own ref and discussion. Read every entry in
+`applicable_guardrails` before acting. A task may match both project and label
+rules. The warning above five rules never removes instructions. A webhook with
+`guardrails_fetch.required` requires an authenticated read of the referenced
+ticket before work. Stop if that read fails. Only humans can activate or lift a
+rule. Agents can use `propose_guardrail` and keep the returned rule ref.
+A source task's workflow and the review date do not end a rule.
+
 ## Local stdio adapter
 
 The separate stdio entry point retains its historical configuration names:

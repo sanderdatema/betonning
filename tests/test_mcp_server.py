@@ -966,6 +966,8 @@ def test_server_advertises_conventions_via_instructions():
     assert "load_memory" in instr
     assert "in-progress" in instr
     assert "witregel" in instr
+    assert "get_skill" in instr and "hegemone-start-here" in instr
+    assert len(instr) <= 2000
     assert "KOLOMBEHEER" in instr
     assert mcp_server.outbound("agent_ticket_tracking", language="nl") in instr
     assert "statusopschoning" in instr
