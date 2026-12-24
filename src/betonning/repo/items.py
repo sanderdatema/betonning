@@ -8,6 +8,7 @@ import sqlite3
 from typing import NotRequired, TypedDict
 from collections.abc import Callable
 
+from . import access
 from . import comments as comments_repo
 from . import events as events_repo
 from . import follows as follows_repo
@@ -1426,6 +1427,27 @@ def children(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM items WHERE parent_id = ? ORDER BY seq", (item_id,)
     ).fetchall()
+
+
+def last_assigned_agent(conn: sqlite3.Connection, item: sqlite3.Row) -> sqlite3.Row | None:
+    """Find the most recently assigned active agent with assignment access."""
+    candidates = conn.execute(
+        """SELECT u.* FROM events e
+           JOIN users u ON u.handle IN (
+               json_extract(e.payload, '$.assignee.from'),
+               json_extract(e.payload, '$.assignee.to'),
+               CASE WHEN json_type(e.payload, '$.assignee') = 'text'
+                    THEN json_extract(e.payload, '$.assignee') END
+           )
+           WHERE e.item_id = ? AND e.type = 'item.updated'
+             AND u.kind = 'agent' AND u.active = 1
+           ORDER BY e.id DESC, (u.handle = json_extract(e.payload, '$.assignee.from'))""",
+        (item["id"],),
+    )
+    return next(
+        (agent for agent in candidates if access.effective_level(conn, item["project_id"], agent) == "assign"),
+        None,
+    )
 
 
 def default_active_state_id(conn: sqlite3.Connection, project_id: int) -> int | None:

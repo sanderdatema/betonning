@@ -180,12 +180,68 @@ def test_agent_can_comment_on_backlog_item(client, auth, conn, project):
     assert r.status_code == 201
 
 
-def test_human_can_comment_on_done_item(client, auth, project):
+@pytest.mark.parametrize("closed_state", ["done", "cancelled"])
+def test_human_comment_reopens_and_restores_agent(client, auth, conn, project, closed_state):
+    from betonning.repo import users as users_repo
+
+    users_repo.create(
+        conn, handle="worker", display_name="Worker", kind="agent",
+        webhook_url="https://worker.example.com/events", webhook_secret="fixture-secret",
+    )
+    item_url = "/api/v1/items/SOS-1"
+    assert client.patch(item_url, json={"assignee": "worker"}, headers=auth).status_code == 200
+    closed = client.patch(
+        item_url, json={"state": closed_state, "assignee": "person"}, headers=auth
+    )
+    assert closed.status_code == 200
+
+    response = client.post(f"{item_url}/comments", json={"body_md": "Please revisit this."}, headers=auth)
+    assert response.status_code == 201
+    detail = client.get(item_url, headers=auth).json()
+    assert detail["state"] == "todo"
+    assert detail["assignee"] == "worker"
+    assert detail["completed_at"] is None
+
+    reopen, comment = client.get(f"{item_url}/activity", headers=auth).json()[-2:]
+    assert reopen["type"] == "item.updated"
+    assert reopen["payload"] == {
+        "state": {"from": closed_state, "to": "todo"},
+        "assignee": {"from": "person", "to": "worker"},
+    }
+    assert comment["type"] == "comment.created"
+    deliveries = conn.execute(
+        "SELECT d.event_id FROM webhook_deliveries d JOIN users u ON u.id = d.user_id "
+        "WHERE u.handle = 'worker' AND d.event_id IN (?, ?)",
+        (reopen["id"], comment["id"]),
+    ).fetchall()
+    assert [row["event_id"] for row in deliveries] == [comment["id"]]
+
+
+def test_human_comment_reopens_into_renamed_todo_without_assignment(client, auth, project):
+    assert client.patch(
+        "/api/v1/projects/SOS/states/todo", json={"name": "ready"}, headers=auth
+    ).status_code == 200
     client.patch("/api/v1/items/SOS-1", json={"state": "done"}, headers=auth)
     r = client.post(
         "/api/v1/items/SOS-1/comments", json={"body_md": "toch nog iets"}, headers=auth
     )
     assert r.status_code == 201
+    detail = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert detail["state"] == "ready"
+    assert detail["assignee"] is None
+
+
+def test_human_comment_does_not_resume_a_deferred_item(client, auth, project):
+    client.patch(
+        "/api/v1/items/SOS-1", json={"deferred_until": "2999-01-01"}, headers=auth
+    )
+    response = client.post(
+        "/api/v1/items/SOS-1/comments", json={"body_md": "A note for later."}, headers=auth
+    )
+    assert response.status_code == 201
+    detail = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert detail["state"] == "deferred"
+    assert detail["deferred_until"] == "2999-01-01"
 
 
 def test_closing_agent_may_still_place_one_comment(client, conn, project):

@@ -1250,6 +1250,41 @@ def _may_still_close_comment(conn: sqlite3.Connection, item_id: int, user_id: in
     return already_commented is None
 
 
+def _reopen_for_human_comment(
+    conn: sqlite3.Connection, item: sqlite3.Row, actor_id: int
+) -> None:
+    if item["archived_at"] is not None:
+        return
+    target = states_repo.reopen_transition(conn, item["project_id"], item["state_id"])
+    if target is None:
+        return
+
+    fields = {"state_id": target["id"]}
+    payload = {"state": {"from": target["old_name"], "to": target["name"]}}
+    if item["deferred_until"] is not None:
+        fields["deferred_until"] = None
+        fields["deferred_from_state_id"] = None
+        payload["deferred_until"] = {"from": item["deferred_until"], "to": None}
+
+    assignee = (
+        users_repo.get(conn, item["assignee_id"]) if item["assignee_id"] is not None else None
+    )
+    if assignee is None or assignee["kind"] != "agent":
+        agent = items_repo.last_assigned_agent(conn, item)
+        if agent is not None and not question_assign.blocks_reassign(conn, item, None, agent["id"]):
+            fields["assignee_id"] = agent["id"]
+            payload["assignee"] = {
+                "from": assignee["handle"] if assignee else None,
+                "to": agent["handle"],
+            }
+
+    items_repo.update(conn, item["id"], fields)
+    # De reactie zelf verzorgt de notificatie, met de gebruikelijke mentionrouting.
+    events_repo.record(
+        conn, type="item.updated", item_id=item["id"], actor_id=actor_id, payload=payload
+    )
+
+
 @router.post("/items/{ref}/comments", status_code=201)
 def add_comment(
     ref: str,
@@ -1304,13 +1339,17 @@ def add_comment(
     # tekst van dezelfde auteur binnen ~10s → geef de bestaande comment terug,
     # zonder nieuwe row/event/fanout. Vragen slaan we niet dedup — een vraag is
     # bewust, en een tweede identieke vraag kan een echte heropening zijn.
-    if body.kind == "comment":
-        dup = comments_repo.recent_duplicate(
-            conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
-        )
-        if dup is not None:
-            return comments_repo.serialize(conn, dup)
     with db_module.transaction(conn):
+        if body.kind == "comment":
+            if user["kind"] == "human":
+                item = _require_item(conn, ref)
+            dup = comments_repo.recent_duplicate(
+                conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
+            )
+            if dup is not None:
+                return comments_repo.serialize(conn, dup)
+            if user["kind"] == "human":
+                _reopen_for_human_comment(conn, item, user["id"])
         if body.kind == "comment" and user["kind"] == "agent":
             latest = comments_repo.latest_for_item(conn, item["id"])
             if latest and latest["id"] != body.reviewed_comment_id:

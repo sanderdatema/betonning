@@ -91,6 +91,20 @@ def get_by_name(conn: sqlite3.Connection, project_id: int, name: str) -> sqlite3
     ).fetchone()
 
 
+def reopen_transition(
+    conn: sqlite3.Connection, project_id: int, state_id: int | None
+) -> sqlite3.Row | None:
+    """Find a working todo column, including when the project has renamed it."""
+    return conn.execute(
+        "SELECT source.name AS old_name, target.id, target.name FROM states source "
+        "JOIN states target ON target.project_id = source.project_id "
+        f"WHERE source.project_id = ? AND source.id = ? AND {state_closed_sql('source')} "
+        "AND target.grp = 'unstarted' AND target.blocks_work = 0 "
+        "ORDER BY (target.name = 'todo' COLLATE NOCASE) DESC, target.sort_order, target.id LIMIT 1",
+        (project_id, state_id),
+    ).fetchone()
+
+
 def test_queue(conn: sqlite3.Connection, project_id: int) -> str | None:
     row = conn.execute(
         "SELECT name FROM states WHERE project_id = ? AND grp IN ('unstarted', 'started') "
