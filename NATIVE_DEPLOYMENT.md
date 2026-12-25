@@ -132,3 +132,22 @@ requirements in the [Hindsight installation guide](https://hindsight.vectorize.i
    <application-origin> <fresh-snapshot>` while Hindsight is still available.
    Verify the restored content before removing the service setting. Recover
    an unavailable source service from its matching backup first.
+
+## Optional agent feedback
+
+Set `HEGEMONE_FEEDBACK_PROJECT` in the application's private service environment
+to the key of a local project with a work-blocking `backlog` column in the
+backlog group. Restart the service. An empty value disables intake. Configure
+each installation separately. The destination is never selected by the agent.
+
+Agents with write access can submit short, sanitized product observations
+through `submit_feedback`. Never include credentials, user data or transcripts.
+The server rejects common sensitive patterns, but cannot recognize every
+private detail. Agents without read access to the destination receive only a
+receipt for accepted reports. They cannot inspect or confirm related tickets.
+
+Normalized repeats count once per reporting agent and MCP session on a ticket.
+The project count covers only reported source projects. Similar titles or
+matching descriptions can trigger a candidate review for authorized readers.
+The standard triage worker skips feedback in the backlog. A person can move
+the ticket to a working column to release it for normal processing.

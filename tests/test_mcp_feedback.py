@@ -62,3 +62,47 @@ def test_invitation_only_on_unexpected_failures():
                 assert ("get_skill" in str(error.value)) == invite
 
     asyncio.run(scenario())
+
+
+def test_mcp_feedback_reaches_the_backlog_once(client, auth, conn, project, monkeypatch):
+    import json
+    import httpx
+    from betonning.repo import users
+
+    _, token = users.create(conn, handle="observer", display_name="Observer")
+    monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", project)
+    monkeypatch.setenv("BETONNING_API_KEY", token)
+    monkeypatch.setattr(mcp_server, "_client", lambda key: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=client.app), base_url="http://test",
+        headers={"Authorization": f"Bearer {key}"}))
+    server = mcp_server.build_server()
+
+    class Session:
+        pass
+
+    ctx = SimpleNamespace(session=Session())
+    monkeypatch.setattr(server, "get_context", lambda: ctx)
+
+    async def scenario():
+        async def submit(**kwargs):
+            payload = {"category": "bug", "title": "Project queue filter fails",
+                       "description": "Filtering by label hides every task.", "source_project": project,
+                       "tool": "get_work_queue", **kwargs}
+            result = await server.call_tool("submit_feedback", payload)
+            return json.loads(result[0].text)
+
+        assert (await submit())["status"] == "created"
+        assert (await submit())["status"] == "already_reported"
+        ctx.session = Session()
+        title = "Project queue label filter fails"
+        candidate = await submit(title=title)
+        assert candidate["status"] == "possible_duplicate"
+        matched = await submit(title=title, existing_ref=candidate["candidates"][0]["ref"])
+        assert matched == {"status": "matched", "ref": "SOS-1", "reports": 2}
+
+    asyncio.run(scenario())
+    listing = client.get("/api/v1/projects/SOS/items", headers=auth).json()
+    assert len(listing) == 1 and listing[0]["state"] == "backlog"
+    item = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert item["feedback"]["reports"] == 2 and item["feedback"]["agents"] == 1
+    assert item["feedback"]["projects"] == 1 and not item["comments"]
