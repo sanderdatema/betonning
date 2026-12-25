@@ -2365,6 +2365,16 @@
             <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
               onchanged={async () => { await load(); onchanged?.(); }} />
           {/if}
+          {#if item.feedback}
+            <section class="dw-section feedback-summary" aria-label={$uiText("detail.feedback")}>
+              <strong>{$uiText("detail.feedback")}</strong>
+              <span>{$uiText("detail.feedbackReports")}: {item.feedback.reports}</span>
+              <span>{$uiText("detail.feedbackAgents")}: {item.feedback.agents}</span>
+              <span>{$uiText("detail.feedbackProjects")}: {item.feedback.projects}</span>
+              {#if item.feedback.first_at}<span title={absoluteTime(item.feedback.first_at, $locale)}>{$uiText("detail.feedbackFirst")}: {formatTimestamp(item.feedback.first_at, undefined, $locale)}</span>{/if}
+              {#if item.feedback.last_at}<span title={absoluteTime(item.feedback.last_at, $locale)}>{$uiText("detail.feedbackLast")}: {formatTimestamp(item.feedback.last_at, undefined, $locale)}</span>{/if}
+            </section>
+          {/if}
           {#if item.item_type !== "guardrail"}
           <section class="dw-section" onclick={onTicketClick} onkeydown={onTicketKeydown} role="presentation">
             <!-- BETON-416: geen "OMSCHRIJVING"-kop meer — dit is de eerste
@@ -3871,6 +3881,14 @@
     margin-bottom: 10px;
   }
   /* BETON-423: datum links, knoppen rechts. */
+  .feedback-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .feedback-summary strong { color: var(--text); }
   .section-meta {
     margin-right: auto;
     font-size: var(--text-xs);

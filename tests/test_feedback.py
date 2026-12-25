@@ -102,6 +102,18 @@ def test_triage_ignores_feedback_until_release(client, feedback, conn, auth):
     assert item["id"] in triage_worker.find_untriaged(conn, debounce_seconds=0, limit=10)
 
 
+def test_reports_count_unique_agents_and_projects_without_names(client, feedback, conn, auth):
+    _, headers = feedback
+    _, key = users.create(conn, handle="second", display_name="Second")
+    client.post("/api/v1/projects", headers=auth, json={"key": "DEMO", "name": "Fixture"}).raise_for_status()
+    submit(client, headers, report(source_project="SOS")).raise_for_status()
+    submit(client, {"Authorization": f"Bearer {key}"}, report(source_project="DEMO")).raise_for_status()
+    data = client.get("/api/v1/items/SOS-1", headers=auth).json()["feedback"]
+    assert data["reports"] == data["agents"] == data["projects"] == 2
+    assert data["first_at"] <= data["last_at"]
+    assert set(data) == {"reports", "agents", "projects", "first_at", "last_at"}
+
+
 def test_ambiguous_title_or_identical_description_needs_review(client, feedback, auth):
     _, headers = feedback
     client.post("/api/v1/projects/SOS/items", headers=auth,

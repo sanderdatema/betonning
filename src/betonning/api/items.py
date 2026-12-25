@@ -40,6 +40,7 @@ from ..models import (
 )
 from ..repo import comments as comments_repo
 from ..repo import events as events_repo
+from ..repo import feedback as feedback_repo
 from ..repo import guardrails as guardrails_repo
 from ..repo import held_comments as held_repo
 from ..repo import item_reads as item_reads_repo
@@ -314,6 +315,9 @@ def get_item(
     # ophalen markeert bewust niets als gelezen; dat doet POST /items/{ref}/read.
     data = items_repo.serialize(conn, item, user["id"])
     data["last_event_id"] = observed_event_id
+    feedback = feedback_repo.summary(conn, item["id"])
+    if feedback:
+        data["feedback"] = feedback
     execution_request = execution_repo.latest(conn, item["id"])
     if execution_request is not None:
         data["execution"] = execution_repo.serialize(conn, execution_request)
