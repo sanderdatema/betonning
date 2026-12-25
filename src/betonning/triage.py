@@ -25,6 +25,7 @@ from . import question_assign
 from . import webhooks
 from .repo import comments as comments_repo
 from .repo import events as events_repo
+from .repo import feedback
 from .repo import items as items_repo
 from .repo import labels as labels_repo
 from .repo import model_classes as model_classes_repo
@@ -1206,6 +1207,8 @@ def apply_triage(
         return
     project_id = item["project_id"]
     with db_module.transaction(conn):
+        if feedback.pending(conn, item["id"]):
+            return
         # Veld-updates (priority/assignee/state) — alleen wat oplosbaar is én nog
         # niet expliciet door de maker is ingevuld. Triage vult AAN, overschrijft
         # niet (BETON-65): een bewust gezette priority/assignee/state blijft staan.

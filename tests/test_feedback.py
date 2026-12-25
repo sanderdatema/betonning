@@ -68,3 +68,44 @@ def test_feedback_existing_ticket_and_disabled_destination(client, feedback, aut
     monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", "SOS")
     client.delete("/api/v1/projects/SOS", headers=auth).raise_for_status()
     assert submit(client, headers, report()).json() == {"status": "disabled"}
+
+
+def test_triage_requires_decision_and_rechecks_candidates(client, feedback, auth):
+    _, headers = feedback
+    assert submit(client, headers, report()).json()["status"] == "created"
+    near = report(title="Missing label filter in task queue")
+    response = submit(client, headers, near).json()
+    assert response["status"] == "possible_duplicate"
+    assert [row["ref"] for row in response["candidates"]] == ["SOS-1"]
+    assert submit(client, headers, {**near, "existing_ref": "SOS-99"}).status_code == 409
+    confirmed = {**near, "existing_ref": "SOS-1"}
+    assert submit(client, headers, confirmed).json()["reports"] == 2
+    assert submit(client, headers, near).json()["status"] == "already_reported"
+    other = report(title="Missing status filter in task queue", distinct_reason="This concerns states instead of labels.")
+    assert submit(client, headers, other).json()["ref"] == "SOS-2"
+    assert submit(client, headers, other).json()["reports"] == 1
+    assert len(client.get("/api/v1/projects/SOS/items", headers=auth).json()) == 2
+
+
+def test_triage_ignores_feedback_until_release(client, feedback, conn, auth):
+    from betonning import triage_worker
+    from betonning.repo import items, projects
+    actor, headers = feedback
+    submit(client, headers, report()).raise_for_status()
+    item = items.get_by_ref(conn, "SOS-1")
+    projects.set_triage_enabled(conn, item["project_id"], True)
+    conn.execute("UPDATE items SET updated_at='2001-01-01' WHERE id=?", (item["id"],))
+    assert item["id"] not in triage_worker.find_untriaged(conn, debounce_seconds=0, limit=10)
+    triage_worker.triage_once(conn, item["id"], None, None, triage_user_id=actor["id"])
+    client.patch("/api/v1/items/SOS-1", headers=auth, json={"state": "todo"}).raise_for_status()
+    conn.execute("UPDATE items SET updated_at='2001-01-01' WHERE id=?", (item["id"],))
+    assert item["id"] in triage_worker.find_untriaged(conn, debounce_seconds=0, limit=10)
+
+
+def test_ambiguous_title_or_identical_description_needs_review(client, feedback, auth):
+    _, headers = feedback
+    client.post("/api/v1/projects/SOS/items", headers=auth,
+                json={"title": report()["title"], "description_md": "A different observation."}).raise_for_status()
+    assert submit(client, headers, report()).json()["status"] == "possible_duplicate"
+    assert submit(client, headers, report(distinct_reason="Missing label filter, not project filter.")).json()["status"] == "created"
+    assert submit(client, headers, report(title="Selection controls absent")).json()["status"] == "possible_duplicate"

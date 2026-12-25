@@ -25,6 +25,7 @@ from . import triage as triage_mod
 from .repo import attachments as attachments_repo
 from .repo import comments as comments_repo
 from .repo import events as events_repo
+from .repo import feedback
 from .repo import items as items_repo
 from .repo import projects as projects_repo
 from .repo import labels as labels_repo
@@ -81,7 +82,7 @@ def _eligibility_where(alias: str = "i") -> str:
 
 
 def _task_eligibility_where() -> str:
-    return f"{_eligibility_where()} AND {items_repo.task_sql('i')}"
+    return f"{_eligibility_where()} AND {items_repo.task_sql('i')} AND NOT {feedback.pending_sql()}"
 
 
 def _debounce_clause(column: str) -> str:
@@ -832,7 +833,7 @@ def _candidates(
     out = []
     for other_id, _score in similar:
         row = items_repo.get(conn, other_id)
-        if items_repo.is_task(row):
+        if items_repo.is_task(row) and not feedback.pending(conn, other_id):
             data = items_repo.serialize(conn, row)
             out.append(
                 {
@@ -903,6 +904,7 @@ def triage_once(
     if (
         not items_repo.is_task(item)
         or item["triaged_at"] is not None
+        or feedback.pending(conn, item_id)
         or projects_repo.is_archived(conn, item["project_id"])
     ):
         return

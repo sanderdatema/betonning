@@ -32,8 +32,10 @@ class Feedback(BaseModel):
     tool: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
     source_project: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,20}$")
     session_id: UUID
+    existing_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,20}-[0-9]{1,18}$")
+    distinct_reason: str | None = Field(default=None, min_length=8, max_length=300)
 
-    @field_validator("title", "description", "suggestion", "tool")
+    @field_validator("title", "description", "suggestion", "tool", "distinct_reason")
     @classmethod
     def safe_text(cls, value):
         if value is not None and (not feedback.normalize(value) or _UNSAFE.search(value)):
@@ -47,5 +49,7 @@ def submit_feedback(body: Feedback, conn=Depends(get_db), user=Depends(current_u
         raise HTTPException(403, "Agent feedback only.")
     try:
         return feedback.submit(conn, user, body)
+    except feedback.InvalidDecision:
+        raise HTTPException(409, "Submit the report again and review current candidates.") from None
     except PermissionError:
         raise HTTPException(403, "Invalid source project.") from None
