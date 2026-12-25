@@ -18,7 +18,7 @@ def test_same_guides_across_routes(mcp_env):
         resources = await server.list_resources()
         prompts = await server.list_prompts()
         catalogue = await mcp_server.list_skills()
-        assert len(resources) == len(prompts) == len(catalogue) == 8
+        assert len(resources) == len(prompts) == len(catalogue) == 9
         for resource, prompt, entry in zip(resources, prompts, catalogue, strict=True):
             assert prompt.name == entry["name"] == resource.name
             tool = await server.call_tool("get_skill", {"name": prompt.name})
@@ -70,7 +70,7 @@ def test_http_skills_use_the_callers_credentials(tmp_path, monkeypatch):
                                    json={"jsonrpc": "2.0", "id": 2, "method": method, "params": params})
             return json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))["result"]
 
-        assert len(rpc("resources/list")["resources"]) == len(rpc("prompts/list")["prompts"]) == 8
+        assert len(rpc("resources/list")["resources"]) == len(rpc("prompts/list")["prompts"]) == 9
         resource = rpc("resources/read", uri="hegemone://skills/delivery")["contents"][0]
         prompt = rpc("prompts/get", name="delivery")
         tool = rpc("tools/call", name="get_skill", arguments={"name": "delivery"})

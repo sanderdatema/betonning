@@ -8,7 +8,7 @@ from .config import installation_language
 
 NAMES = (
     "hegemone-start-here", "ticket-management", "dependency-planning", "work-queue",
-    "human-handoff", "agent-coordination", "memory", "delivery",
+    "human-handoff", "agent-coordination", "memory", "delivery", "feedback",
 )
 ROOT = Path(__file__).with_name("skills")
 

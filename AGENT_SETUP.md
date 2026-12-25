@@ -75,6 +75,10 @@ An active session checks previously read guides on relevant calls. After a
 server restart, reconnect if needed and read the introduction again. Failure
 to fetch a guide never grants permission to bypass a safeguard.
 
+Agents can optionally read `get_skill(name="feedback")` and use `submit_feedback`
+to report an anonymized product observation. Feedback is voluntary and never
+submitted automatically. Follow the guide when a possible duplicate is returned.
+
 ## Guardrails
 
 A guardrail has its own ref and discussion. Read every entry in

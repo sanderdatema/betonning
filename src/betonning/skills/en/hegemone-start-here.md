@@ -12,3 +12,5 @@ WHEN TO USE: Starting or resuming authorized work in Hegemone.
 A notification or read-only inspection is not permission to work. Finish by reconciling ticket state and reading it back. See the other skills for planning, handoff and delivery.
 
 Use `ticket-management` → `dependency-planning` → `work-queue` → `delivery`. Use `human-handoff`, `agent-coordination`, `memory` as needed.
+
+If a Hegemone problem affected your work, read `get_skill(name="feedback")` for voluntary reporting. Only share a brief, anonymized description.

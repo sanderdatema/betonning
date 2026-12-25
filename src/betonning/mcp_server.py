@@ -25,8 +25,9 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from pydantic import Field
@@ -162,7 +163,10 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs):
     try:
         return await _api(client, method, path, **kwargs)
     except httpx.HTTPStatusError as exc:
-        raise _nice_http_error(exc) from exc
+        error = _nice_http_error(exc)
+        if exc.response.status_code >= 500 and not path.startswith(("/api/v1/feedback", "/api/v1/skills")):
+            error = RuntimeError(f'{error} Optional: read get_skill(name="feedback") to report this product error.')
+        raise error from exc
 
 
 # --- Tool-implementaties (async thin wrappers om de REST-API) --------------
@@ -187,6 +191,29 @@ async def list_skills(ctx: Context | None = None) -> list[dict]:
 async def get_skill(name: str, ctx: Context | None = None) -> dict:
     """Read the current Markdown guide by name, including language and version."""
     return await _skill_request(ctx, name)
+
+
+async def submit_feedback(
+    category: Literal["bug", "usability", "feature", "instructions"],
+    title: str, description: str, suggestion: str | None = None,
+    tool: str | None = None, source_project: str | None = None,
+    existing_ref: str | None = None, distinct_reason: str | None = None,
+    ctx: Context | None = None,
+) -> dict:
+    """Optionally submit an anonymized product observation; read get_skill(name="feedback") first.
+
+    If possible_duplicate is returned, choose a suggested existing_ref or explain
+    why it is distinct with distinct_reason. Never submit automatically.
+    """
+    from .mcp_session_updates import feedback_session_id
+
+    body = {"category": category, "title": title, "description": description,
+            "session_id": feedback_session_id.get() or str(uuid4())}
+    body.update({k: v for k, v in {"suggestion": suggestion, "tool": tool,
+        "source_project": source_project, "existing_ref": existing_ref,
+        "distinct_reason": distinct_reason}.items() if v is not None})
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", "/api/v1/feedback", json=body)
 
 
 async def load_memory(
@@ -1489,6 +1516,7 @@ async def create_items(
 SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") of de gelijknamige prompt of resource
 hegemone://skills/hegemone-start-here. Kies via list_skills() de relevante procedure.
 Volg recommended_skill en herlaad updated_skills. Bij uitval blijven deze regels gelden.
+Knelpunt in Hegemone? Zie get_skill(name="feedback") en submit_feedback.
 
 Begin met load_memory(project=...), lees get_item, discussie, toewijzing en bij has_plan
 ook get_plan. Respecteer model_for_you en alle actieve guardrails. Stop als verplichte
@@ -1533,6 +1561,7 @@ def build_server():
     for fn in (
         list_skills,
         get_skill,
+        submit_feedback,
         load_memory,
         list_memory_pages,
         get_memory_page,

@@ -8,6 +8,8 @@ import asyncio
 import hashlib
 import json
 import weakref
+from contextvars import ContextVar
+from uuid import uuid4
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +18,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import ReadResourceContents
 from mcp.types import CallToolResult, GetPromptResult, Prompt, PromptMessage, Resource, TextContent
 from pydantic import AnyUrl
+
+feedback_session_id: ContextVar[str | None] = ContextVar("feedback_session_id", default=None)
 
 SKILL_URI = "hegemone://skills/"
 
@@ -86,6 +90,7 @@ def _with_hint(result, fields, hint):
 
 @dataclass
 class _Watch:
+    session_id: str = field(default_factory=lambda: str(uuid4()))
     cursors: OrderedDict[str, int | None] = field(default_factory=OrderedDict)
     pending_creations: OrderedDict[str, None] = field(default_factory=OrderedDict)
     versions: dict[str, str] = field(default_factory=dict)
@@ -225,7 +230,11 @@ class SessionUpdatesMCP(FastMCP):
                 if ref not in watch.cursors:
                     watch.remember(ref)
                     await self._poll(watch,key,only=ref)
-        result = await super().call_tool(name, arguments)
+        token = feedback_session_id.set(watch.session_id)
+        try:
+            result = await super().call_tool(name, arguments)
+        finally:
+            feedback_session_id.reset(token)
         if self._notification_key(ctx) != key:
             return result
         async with watch.lock:

@@ -8,7 +8,7 @@ def test_catalogue_and_scope(client, conn, auth):
     actor = users.get_by_handle(conn, "person")
     users.admin_update(conn, actor["id"], {"api_key_projects": ["DEMO"], "api_key_scopes": ["read"]})
     catalogue = client.get(url, headers=auth).json()
-    assert len(catalogue) == 8
+    assert len(catalogue) == 9
     for entry in catalogue:
         assert entry["when_to_use"] and "body_md" not in entry
         doc = client.get(f"{url}/{entry['name']}", headers=auth).json()

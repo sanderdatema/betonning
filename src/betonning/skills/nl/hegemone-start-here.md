@@ -12,3 +12,5 @@ WANNEER TE GEBRUIKEN: Bij het starten of hervatten van toegestaan werk in Hegemo
 Een melding of inzage geeft geen toestemming om werk te starten. Werk de ticketstatus bij en lees deze terug. De andere skills behandelen planning, overdracht en oplevering.
 
 Gebruik `ticket-management` → `dependency-planning` → `work-queue` → `delivery`. Gebruik `human-handoff`, `agent-coordination`, `memory` waar nodig.
+
+Liep je bij het werken met Hegemone ergens tegenaan? Lees `get_skill(name="feedback")` om dit vrijwillig te melden. Deel alleen een korte, geanonimiseerde beschrijving.
