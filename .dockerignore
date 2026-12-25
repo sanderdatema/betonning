@@ -27,6 +27,7 @@
 !src/betonning/api/configuration.py
 !src/betonning/api/deliveries.py
 !src/betonning/api/execution.py
+!src/betonning/api/feedback.py
 !src/betonning/api/inbox.py
 !src/betonning/api/installation.py
 !src/betonning/api/items.py
@@ -141,6 +142,7 @@
 !src/betonning/migrations/068_human_test.sql
 !src/betonning/migrations/069_guardrail_items.sql
 !src/betonning/migrations/070_standalone_guardrails.sql
+!src/betonning/migrations/071_agent_feedback.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -155,6 +157,7 @@
 !src/betonning/repo/configuration.py
 !src/betonning/repo/events.py
 !src/betonning/repo/execution.py
+!src/betonning/repo/feedback.py
 !src/betonning/repo/follows.py
 !src/betonning/repo/guardrails.py
 !src/betonning/repo/held_comments.py

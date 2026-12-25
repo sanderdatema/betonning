@@ -175,6 +175,8 @@ def _enforce_policy(request, user, conn):
         if str(key).upper() not in allowed:
             raise HTTPException(403, "Project valt buiten de sleutelrechten")
         return
+    if method == "POST" and path == "/api/v1/feedback":
+        return
     if path.startswith("/api/v1/wiki-proposals"):
         raise HTTPException(403, "Review valt buiten de projectscopes")
     if read and (path == "/api/v1/skills" or (params.get("name") and path == f"/api/v1/skills/{params['name']}")):

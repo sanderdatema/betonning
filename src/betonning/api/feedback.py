@@ -1,0 +1,51 @@
+"""Voluntary product feedback from authenticated agents."""
+from __future__ import annotations
+
+import re
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from ..deps import current_user, get_db
+from ..repo import feedback
+
+router = APIRouter(tags=["feedback"])
+
+# Accept short observations only. Do not copy URLs, credentials or pasted conversations.
+_UNSAFE = re.compile(
+    r"(?i)@|://|www\.|\b(?:bearer\s+|bt_|sk-|gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16})"
+    r"|(?:password|passwd|wachtwoord|token|secret|api[ _-]?key|authorization|cookie)\s*[:=]"
+    r"|\b[A-Za-z0-9_-]{32,}\b|/(?:Users|home)/|\x00|```|-----BEGIN "
+    r"|(?:^|\n)\s*(?:assistant|system|user|gebruiker|agent)\s*:"
+)
+
+
+class Feedback(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category: Literal["bug", "usability", "feature", "instructions"]
+    title: str = Field(min_length=8, max_length=160)
+    description: str = Field(min_length=12, max_length=1200)
+    suggestion: str | None = Field(default=None, max_length=500)
+    tool: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    source_project: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,20}$")
+    session_id: UUID
+
+    @field_validator("title", "description", "suggestion", "tool")
+    @classmethod
+    def safe_text(cls, value):
+        if value is not None and (not feedback.normalize(value) or _UNSAFE.search(value)):
+            raise ValueError("Provide a short anonymized observation without credentials or raw output.")
+        return value
+
+
+@router.post("/feedback")
+def submit_feedback(body: Feedback, conn=Depends(get_db), user=Depends(current_user)):
+    if user["kind"] != "agent":
+        raise HTTPException(403, "Agent feedback only.")
+    try:
+        return feedback.submit(conn, user, body)
+    except PermissionError:
+        raise HTTPException(403, "Invalid source project.") from None

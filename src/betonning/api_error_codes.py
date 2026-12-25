@@ -55,6 +55,10 @@ async def localized_http_error(request, exc):
 
 async def localized_validation_error(request, exc):
     """Behoud FastAPI-validatiedetails; geef presentatie een stabiele code."""
+    if request.url.path == "/api/v1/feedback":
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "Use a short anonymized feedback report with valid fields."},
+                            status_code=422, headers={"Cache-Control": "no-store"})
     response = await request_validation_exception_handler(request, exc)
     if request.url.path.startswith('/api/v1/'):
         payload = json.loads(bytes(response.body))
