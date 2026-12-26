@@ -317,6 +317,9 @@ def get_item(
     data["last_event_id"] = observed_event_id
     feedback = feedback_repo.summary(conn, item["id"])
     if feedback:
+        source_refs = feedback_repo.visible_source_refs(conn, item["id"], user)
+        if source_refs:
+            feedback["source_refs"] = source_refs
         data["feedback"] = feedback
     execution_request = execution_repo.latest(conn, item["id"])
     if execution_request is not None:

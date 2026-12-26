@@ -103,6 +103,32 @@ def can_read(user, destination):
     return "read" in credential_policy.scopes(user) and (allowed is None or destination in allowed)
 
 
+def visible_source_refs(conn, item_id, user):
+    rows = conn.execute(
+        """SELECT p.key, i.seq
+           FROM feedback_sources fs
+           JOIN items i ON i.id=fs.source_item_id
+           JOIN projects p ON p.id=i.project_id
+           WHERE fs.item_id=? AND i.archived_at IS NULL AND p.archived_at IS NULL
+           ORDER BY p.key, i.seq""", (item_id,),
+    )
+    return [f"{row['key']}-{row['seq']}" for row in rows if can_read(user, row["key"])]
+
+
+def _resolve_sources(conn, user, source_refs):
+    source_ids = set()
+    for ref in source_refs:
+        key, _ = items.parse_ref(ref)
+        if not can_read(user, key.upper()):
+            raise PermissionError
+        project = projects.get_by_key(conn, key)
+        item = items.get_by_ref(conn, ref)
+        if not project or project["archived_at"] or not item or item["archived_at"]:
+            raise PermissionError
+        source_ids.add(item["id"])
+    return source_ids
+
+
 _TAGGED = """
     FROM items i JOIN projects p ON p.id=i.project_id
     LEFT JOIN states s ON s.id=i.state_id
@@ -156,6 +182,7 @@ def submit(conn, user, report):
             source = projects.get_by_key(conn, report.source_project)
             if not source or source["archived_at"]:
                 raise PermissionError
+        source_ids = _resolve_sources(conn, user, report.source_refs)
         item = conn.execute(
             """SELECT i.id, i.seq FROM feedback_matches f JOIN items i ON i.id=f.item_id
                WHERE f.project_id=? AND f.fingerprint=? AND i.project_id=f.project_id
@@ -203,6 +230,11 @@ def submit(conn, user, report):
                VALUES(?,?,?,?) ON CONFLICT(item_id,agent_id,session_hash) DO NOTHING""",
             (item["id"], user["id"], session, source["id"] if source else None),
         ).rowcount
+        conn.executemany(
+            """INSERT INTO feedback_sources(item_id,source_item_id) VALUES(?,?)
+               ON CONFLICT(item_id,source_item_id) DO NOTHING""",
+            ((item["id"], source_id) for source_id in source_ids if source_id != item["id"]),
+        )
         if not readable:
             return {"status": "received"}
         return {"status": "created" if created else "matched" if added else "already_reported",

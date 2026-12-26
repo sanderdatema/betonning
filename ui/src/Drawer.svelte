@@ -2371,6 +2371,14 @@
               <span>{$uiText("detail.feedbackReports")}: {item.feedback.reports}</span>
               <span>{$uiText("detail.feedbackAgents")}: {item.feedback.agents}</span>
               <span>{$uiText("detail.feedbackProjects")}: {item.feedback.projects}</span>
+              {#if item.feedback.source_refs?.length}
+                <span>
+                  {$uiText("detail.feedbackSources")}
+                  {#each item.feedback.source_refs as ref (ref)}
+                    <button class="ref-link" onclick={() => onopen?.(ref)}>{ref}</button>
+                  {/each}
+                </span>
+              {/if}
               {#if item.feedback.first_at}<span title={absoluteTime(item.feedback.first_at, $locale)}>{$uiText("detail.feedbackFirst")}: {formatTimestamp(item.feedback.first_at, undefined, $locale)}</span>{/if}
               {#if item.feedback.last_at}<span title={absoluteTime(item.feedback.last_at, $locale)}>{$uiText("detail.feedbackLast")}: {formatTimestamp(item.feedback.last_at, undefined, $locale)}</span>{/if}
             </section>

@@ -218,12 +218,17 @@ async def submit_feedback(
     tool: str | None = None, source_project: str | None = None,
     existing_ref: str | None = None, distinct_reason: str | None = None,
     ctx: Context | None = None,
+    *,
+    source_refs: list[str] | None = None,
+    source_refs_consent: bool | None = None,
 ) -> dict:
     """Optionally submit an anonymized product observation; read get_skill(name="feedback") first.
 
     First call list_feedback(). For the same issue, pass the listed existing_ref.
     If possible_duplicate is returned, choose a suggested existing_ref or explain
     why it is distinct with distinct_reason. Never submit automatically.
+    Include source_refs with source_refs_consent=true only after the user
+    explicitly approves those specific references. Keep ticket content out of feedback.
     """
     from .mcp_session_updates import feedback_session_id
 
@@ -231,7 +236,8 @@ async def submit_feedback(
             "session_id": feedback_session_id.get() or str(uuid4())}
     body.update({k: v for k, v in {"suggestion": suggestion, "tool": tool,
         "source_project": source_project, "existing_ref": existing_ref,
-        "distinct_reason": distinct_reason}.items() if v is not None})
+        "distinct_reason": distinct_reason, "source_refs": source_refs,
+        "source_refs_consent": source_refs_consent}.items() if v is not None})
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "POST", "/api/v1/feedback", json=body)
 

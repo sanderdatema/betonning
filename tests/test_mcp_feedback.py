@@ -33,7 +33,10 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
 
     async def scenario():
         await server.call_tool("submit_feedback", args)
-        await server.call_tool("submit_feedback", {**args, "existing_ref": "DEMO-1"})
+        await server.call_tool("submit_feedback", {
+            **args, "existing_ref": "DEMO-1",
+            "source_refs": ["DEMO-2"], "source_refs_consent": True,
+        })
         ctx.session = Session()
         await server.call_tool("submit_feedback", args)
         await mcp_server.submit_feedback(**args)
@@ -45,6 +48,9 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
     assert all(str(UUID(value)) == value for value in ids)
     assert ids[0] == ids[1] and len({ids[0], ids[2], ids[3]}) == 3
     assert calls[1][2]["existing_ref"] == "DEMO-1"
+    assert calls[1][2]["source_refs"] == ["DEMO-2"]
+    assert calls[1][2]["source_refs_consent"] is True
+    assert "source_refs" not in calls[0][2]
 
 
 def test_invitation_only_on_unexpected_failures():

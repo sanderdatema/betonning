@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from ..deps import current_user, get_db
 from ..repo import feedback
@@ -34,6 +34,16 @@ class Feedback(BaseModel):
     session_id: UUID
     existing_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,20}-[0-9]{1,18}$")
     distinct_reason: str | None = Field(default=None, min_length=8, max_length=300)
+    source_refs: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9]{1,20}-[0-9]{1,18}$")]] = Field(
+        default_factory=list, max_length=16,
+    )
+    source_refs_consent: StrictBool = False
+
+    @model_validator(mode="after")
+    def require_source_consent(self):
+        if self.source_refs and not self.source_refs_consent:
+            raise ValueError("Source references require explicit user consent.")
+        return self
 
     @field_validator("title", "description", "suggestion", "tool", "distinct_reason")
     @classmethod
@@ -64,4 +74,4 @@ def submit_feedback(body: Feedback, conn=Depends(get_db), user=Depends(current_u
     except feedback.InvalidDecision:
         raise HTTPException(409, "Submit the report again and review current candidates.") from None
     except PermissionError:
-        raise HTTPException(403, "Invalid source project.") from None
+        raise HTTPException(403, "Invalid or inaccessible feedback source.") from None

@@ -70,6 +70,34 @@ def test_feedback_existing_ticket_and_disabled_destination(client, feedback, aut
     assert submit(client, headers, report()).json() == {"status": "disabled"}
 
 
+def test_source_refs_require_consent_and_current_read_access(client, feedback, conn, auth):
+    actor, headers = feedback
+    title = "Synthetic source ticket"
+    client.post("/api/v1/projects", headers=auth,
+                json={"key": "DEMO", "name": "Fixture"}).raise_for_status()
+    client.post("/api/v1/projects/DEMO/items", headers=auth,
+                json={"title": title}).raise_for_status()
+    body = report(source_refs=["demo-1", "DEMO-1"])
+    assert submit(client, headers, body).status_code == 422
+    approved = {**body, "source_refs_consent": True}
+    invalid = {**approved, "source_refs": ["DEMO-1", "DEMO-99"]}
+    assert submit(client, headers, invalid).status_code == 403
+    assert client.get("/api/v1/feedback", headers=auth).json()["items"] == []
+
+    assert submit(client, headers, approved).json()["status"] == "created"
+    assert submit(client, headers, approved).json()["status"] == "already_reported"
+    item = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert item["feedback"]["source_refs"] == ["DEMO-1"]
+    assert item["feedback"]["reports"] == 1
+    assert "DEMO-1" not in item["description_md"] and title not in item["description_md"]
+    assert not item["relations"]["relates_to"]
+
+    users.admin_update(conn, actor["id"], {"api_key_projects": ["SOS"]})
+    restricted = client.get("/api/v1/items/SOS-1", headers=headers).json()
+    assert "source_refs" not in restricted["feedback"]
+    assert submit(client, headers, approved).status_code == 403
+
+
 def test_triage_requires_decision_and_rechecks_candidates(client, feedback, auth):
     _, headers = feedback
     assert submit(client, headers, report()).json()["status"] == "created"
