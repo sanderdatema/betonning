@@ -538,20 +538,21 @@ def resume(conn, request, *, actor_id: int, reason: str, worker_stopped: bool, e
     return updated
 
 
-def complete(conn, request, user, *, nonce: str, fence: int, evidence: list[dict], now=None):
+def complete(conn, request, user, *, nonce: str, fence: int, evidence: list[dict], model_usage: dict | None = None, now=None):
     now = time.time() if now is None else now
     observe_item(conn,request['item_id'],now=now)
     request = get(conn,request['id'])
     if request['status']=='completed':
         run = _owner(conn,request,user,nonce,fence,allow_ended=True)
-        if json.loads(run['evidence']) != evidence:
+        recorded_usage = json.loads(run['model_usage']) if run['model_usage'] is not None else None
+        if json.loads(run['evidence']) != evidence or recorded_usage != model_usage:
             raise ExecutionConflict('Completion evidence cannot be changed after completion')
         return request
     _owner(conn,request,user,nonce,fence,now=now)
     if request['status']!='running' or not evidence:
         raise ExecutionConflict('Only a live running execution can declare completion with evidence')
-    conn.execute("UPDATE execution_runs SET phase='completed',ended_at=?,evidence=? WHERE id=?",
-                 (now,_json(evidence),request['run_id']))
+    conn.execute("UPDATE execution_runs SET phase='completed',ended_at=?,evidence=?,model_usage=? WHERE id=?",
+                 (now,_json(evidence),_json(model_usage) if model_usage is not None else None,request['run_id']))
     updated = _update(conn,request,status='completed',intent_event_id=intent_event(conn,items.get_required(conn,request['item_id'])))
     _log(conn,updated,'completed',actor_id=user['id'],fence=fence)
     return updated

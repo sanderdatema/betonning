@@ -211,3 +211,88 @@ def test_feedback_list_scoped_access(client, feedback, conn, monkeypatch):
     assert client.get(url, headers=headers).json()["items"][0]["reports"] == 2
     monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", "")
     assert client.get(url, headers=headers).json() == {"status": "disabled", "items": []}
+
+
+def test_findings_group_explicit_causes_and_count_impact(client, feedback, conn, auth):
+    _, headers = feedback
+    _, second_key = users.create(conn, handle="second", display_name="Second")
+    client.post("/api/v1/projects", headers=auth, json={"key": "DEMO", "name": "Fixture"}).raise_for_status()
+    initial = report(source_project="SOS")
+    assert submit(client, headers, initial).json()["status"] == "created"
+    assert submit(client, headers, initial).json()["status"] == "already_reported"
+    submit(client, headers, report(
+        title="The task picker omits archived labels",
+        description="Archived labels disappear before the filter is populated.",
+        source_project="SOS",
+    )).raise_for_status()
+    submit(client, {"Authorization": f"Bearer {second_key}"}, report(
+        title="Facet data missing after refresh",
+        description="The picker has an empty list after refreshing a filtered view.",
+        source_project="DEMO",
+    )).raise_for_status()
+    submit(client, headers, report(
+        title="Status events arrive late",
+        description="The last update becomes visible after reopening the activity feed.",
+    )).raise_for_status()
+    for ref, target, kind in (("SOS-2", "SOS-1", "duplicate_of"), ("SOS-3", "SOS-2", "duplicate_of"),
+                              ("SOS-4", "SOS-1", "relates_to")):
+        client.post(f"/api/v1/items/{ref}/relations", headers=auth,
+                    json={"target": target, "type": kind}).raise_for_status()
+
+    url = "/api/v1/feedback/findings"
+    first = client.get(url, headers=headers, params={"limit": 1}).json()
+    assert first["next_offset"] == 1
+    assert [group["cause_ref"] for group in first["groups"]] == ["SOS-4"]
+    result = client.get(url, headers=headers, params={"offset": 1}).json()
+    assert result["status"] == "ok" and result["next_offset"] is None
+    group, = result["groups"]
+    assert group["cause_ref"] == "SOS-1"
+    assert [(row["ref"], row["reports"], row["review"]) for row in group["findings"]] == [
+        ("SOS-1", 1, None), ("SOS-2", 1, None), ("SOS-3", 1, None),
+    ]
+    assert {key: group["impact"][key] for key in ("reports", "agents", "projects")} == {
+        "reports": 3, "agents": 2, "projects": 2,
+    }
+    assert group["impact"]["first_at"] <= group["impact"]["last_at"]
+    assert all(row["state"] == "backlog" for row in group["findings"])
+    original = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert original["description_md"] == initial["description"]
+    assert original["feedback"]["reports"] == 1
+
+
+def test_findings_human_review_and_followup_visibility(client, feedback, conn, auth):
+    agent, headers = feedback
+    submit(client, headers, report()).raise_for_status()
+    client.post("/api/v1/projects", headers=auth, json={"key": "DEMO", "name": "Fixture"}).raise_for_status()
+    client.post("/api/v1/projects/DEMO/items", headers=auth,
+                json={"title": "Work on the filter"}).raise_for_status()
+    url = "/api/v1/feedback/findings"
+    review_url = "/api/v1/feedback/SOS-1/review"
+    keep_open = {"decision": "open", "rationale": "A narrower case needs confirmation."}
+    reject = {"decision": "rejected", "rationale": "The behavior follows the current queue design."}
+    link = {"decision": "linked", "rationale": "DEMO-1 already covers this filter.", "followup_ref": "demo-1"}
+    assert client.post(review_url, headers=headers, json=keep_open).status_code == 403
+    assert client.post(review_url, headers=auth, json={**reject, "rationale": " "}).status_code == 422
+    assert client.post(review_url, headers=auth, json={**link, "followup_ref": "SOS-1"}).status_code == 422
+
+    for review in (keep_open, reject, link):
+        response = client.post(review_url, headers=auth, json=review)
+        response.raise_for_status()
+        saved = response.json()
+        assert saved["decision"] == review["decision"] and saved["rationale"] == review["rationale"]
+        row = client.get(url, headers=auth).json()["groups"][0]["findings"][0]
+        assert row["review"] == saved and row["state"] == "backlog"
+        assert saved["reviewed_by"] == "person" and saved["reviewed_at"]
+    assert saved["followup_ref"] == "DEMO-1"
+
+    reviewer, reviewer_key = users.create(conn, handle="reviewer", display_name="Reviewer", kind="human")
+    users.admin_update(conn, reviewer["id"], {"api_key_projects": ["SOS"]})
+    restricted = {"Authorization": f"Bearer {reviewer_key}"}
+    assert client.post(review_url, headers=restricted, json=link).status_code == 403
+    data = client.get(url, headers=restricted)
+    assert data.status_code == 200 and "DEMO-1" not in data.text
+    assert data.json()["groups"][0]["findings"][0]["review"] == {
+        key: saved[key] for key in ("decision", "reviewed_by", "reviewed_at")
+    }
+    users.admin_update(conn, agent["id"], {"api_key_projects": ["DEMO"]})
+    assert client.get(url, headers=headers).status_code == 403

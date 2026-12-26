@@ -23,8 +23,12 @@
 !src/betonning/admin.py
 !src/betonning/agent_skills.py
 !src/betonning/api/__init__.py
+!src/betonning/api/assessment.py
 !src/betonning/api/attachments.py
+!src/betonning/api/completion.py
 !src/betonning/api/configuration.py
+!src/betonning/api/coordination.py
+!src/betonning/api/decisions.py
 !src/betonning/api/deliveries.py
 !src/betonning/api/execution.py
 !src/betonning/api/feedback.py
@@ -33,9 +37,11 @@
 !src/betonning/api/items.py
 !src/betonning/api/me.py
 !src/betonning/api/media.py
+!src/betonning/api/model_usage.py
 !src/betonning/api/onboarding.py
 !src/betonning/api/overview.py
 !src/betonning/api/projects.py
+!src/betonning/api/rollouts.py
 !src/betonning/api/search.py
 !src/betonning/api/sessions.py
 !src/betonning/api/settings.py
@@ -47,6 +53,8 @@
 !src/betonning/api/wiki.py
 !src/betonning/api/wiki_migration.py
 !src/betonning/api/wiki_review.py
+!src/betonning/api/work.py
+!src/betonning/api/work_packages.py
 !src/betonning/api_error_codes.py
 !src/betonning/api_errors.json
 !src/betonning/bodylimit.py
@@ -69,6 +77,7 @@
 !src/betonning/mcp_server.py
 !src/betonning/mcp_session_updates.py
 !src/betonning/mcp_stats.py
+!src/betonning/mcp_work.py
 !src/betonning/media_headers.py
 !src/betonning/mentions.py
 !src/betonning/migrate.py
@@ -143,6 +152,15 @@
 !src/betonning/migrations/069_guardrail_items.sql
 !src/betonning/migrations/070_standalone_guardrails.sql
 !src/betonning/migrations/071_agent_feedback.sql
+!src/betonning/migrations/072_feedback_sources.sql
+!src/betonning/migrations/073_work_completions.sql
+!src/betonning/migrations/074_project_decisions.sql
+!src/betonning/migrations/075_coordination.sql
+!src/betonning/migrations/076_feedback_reviews.sql
+!src/betonning/migrations/077_execution_model_usage.sql
+!src/betonning/migrations/078_blind_assessment.sql
+!src/betonning/migrations/079_rollouts.sql
+!src/betonning/migrations/080_work_packages.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -151,10 +169,14 @@
 !src/betonning/ratelimit.py
 !src/betonning/repo/__init__.py
 !src/betonning/repo/access.py
+!src/betonning/repo/assessment.py
 !src/betonning/repo/attachments.py
 !src/betonning/repo/browser_sessions.py
 !src/betonning/repo/comments.py
+!src/betonning/repo/completion.py
 !src/betonning/repo/configuration.py
+!src/betonning/repo/coordination.py
+!src/betonning/repo/decisions.py
 !src/betonning/repo/events.py
 !src/betonning/repo/execution.py
 !src/betonning/repo/feedback.py
@@ -169,6 +191,7 @@
 !src/betonning/repo/llm_usage.py
 !src/betonning/repo/milestones.py
 !src/betonning/repo/model_classes.py
+!src/betonning/repo/model_usage.py
 !src/betonning/repo/mutes.py
 !src/betonning/repo/onboarding.py
 !src/betonning/repo/overview.py
@@ -176,6 +199,7 @@
 !src/betonning/repo/projects.py
 !src/betonning/repo/relations.py
 !src/betonning/repo/resource_usage.py
+!src/betonning/repo/rollouts.py
 !src/betonning/repo/session_updates.py
 !src/betonning/repo/states.py
 !src/betonning/repo/triage_chat.py
@@ -184,6 +208,8 @@
 !src/betonning/repo/wiki.py
 !src/betonning/repo/wiki_migration.py
 !src/betonning/repo/wiki_review.py
+!src/betonning/repo/work_context.py
+!src/betonning/repo/work_packages.py
 !src/betonning/repo/work_queue.py
 !src/betonning/resource_limits.py
 !src/betonning/security.py
@@ -224,6 +250,7 @@
 !ui/src/AssigneeSelect.svelte
 !ui/src/AutoTextarea.svelte
 !ui/src/Avatar.svelte
+!ui/src/BlindAssessment.svelte
 !ui/src/Chip.svelte
 !ui/src/CommandPalette.svelte
 !ui/src/ConfigurationTransfer.svelte
@@ -268,6 +295,7 @@
 !ui/src/WebhookTest.svelte
 !ui/src/Wiki.svelte
 !ui/src/WikiReview.svelte
+!ui/src/WorkCompletion.svelte
 !ui/src/WorkViewDialogFixture.svelte
 !ui/src/WorkloadBadge.svelte
 !ui/src/api.js

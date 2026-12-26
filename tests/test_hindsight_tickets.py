@@ -1,6 +1,7 @@
 from contextlib import closing
 
 from betonning import db, hindsight, hindsight_tickets as feed
+from betonning.outbound import outbound
 from betonning.repo import comments, items, projects
 
 
@@ -46,9 +47,9 @@ def test_retain_refresh_transfer_and_withdraw(tmp_path, monkeypatch):
         assert feed._process(conn, True, 0)
         assert "Withdrawn wording" in docs[hindsight.bank_id(a), key]["body_md"]
         conn.execute("DELETE FROM comments WHERE id=?", (comment["id"],))
-        assert "Withdrawn wording" not in feed.context_source(
-            conn, a, key, chunk="Withdrawn wording"
-        )
+        excerpt = feed.context_source(conn, a, key, chunk="Withdrawn wording")
+        assert "Withdrawn wording" not in excerpt
+        assert outbound("wiki.stale_recall") in excerpt
         assert feed._process(conn, True, 0)
         assert "Withdrawn wording" not in docs[hindsight.bank_id(a), key]["body_md"]
         conn.execute(

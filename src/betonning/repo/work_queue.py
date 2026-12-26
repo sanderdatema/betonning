@@ -9,7 +9,7 @@ from .. import credential_policy
 from ..models import PRIORITIES
 from ..outbound import outbound
 from . import (
-    access, comments, execution, guardrails, item_reads, items,
+    access, comments, decisions, execution, guardrails, item_reads, items,
     model_classes, relations, states, users,
 )
 
@@ -92,31 +92,82 @@ def _selected(conn, row, summary, allowed):
     }
 
 
+def can_assign(conn, project, user):
+    return (not project["archived_at"] and "write" in credential_policy.scopes(user)
+            and access.effective_level(conn, project["id"], user) == "assign")
+
+
+def ticket_rows(conn, project_id, *, sequences=None):
+    """Read live queue rows or the full lifecycle of a specific selection."""
+    if sequences is None:
+        selected = f"i.archived_at IS NULL AND {states.state_open_sql('s')}"
+        params = ()
+    elif not sequences:
+        return []
+    else:
+        selected = "i.seq IN (" + ",".join("?" for _ in sequences) + ")"
+        params = tuple(sequences)
+    return conn.execute(
+        f"""SELECT i.id, i.seq, i.title, i.priority, i.workload, i.assignee_id,
+                   a.handle AS assignee, t.handle AS human_test_by, i.human_test_pending,
+                   s.name AS state, s.grp, s.blocks_work, i.locked_at, i.deferred_until,
+                   i.archived_at, (SELECT c.id FROM comments c WHERE c.item_id=i.id
+                          AND {comments.question_open_sql('c')}
+                          ORDER BY c.id LIMIT 1) AS question
+            FROM items i LEFT JOIN states s ON s.id=i.state_id
+            LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users t ON t.id=i.human_test_by_id
+            WHERE i.project_id=? AND {selected} AND {items.task_sql('i')}
+            ORDER BY i.seq""", (project_id, *params),
+    ).fetchall()
+
+
+def work_inputs(conn, project_id, rows):
+    ids = [row["id"] for row in rows]
+    signals = items.work_signals_bulk(conn, ids)
+    pauses = decisions.pauses_by_item(conn, project_id, ids)
+    links = {}
+    for start in range(0, len(ids), 500):
+        links.update(items._relations_bulk(conn, ids[start:start + 500]))
+    return signals, pauses, links
+
+
+def eligibility(row, *, can_work, visible, signal, pauses, links):
+    if row["human_test_pending"]:
+        return "human_test"
+    if row["question"]:
+        return "question"
+    if row["deferred_until"] or row["state"] == "deferred":
+        return "deferred"
+    if row["grp"] in ("backlog", "started"):
+        return "backlog" if row["grp"] == "backlog" else "in_progress"
+    if row["grp"] != "unstarted" or row["blocks_work"] or row["locked_at"]:
+        return "unavailable"
+    if not can_work or (row["assignee_id"] is not None and row["assignee_id"] not in visible):
+        return "not_assignable"
+    if links.get("duplicate_of") or (signal["execution"] or {}).get("status") in execution.ACTIVE:
+        return "unavailable"
+    if pauses:
+        return "paused"
+    return "blocked" if signal["blocked_by"] else "ready"
+
+
+def visible_blockers(deps, allowed):
+    shown = [r for r in deps if allowed is None or r.rsplit("-", 1)[0] in allowed]
+    entry = {"waiting_for": shown}
+    if len(shown) < len(deps):
+        entry["restricted_blocker"] = True
+    return entry
+
+
 def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only: bool) -> dict:
     key, pid = project["key"], project["id"]
     allowed = credential_policy.projects(user)
     visible = users.visible_queue_ids(conn, user)
-    can_work = (not project["archived_at"] and "write" in credential_policy.scopes(user)
-                and access.effective_level(conn, pid, user) == "assign")
-    rows = conn.execute(
-        f"""SELECT i.id, i.seq, i.title, i.priority, i.workload, i.assignee_id,
-                   a.handle AS assignee, t.handle AS human_test_by, i.human_test_pending,
-                   s.name AS state, s.grp, s.blocks_work, i.locked_at, i.deferred_until,
-                   EXISTS(SELECT 1 FROM comments c WHERE c.item_id=i.id
-                          AND {comments.question_open_sql('c')}) AS question
-            FROM items i LEFT JOIN states s ON s.id=i.state_id
-            LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users t ON t.id=i.human_test_by_id
-            WHERE i.project_id=? AND i.archived_at IS NULL AND {states.state_open_sql('s')}
-              AND {items.task_sql('i')}
-            ORDER BY i.seq""", (pid,),
-    ).fetchall()
-    ids = [row["id"] for row in rows]
-    signals = items.work_signals_bulk(conn, ids)
-    links = {}
-    for start in range(0, len(ids), 500):
-        links.update(items._relations_bulk(conn, ids[start:start + 500]))
+    can_work = can_assign(conn, project, user)
+    rows = ticket_rows(conn, pid)
+    signals, pauses_by_item, links = work_inputs(conn, pid, rows)
     ready, graph, advice = {}, {}, {}
-    blocked, waiting = [], []
+    blocked, waiting, paused = [], [], []
     counts = Counter()
     for row in rows:
         ref = f"{key}-{row['seq']}"
@@ -124,30 +175,19 @@ def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only
         deps = signal["blocked_by"]
         graph[ref] = deps
         rel = links.get(row["id"], {})
-        if row["human_test_pending"] or row["question"]:
-            waiting.append({"ref": ref, "reason": "human_test" if row["human_test_pending"] else "question"})
-        elif row["deferred_until"] or row["state"] == "deferred":
-            counts["deferred"] += 1
-        elif row["grp"] == "backlog":
-            counts["backlog"] += 1
-        elif row["grp"] == "started":
-            counts["in_progress"] += 1
-        elif row["grp"] != "unstarted" or row["blocks_work"] or row["locked_at"]:
-            counts["unavailable"] += 1
-        elif not can_work or (row["assignee_id"] is not None and row["assignee_id"] not in visible):
-            counts["not_assignable"] += 1
-        elif rel.get("duplicate_of") or (signal["execution"] or {}).get("status") in execution.ACTIVE:
-            counts["unavailable"] += 1
-        elif deps:
-            shown = [r for r in deps if allowed is None or r.rsplit("-", 1)[0] in allowed]
-            entry = {"ref": ref, "waiting_for": shown}
-            if len(shown) < len(deps):
-                entry["restricted_blocker"] = True
-            blocked.append(entry)
-        else:
+        pauses = pauses_by_item.get(row["id"])
+        if pauses:
+            paused.append({"ref": ref, "decisions": pauses})
+        status = eligibility(row, can_work=can_work, visible=visible, signal=signal, pauses=pauses, links=rel)
+        if status in ("human_test", "question"):
+            waiting.append({"ref": ref, "reason": status})
+        elif status == "blocked":
+            blocked.append({"ref": ref, **visible_blockers(deps, allowed)})
+        elif status == "ready":
             ready[ref] = row
             advice[ref] = rel.get("prefer_after", [])
-
+        elif status != "paused":
+            counts[status] += 1
 
     order = list(_ordered(ready, advice))
     result = {
@@ -156,6 +196,7 @@ def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only
         "deferred_count": counts["deferred"], "not_assignable_count": counts["not_assignable"],
         "unavailable_count": counts["unavailable"], "waiting_for_human_count": len(waiting),
         "waiting_for_human": waiting[:limit], "cycles": _cycles(graph, limit),
+        "paused_count": len(paused), "paused": paused[:limit],
     }
     if not order:
         result["reason"] = outbound("queue.empty" if can_work else "queue.unavailable")
@@ -178,6 +219,7 @@ def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only
             return {**result, "item": None, "blocked": blocked[:limit]}
         ref = selected[0]
         return {"project": key, "item": _selected(conn, ready[ref], summaries[0], allowed),
-                "reason": outbound("queue.choice", priority=ready[ref]["priority"])}
+                "reason": outbound("queue.choice", priority=ready[ref]["priority"]),
+                "paused_count": len(paused), "paused": paused[:limit]}
     return {**result, "ready": summaries, "blocked": blocked[:limit],
             "parallel_possible": len(order) > 1, "human_test_required": [r["ref"] for r in summaries if r["human_test_by"]]}

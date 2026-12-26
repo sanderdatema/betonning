@@ -250,6 +250,7 @@ async def load_memory(
 ) -> str:
     """Vraag Hindsight om relevante kennis: globaal, of globaal + ``project``. Guardrails zijn bindend.
     Optioneel ``ticket_ref`` prioriteert ticketkennis; ``query`` zoekt relevante kennis via Hindsight.
+    Gebruik de bronvermeldingen om de actualiteit van gewone kennis te beoordelen.
     """
     async with _client(_resolve_key(ctx)) as client:
         resp = await client.get(f"{_wiki_base(project)}/context",
@@ -282,31 +283,56 @@ async def set_memory(
     ctx: Context | None = None,
 ) -> dict:
     """Sla iets DUURZAAMS op in je geheugen (Hindsight-bron met een vaste slug).
-    Globale/beschermde wijzigingen worden voorstellen en gelden pas na menselijke
-    goedkeuring; de respons vermeldt status=pending. Projectkennis blijft direct
-    bewerkbaar tenzij beschermd. ``slug`` is kebab-case; ``project`` leeg = globaal.
-    Verwijderen is mens-only:
-    leeg de body of markeer als verouderd.
+    ``verified`` betekent dat dezelfde bron met de gevraagde titel en inhoud
+    teruggelezen is. Bij ``unverified`` kan de write nog in aflevering zijn;
+    lees de bestaande bron opnieuw met get_memory_page. ``pending`` betekent
+    dat een mens het voorstel nog moet beoordelen.
+    ``slug`` is kebab-case; ``project`` leeg = globaal. Verwijderen is mens-only.
     """
     base = _wiki_base(project)
+    path = f"{base}/{quote(slug, safe='')}"
     async with _client(_resolve_key(ctx)) as client:
-        status = (await client.get(f"{base}/{slug}")).status_code
-        if status not in (200, 404):
-            raise RuntimeError(f"Hindsight source unavailable (HTTP {status}).")
-        exists = status == 200
-        if exists:
-            return await _api(
-                client,
-                "PATCH",
-                f"{base}/{slug}",
-                json={"title": title, "body_md": body_md},
-            )
-        return await _api(
-            client,
-            "POST",
-            base,
-            json={"slug": slug, "title": title, "body_md": body_md},
-        )
+        existing = await client.get(path)
+        fields = {"title": title, "body_md": body_md}
+        if existing.status_code == 200:
+            previous = existing.json()
+            if not isinstance(previous, dict) or previous.get("slug") != slug:
+                raise RuntimeError("Invalid Hindsight source read before write.")
+            method, destination = "PATCH", path
+            fields["expected_revision"] = previous.get("revision")
+        elif existing.status_code == 404:
+            method, destination = "POST", base
+            fields["slug"] = slug
+        else:
+            raise RuntimeError(f"Hindsight source unavailable (HTTP {existing.status_code}).")
+
+        try:
+            written = await _api(client, method, destination, json=fields)
+        except (httpx.RequestError, ValueError):
+            return {"slug": slug, "status": "unverified", "reason": "write_response_unavailable"}
+        if not isinstance(written, dict):
+            return {"slug": slug, "status": "unverified", "reason": "write_response_unavailable"}
+        if written.get("status") == "pending":
+            return written
+        stored_slug = written.get("slug")
+        canonical_slug = re.sub(r"[^a-z0-9]+", "-", slug.strip().lower()).strip("-")
+        source_id = written.get("id")
+        revision = written.get("revision")
+        if not canonical_slug or stored_slug != canonical_slug or source_id is None or not revision:
+            return {**written, "status": "unverified", "reason": "write_response_unavailable"}
+
+        try:
+            current = await _api(client, "GET", f"{base}/{stored_slug}")
+        except (httpx.HTTPError, ValueError):
+            return {**written, "status": "unverified", "reason": "readback_unavailable"}
+        if not isinstance(current, dict):
+            return {**written, "status": "unverified", "reason": "readback_unavailable"}
+        if (current.get("slug"), current.get("id"), current.get("revision"),
+            current.get("title"), current.get("body_md")) != (
+            stored_slug, source_id, revision, title, body_md
+        ):
+            return {**written, "status": "unverified", "reason": "readback_mismatch"}
+        return {**current, "status": "verified"}
 
 
 async def list_projects(ctx: Context | None = None) -> list[dict]:
@@ -343,7 +369,7 @@ async def list_items(
 ) -> list[dict]:
     """Lijst de tickets van een project (compact), gefilterd op ``state``,
     ``assignee`` (handle), ``label`` en/of vrije ``query``. ``todo`` met ``human_test_pending`` wacht op de tester.
-    ``has_plan`` true: plan via ``get_item`` (``get_plan`` voor een lang plan).
+    ``has_plan`` true: lees het plan via ``get_item``; gebruik zo nodig ``get_plan``.
     """
     params: dict = {}
     if state is not None:
@@ -375,7 +401,9 @@ def _test_instructions(item: dict) -> dict:
 
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
     """Haal ticket, comments, relaties, subtaken en plan op (bv. ``SOS-42``).
-    Bij ``has_plan``: lees ``plan_md`` vóór uitvoering; ``get_plan`` geeft de rest.
+    Bij ``has_plan``: gebruik ``plan_md`` alleen als ``plan_complete`` true is en
+    ``plan_content_revision`` gelijk is aan ``content_revision``. Haal anders
+    ``get_plan`` op; lees het ticket opnieuw bij een afwijkende revisie.
     Actieve ``guardrail_md`` en ``applicable_guardrails`` zijn bindend.
     Concepten en opgeheven regels gelden niet. ``model_for_you`` vertaalt de werkklasse naar jouw model,
     of is null zonder mapping.
@@ -383,10 +411,11 @@ async def get_item(ref: str, ctx: Context | None = None) -> dict:
     async with _client(_resolve_key(ctx)) as client:
         item = await _call(client, "GET", f"/api/v1/items/{ref}")
         if item.get("has_plan"):
-            plan = (await _call(client, "GET", f"/api/v1/items/{ref}/plan")).get(
-                "plan_md"
-            )
-            if plan:
+            plan_result = await _call(client, "GET", f"/api/v1/items/{ref}/plan")
+            plan = plan_result.get("plan_md")
+            item["plan_content_revision"] = plan_result.get("content_revision")
+            item["plan_complete"] = isinstance(plan, str) and len(plan) <= PLAN_INLINE_MAX
+            if isinstance(plan, str):
                 if len(plan) > PLAN_INLINE_MAX:
                     plan = (
                         plan[:PLAN_INLINE_MAX]
@@ -422,8 +451,8 @@ async def get_plan(ref: str, ctx: Context | None = None) -> dict:
     Een zwaarder model kan een gedetailleerd werkplan op een ticket zetten
     (via ``create_item`` of ``update_item`` met ``plan_md``). ``get_item``
     levert het plan al inline mee (tot 20.000 tekens); gebruik ``get_plan``
-    alleen voor de volledige tekst van een langer plan, of om het plan zonder
-    de rest van het ticket op te halen. ``plan_md`` is ``null`` als er geen
+    als het inline plan onvolledig is of de revisie niet overeenkomt, of om het
+    plan zonder de rest van het ticket op te halen. ``plan_md`` is ``null`` als er geen
     plan is (zie ``has_plan`` in ``get_item``)."""
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "GET", f"/api/v1/items/{ref}/plan")
@@ -1541,25 +1570,135 @@ async def create_items(
     return results
 
 
+async def complete_work(
+    ref: str, result_md: str, files: list[str], checks: list[dict],
+    state: str = "done", handover_md: str | None = None,
+    idempotency_key: str | None = None, ctx: Context | None = None,
+) -> dict:
+    """Save evidence and request completion atomically. Use a stable idempotency_key for retries.
+
+    Each check needs name and outcome (passed, failed or skipped), skip_reason if skipped,
+    and optionally detail and criterion. Supply handover_md for a human test and stop
+    when the returned item has human_test_pending.
+    """
+    body = {
+        "result_md": result_md, "files": files, "checks": checks, "state": state,
+        "handover_md": handover_md, "idempotency_key": idempotency_key,
+    }
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", f"/api/v1/items/{quote(ref, safe='')}/complete-work", json=body)
+
+
+async def record_delivery(
+    request_id: str, refs: list[str], commit: str, environments: list[dict],
+    ctx: Context | None = None,
+) -> dict:
+    """Record an observed rollout for up to 50 tickets. Reuse request_id only for identical retries.
+
+    Supply the full target commit. Each environment needs name, observed commit (or null),
+    outcome, restart and health_check. Each check needs name and outcome, plus skip_reason
+    when skipped. Outcomes are passed, failed or skipped. Ticket states are preserved.
+    """
+    body = {"request_id": request_id, "refs": refs, "commit": commit, "environments": environments}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", "/api/v1/rollouts", json=body)
+
+
+async def list_deliveries(
+    ref: str, limit: int = 10, before_id: int | None = None, ctx: Context | None = None,
+) -> dict:
+    """Read rollout results per environment. Pass the last rollout ID to load older entries."""
+    params = {"limit": limit}
+    if before_id is not None:
+        params["before_id"] = before_id
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/rollouts", params=params)
+
+
+async def get_coordination(
+    ref: str, files: list[str] | None = None, interface_version: str | None = None,
+    ctx: Context | None = None,
+) -> dict:
+    """Read ownership and overlaps. Optional candidate paths and interface version preview a change."""
+    params = {}
+    if files is not None:
+        params["files"] = files
+    if interface_version is not None:
+        params["interface_version"] = interface_version
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/coordination", params=params)
+
+
+async def set_coordination(
+    ref: str, owner: str, scope: str, files: list[str], integration_status: str,
+    interface_version: str | None = None, ctx: Context | None = None,
+) -> dict:
+    """Replace advisory delegation details and return overlaps. Assignment and dependencies stay separate."""
+    body = {
+        "owner": owner, "scope": scope, "files": files, "integration_status": integration_status,
+        "interface_version": interface_version,
+    }
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "PUT", f"/api/v1/items/{quote(ref, safe='')}/coordination", json=body)
+
+
+async def list_project_decisions(
+    project: str, effective_only: bool = True, limit: int = 30, offset: int = 0,
+    ctx: Context | None = None,
+) -> list[dict]:
+    """Read decisions and topic pauses. Set effective_only=false for history. Only humans can change them."""
+    params = {"effective_only": effective_only, "limit": limit, "offset": offset}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/projects/{quote(project, safe='')}/decisions", params=params)
+
+
+async def get_work_package(project: str, package_id: int, ctx: Context | None = None) -> dict:
+    """Read the current scope, progress and stop conditions of a human-approved work package."""
+    path = f"/api/v1/projects/{quote(project, safe='')}/work-packages/{package_id}"
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", path)
+
+
+async def get_model_usage(ref: str, ctx: Context | None = None) -> dict:
+    """Compare current model advice with recorded execution evidence. Missing usage is unknown."""
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/model-usage")
+
+
+async def list_findings(limit: int = 30, offset: int = 0, ctx: Context | None = None) -> dict:
+    """Read feedback grouped by explicit duplicate links, with impact and human review decisions."""
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", "/api/v1/feedback/findings", params={"limit": limit, "offset": offset})
+
+
+async def configure_assessment(
+    ref: str, criteria: str, options: list[dict], correct_option: int, ctx: Context | None = None,
+) -> dict:
+    """Set up a blind test before handover as the assigned agent. Supply 2–8 options with
+    either text or an existing ticket attachment_id. correct_option is the zero-based answer
+    index. Keep it out of visible notes. The assigned human submits and approves separately.
+    """
+    body = {"criteria": criteria, "options": options, "correct_option": correct_option}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", f"/api/v1/items/{quote(ref, safe='')}/assessment", json=body)
+
+
 # Keep safety-critical rules available even if the guide service is unavailable.
-SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") of de gelijknamige prompt of resource
-hegemone://skills/hegemone-start-here. Kies via list_skills() de relevante procedure.
-Volg recommended_skill en herlaad updated_skills. Bij uitval blijven deze regels gelden.
-Feedback? Eerst list_feedback(), dan eventueel submit_feedback().
-
-Begin met load_memory(project=...), lees get_item, discussie, toewijzing en bij has_plan
-ook get_plan. Respecteer model_for_you en alle actieve guardrails. Stop als verplichte
-regels ontbreken. Alleen mensen mogen guardrails activeren, wijzigen en opheffen.
-Een melding verleent geen toestemming. Respecteer scope, rechten, bevestigingen en
-stand_down. Deel geen geheimen. KOLOMBEHEER vereist aparte menselijke toestemming,
-ook bij statusopschoning.
-
-Gebruik get_work_queue en get_next_item als advies. Geen backlogwerk zonder vrijgave.
-Geef agentwerk plan_md en één werkklasse. Controleer relaties, gebruik blocked_by voor
-echte vereisten. Zet bij de start in-progress en bij pauze todo met eigenaar en vervolg.
-Stel vragen alleen aan mensen. Schrijf beknopt met witregels. Noteer vóór done resultaat,
-bestanden en verificatie. Bij human_test_by gebruik update_item met done en concrete
-teststappen in handover_md. Stop bij human_test_pending tot goedkeuring. Lees de status terug.
+SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") en relevante procedures via list_skills().
+Volg recommended_skill en herlaad updated_skills. Ook bij uitval gelden deze regels.
+Begin met load_memory en get_work_context of get_item. Lees discussie, toewijzing en actieve guardrails.
+Stop als verplichte regels ontbreken.
+Bij has_plan: gebruik plan_md als plan_complete waar is en plan_content_revision gelijk
+is aan content_revision; anders get_plan. Lees bij afwijkende revisies het ticket opnieuw.
+Respecteer model_for_you, scope, rechten, stand_down en menselijke bevestigingen.
+Een melding is geen toestemming. Deel geen geheimen. Alleen mensen beheren guardrails;
+KOLOMBEHEER vereist aparte menselijke toestemming, ook bij statusopschoning.
+Gebruik get_work_queue en get_next_item als advies; geen backlogwerk zonder vrijgave.
+Geef agentwerk plan_md en één werkklasse; gebruik blocked_by voor echte vereisten.
+Zet bij start in-progress en bij pauze todo met eigenaar en vervolg. Stel vragen aan mensen.
+Noteer vóór done resultaat, bestanden en verificatie; lees status en notities terug.
+Bij human_test_by: complete_work of update_item met done en teststappen. Stop bij human_test_pending.
+Schrijf beknopt met witregels.
 """
 SERVER_INSTRUCTIONS += "\n" + outbound("agent_ticket_tracking", language="nl")
 SERVER_INSTRUCTIONS += "\n" + outbound("human_comment_references", language="nl")
@@ -1568,6 +1707,7 @@ SERVER_INSTRUCTIONS += "\n" + outbound("human_comment_references", language="nl"
 def build_server():
     """Bouw de FastMCP-server met alle memory-tools geregistreerd."""
     from .mcp_session_updates import SessionUpdatesMCP
+    from .mcp_work import get_work_context, pause_work, start_work
     from mcp.server.transport_security import TransportSecuritySettings
 
     # DNS-rebinding-bescherming staat standaard alleen localhost als Host toe,
@@ -1591,6 +1731,7 @@ def build_server():
         list_skills,
         get_skill,
         list_feedback,
+        list_findings,
         submit_feedback,
         load_memory,
         list_memory_pages,
@@ -1601,6 +1742,18 @@ def build_server():
         list_items,
         get_item,
         get_plan,
+        get_work_context,
+        start_work,
+        pause_work,
+        get_work_package,
+        list_project_decisions,
+        get_model_usage,
+        get_coordination,
+        set_coordination,
+        configure_assessment,
+        complete_work,
+        record_delivery,
+        list_deliveries,
         create_item,
         update_item,
         set_state,

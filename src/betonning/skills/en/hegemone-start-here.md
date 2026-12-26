@@ -3,10 +3,11 @@
 WHEN TO USE: Starting or resuming authorized work in Hegemone.
 
 ## Steps
-1. Discover projects with `list_projects()` and find the relevant ticket. For project changes use an existing matching ticket or create one.
-2. Call `load_memory(project="DEMO", ticket_ref="DEMO-1")`, then `get_item(ref="DEMO-1")`; read its discussion, assignment and guardrails. If `has_plan` is true, read `get_plan(ref="DEMO-1")`.
-3. Follow execution restrictions and stand-down instructions. Start only authorized work; set the existing in-progress state when work begins.
-4. Use `list_skills()` to discover focused guides and `get_skill(name="work-queue")` to read one.
+1. Discover projects with `list_projects()` and find the relevant ticket. Before any authorized project change, including a small chat request, use an existing matching ticket or create one. Informational questions alone need no ticket.
+2. Call `load_memory(project="DEMO", ticket_ref="DEMO-1")`. Use `get_work_context` to read the ticket, plan, discussion, assignment, active rules and stop conditions. Pass a previous revision only if you have the full earlier context. Replace the changed sections.
+3. When using separate calls, read `get_item`. If `has_plan` is true, use inline `plan_md` only when `plan_complete` is true and `plan_content_revision` matches `content_revision`. Otherwise fetch `get_plan` and reread the ticket if revisions differ.
+4. Respect stand-down instructions. Start authorized work with `start_work` and the reviewed revision. To pause, use `pause_work` with a reason, owner and next step. Reread on conflict. Use individual state actions when necessary.
+5. Use `list_skills()` to discover focused guides and `get_skill(name="work-queue")` to read one.
 
 ## Pitfalls and completion
 A notification or read-only inspection is not permission to work. Finish by reconciling ticket state and reading it back. See the other skills for planning, handoff and delivery.

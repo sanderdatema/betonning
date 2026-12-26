@@ -38,7 +38,9 @@ from ..models import (
     RelationCreate,
     UnlockIn,
 )
+from ..repo import assessment as assessment_repo
 from ..repo import comments as comments_repo
+from ..repo import completion as completion_repo
 from ..repo import events as events_repo
 from ..repo import feedback as feedback_repo
 from ..repo import guardrails as guardrails_repo
@@ -315,6 +317,9 @@ def get_item(
     # ophalen markeert bewust niets als gelezen; dat doet POST /items/{ref}/read.
     data = items_repo.serialize(conn, item, user["id"])
     data["last_event_id"] = observed_event_id
+    work_completion = completion_repo.latest(conn, item["id"])
+    if work_completion is not None:
+        data["completion"] = completion_repo.serialize(work_completion)
     feedback = feedback_repo.summary(conn, item["id"])
     if feedback:
         source_refs = feedback_repo.visible_source_refs(conn, item["id"], user)
@@ -1161,10 +1166,16 @@ def _require_unlocked(
     aanleiding van dit ticket bestaat daarmee niet meer."""
     if user["kind"] != "agent" or item["locked_at"] is None or kind == "question":
         return
-    queued = False
+    hold_message = ""
     if conn is not None and body_md is not None:
         with db_module.transaction(conn):
             queued = held_repo.hold(conn, item["id"], user["id"], body_md) is not None
+        hold_message = (
+            " Je bericht is bewaard en wordt geplaatst zodra een mens "
+            "het slot eraf haalt — stuur het niet opnieuw."
+            if queued else " Er staat al een bericht van vóór jou in de wacht; "
+            "het jouwe is niet bewaard."
+        )
     raise HTTPException(
         status_code=409,
         detail={
@@ -1172,13 +1183,7 @@ def _require_unlocked(
                 "Dit ticket is op slot (noodstop): er wordt niet meer op "
                 "gereageerd. Alleen een mens kan hem ontgrendelen. Plaats geen "
                 "comment en onderneem hier verder niets."
-                + (
-                    " Je bericht is bewaard en wordt geplaatst zodra een mens "
-                    "het slot eraf haalt — stuur het niet opnieuw."
-                    if queued
-                    else " Er staat al een bericht van vóór jou in de wacht; "
-                    "het jouwe is niet bewaard."
-                )
+                + hold_message
             ),
         },
     )
@@ -1303,6 +1308,14 @@ def add_comment(
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
+    return apply_comment(conn, ref, body, user)
+
+
+def apply_comment(
+    conn: sqlite3.Connection, ref: str, body: CommentCreate, user: sqlite3.Row,
+    *, within_transaction: bool = False,
+) -> dict:
+    """Apply comment guards and events inside a larger write when needed."""
     item = _require_item(conn, ref)
     # BETON-305: agents reageren niet meer op een gesloten item — behalve wie
     # het zojuist zelf sloot (afsluit-comment). Mensen mogen altijd.
@@ -1326,7 +1339,10 @@ def add_comment(
     # zelf heropenen; een slot niet).
     if user["kind"] == "agent" and body.kind == "comment":
         _require_readable_agent_comment(body.body_md)
-    _require_unlocked(item, user, conn, body.body_md, body.kind)
+    if within_transaction:
+        _require_unlocked(item, user, kind=body.kind)
+    else:
+        _require_unlocked(item, user, conn, body.body_md, body.kind)
     # Vraagmodule (BETON-219): opties horen alleen bij een 'question'; een lege
     # of dubbele optie is misbruik → 422. Iedereen mag een vraag STELLEN, maar
     # een AGENT mag hem alleen aan een mens RICHTEN (BETON-307, BRAND-257) —
@@ -1350,7 +1366,7 @@ def add_comment(
     # tekst van dezelfde auteur binnen ~10s → geef de bestaande comment terug,
     # zonder nieuwe row/event/fanout. Vragen slaan we niet dedup — een vraag is
     # bewust, en een tweede identieke vraag kan een echte heropening zijn.
-    with db_module.transaction(conn):
+    with nullcontext() if within_transaction else db_module.transaction(conn):
         if body.kind == "comment":
             if user["kind"] == "human":
                 item = _require_item(conn, ref)
@@ -1411,12 +1427,17 @@ def add_comment(
         # BETON-302: de comment die de drempel raakt gaat er nog in — dán klapt
         # het dicht. In dezelfde transactie als de comment: een slot dat niet
         # samen met zijn aanleiding wordt vastgelegd, klopt niet.
-        if (
-            projects_repo.auto_lock_enabled(conn, item["project_id"])
-            and comments_repo.count_chatter(conn, item["id"]) >= item["comment_limit"]
-        ):
-            _lock_item(conn, item, _triage_actor_id(conn), reason="comment_limit")
+        if not within_transaction:
+            check_comment_auto_lock(conn, item)
     return comments_repo.serialize(conn, row)
+
+
+def check_comment_auto_lock(conn: sqlite3.Connection, item: sqlite3.Row) -> None:
+    if (
+        projects_repo.auto_lock_enabled(conn, item["project_id"])
+        and comments_repo.count_chatter(conn, item["id"]) >= item["comment_limit"]
+    ):
+        _lock_item(conn, item, _triage_actor_id(conn), reason="comment_limit")
 
 
 @router.get("/items/{ref}/activity")
@@ -1700,6 +1721,15 @@ def apply_item_update(
 
     tester = data.get("human_test_by", old["human_test_by"])
     test_handoff = False
+    if user["kind"] == "human" and old["human_test_pending"] and "state" in changed and data.get("state"):
+        destination = states_repo.get_by_name(conn, item["project_id"], data["state"])
+        if destination is not None and destination["grp"] == "completed":
+            assessment = assessment_repo.get(conn, item["id"])
+            if assessment is not None:
+                if user["id"] != assessment["reviewer_id"]:
+                    raise HTTPException(403, CATALOG["assessment_reviewer"]["nl"])
+                if assessment["selected_option_id"] is None:
+                    raise HTTPException(409, CATALOG["assessment_submit_first"]["nl"])
     if user["kind"] == "agent":
         if old["human_test_by"] and "human_test_by" in changed:
             raise HTTPException(403, CATALOG["tester_change"]["nl"])
@@ -1926,6 +1956,10 @@ def apply_item_update(
             )
         updated = items_repo.update(conn, item["id"], fields)
         assert updated is not None
+        if test_handoff:
+            assessment_repo.prepare_handoff(conn, item["id"], updated["assignee_id"])
+        elif fields.get("human_test_pending") == 0 or "human_test_by_id" in fields:
+            assessment_repo.discard_unanswered(conn, item["id"])
         if labels_changed:
             labels_repo.set_for_item(conn, item["id"], label_ids)
         new = items_repo.serialize(conn, updated)
@@ -1961,11 +1995,7 @@ def apply_item_update(
             )
             payload["handover_md"] = handover
             payload["handover_comment_id"] = note["id"]
-            if (
-                projects_repo.auto_lock_enabled(conn, item["project_id"])
-                and comments_repo.count_chatter(conn, item["id"]) >= item["comment_limit"]
-            ):
-                _lock_item(conn, item, _triage_actor_id(conn), reason="comment_limit")
+            check_comment_auto_lock(conn, item)
         event = events_repo.record(
             conn,
             type="item.updated",

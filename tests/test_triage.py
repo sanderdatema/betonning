@@ -3898,3 +3898,39 @@ def test_stale_waits_for_known_dependency(conn, seeded):
     done = states_repo.get_by_name(conn, project_id, 'done')
     items_repo.update(conn, prerequisite['id'], {'state_id': done['id']})
     assert triage_worker.find_stale(conn, triage_user_id=triage_id, days=3, limit=5) == [item['id']]
+
+
+def test_triage_context_includes_existing_work_and_advice(conn, seeded):
+    project_id, triage_id = seeded
+    item = _make_item(conn, project_id, "Parent work")
+    child = _make_item(conn, project_id, "Existing implementation")
+    conn.execute("UPDATE items SET parent_id = ? WHERE id = ?", (item["id"], child["id"]))
+    _comment(conn, item, triage_id, "Earlier suggestion: add a focused check")
+    llm = FakeLLM({"comment": "", "decompose_suggestion": True})
+
+    triage_worker.triage_once(conn, item["id"], llm, FakeEmbeddings(), triage_user_id=triage_id)
+
+    system, user = (message["content"] for message in llm.last_messages)
+    assert "Existing implementation" in user
+    assert "Earlier suggestion: add a focused check" in user
+    assert len(comments_repo.list_for_item(conn, item["id"])) == 1
+    assert "materieel nieuwe informatie" in system
+    assert "doel en controle" in system
+    assert "acceptatiecriteria" in system
+
+
+def test_exact_triage_advice_repeats_only_after_new_evidence(conn, seeded):
+    project_id, triage_id = seeded
+    item = _make_item(conn, project_id, "Existing work")
+    advice = "Check the current behavior."
+    previous = _comment(conn, item, triage_id, advice)
+    conn.execute("UPDATE items SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", (item["id"],))
+    conn.execute("UPDATE comments SET created_at = '2021-01-01T00:00:00.000Z' WHERE id = ?", (previous["id"],))
+    item = items_repo.get(conn, item["id"])
+    result = triage_mod.TriageResult(type_label="chore", comment=advice)
+    triage_mod.apply_triage(conn, item, result, triage_id)
+    assert len(comments_repo.list_for_item(conn, item["id"])) == 1
+
+    _comment(conn, item, _person_id(conn), "New evidence from a human")
+    triage_mod.apply_triage(conn, item, result, triage_id)
+    assert len(comments_repo.list_for_item(conn, item["id"])) == 3

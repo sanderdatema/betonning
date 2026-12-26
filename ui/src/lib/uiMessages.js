@@ -1,6 +1,16 @@
 // Algemene vaste UI-teksten; gebruikersinhoud blijft ongewijzigd.
 export const uiMessages = {
   "en": {
+    "completion.title": "Work summary",
+    "completion.details": "Show verification details",
+    "completion.files": "Changed files",
+    "completion.checks": "Checks",
+    "completion.passed": "Passed",
+    "completion.failed": "Failed",
+    "completion.skipped": "Skipped",
+    "completion.skipReason": "Reason for skipping: {reason}",
+    "completion.criterion": "Acceptance criterion: {criterion}",
+    "completion.testSteps": "Human test steps",
     "execution.title": "Execution",
     "execution.state.pending": "Waiting for executor",
     "execution.state.claimed": "Claimed; work has not started",
@@ -349,6 +359,16 @@ export const uiMessages = {
     "webhookTest.http": "Receiver returned HTTP {status}"
   },
   "nl": {
+    "completion.title": "Samenvatting van het werk",
+    "completion.details": "Toon controledetails",
+    "completion.files": "Gewijzigde bestanden",
+    "completion.checks": "Controles",
+    "completion.passed": "Geslaagd",
+    "completion.failed": "Mislukt",
+    "completion.skipped": "Overgeslagen",
+    "completion.skipReason": "Reden voor overslaan: {reason}",
+    "completion.criterion": "Acceptatiecriterium: {criterion}",
+    "completion.testSteps": "Stappen voor de menselijke test",
     "execution.title": "Uitvoering",
     "execution.state.pending": "Wacht op uitvoerder",
     "execution.state.claimed": "Geclaimd; werk is nog niet gestart",

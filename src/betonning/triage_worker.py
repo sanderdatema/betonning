@@ -887,6 +887,11 @@ def _item_context(conn: sqlite3.Connection, item: sqlite3.Row) -> dict:
     """Interne triagecontext bevat ook het lazy planveld (BETON-506)."""
     data = items_repo.serialize(conn, item)
     data["plan_md"] = item["plan_md"]
+    data["subtasks"] = [
+        items_repo.serialize(conn, child)
+        for child in items_repo.children(conn, item["id"])
+        if child["archived_at"] is None
+    ]
     return data
 
 
@@ -918,6 +923,9 @@ def triage_once(
             "title": data["title"],
             "description_md": data["description_md"],
             "plan_md": data["plan_md"],
+            "subtasks": data["subtasks"],
+            "comments": [comments_repo.serialize(conn, c)
+                         for c in comments_repo.list_for_item(conn, item_id)],
         },
         context,
         candidates,

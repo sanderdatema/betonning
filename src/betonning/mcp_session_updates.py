@@ -66,6 +66,10 @@ def _recommended(name, arguments, data):
     return {
         "create_item": "ticket-management", "update_item": "ticket-management",
         "get_work_queue": "work-queue", "get_next_item": "work-queue",
+        "get_work_package": "work-queue", "get_work_context": "ticket-management",
+        "start_work": "ticket-management", "pause_work": "ticket-management",
+        "complete_work": "delivery", "record_delivery": "delivery",
+        "configure_assessment": "human-handoff",
         "load_memory": "memory", "set_memory": "memory", "get_memory_page": "memory",
         "get_inbox": "agent-coordination", "get_my_issues": "agent-coordination",
     }.get(name)
@@ -238,7 +242,7 @@ class SessionUpdatesMCP(FastMCP):
         if self._notification_key(ctx) != key:
             return result
         async with watch.lock:
-            if name in ('get_item', 'get_next_item'):
+            if name in ('get_item', 'get_next_item', 'get_work_context'):
                 item = _tool_data(result)
                 if name == 'get_next_item':
                     item = item.get('item') or {}

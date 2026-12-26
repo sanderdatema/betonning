@@ -1,6 +1,7 @@
 """Review kan niet via REST of restore worden omzeild."""
 import pytest
 
+from betonning.outbound import outbound
 from betonning.repo import llm_usage
 
 pytestmark = pytest.mark.usefixtures("memory_bank")
@@ -54,5 +55,8 @@ def test_agent_can_still_edit_unprotected_project_knowledge(client, auth, projec
     assert result.status_code == 201
     assert result.json()['source_kind'] == 'agent'
     context=client.get('/api/v1/projects/SOS/wiki/context',headers=headers).text
-    assert '<agent-kennis>' in context and 'Bron: agent' in context
+    assert '<agent-kennis>' in context
+    assert outbound("wiki.source_metadata", kind="agent", author=result.json()["source_author_id"],
+                    status=outbound("wiki.ordinary_source"), scope=project,
+                    updated_at=result.json()["updated_at"]) in context
     assert client.patch('/api/v1/projects/SOS/wiki/lesson',headers=headers,json={'body_md':'Bijgewerkt'}).status_code == 200

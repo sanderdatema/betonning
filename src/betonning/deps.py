@@ -177,7 +177,12 @@ def _enforce_policy(request, user, conn):
         return
     # The feedback route resolves the configured destination itself. Read
     # access to the project is checked separately from submission rights.
-    if method in ("GET", "POST") and path == "/api/v1/feedback":
+    if (method in ("GET", "POST") and path == "/api/v1/feedback") or (
+        method == "GET" and path == "/api/v1/feedback/findings"
+    ):
+        return
+    # Rollout registration enforces the project scope for every ref in its body.
+    if method == "POST" and path == "/api/v1/rollouts":
         return
     if path.startswith("/api/v1/wiki-proposals"):
         raise HTTPException(403, "Review valt buiten de projectscopes")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from difflib import SequenceMatcher
 import hashlib
+import json
 import re
 import unicodedata
 
@@ -150,13 +151,27 @@ def _record_evidence(conn, item_id, user, body):
     return True
 
 
-_TAGGED = """
+_DESTINATION_TASKS = """
     FROM items i JOIN projects p ON p.id=i.project_id
     LEFT JOIN states s ON s.id=i.state_id
     WHERE p.key=? COLLATE NOCASE AND p.archived_at IS NULL
       AND i.archived_at IS NULL AND i.item_type='task'
-      AND EXISTS (SELECT 1 FROM item_labels il JOIN labels l ON l.id=il.label_id
-                  WHERE il.item_id=i.id AND l.project_id=p.id AND l.name='agent-feedback' COLLATE NOCASE)
+"""
+_HAS_LABEL = """EXISTS (SELECT 1 FROM item_labels il JOIN labels l ON l.id=il.label_id
+                        WHERE il.item_id=i.id AND l.project_id=p.id AND l.name='agent-feedback' COLLATE NOCASE)"""
+_TAGGED = _DESTINATION_TASKS + " AND " + _HAS_LABEL
+_FINDINGS = _DESTINATION_TASKS + f"""
+    AND (i.feedback_category IS NOT NULL OR {_HAS_LABEL}
+         OR EXISTS (SELECT 1 FROM feedback_reports WHERE item_id=i.id))
+"""
+
+_REVIEWS = """
+    SELECT r.item_id, r.decision, r.rationale, r.reviewed_at, u.handle AS reviewed_by,
+           p.key AS followup_project, p.key || '-' || i.seq AS followup_ref
+    FROM feedback_reviews r
+    JOIN users u ON u.id=r.reviewed_by
+    LEFT JOIN items i ON i.id=r.followup_item_id AND i.archived_at IS NULL
+    LEFT JOIN projects p ON p.id=i.project_id AND p.archived_at IS NULL
 """
 
 
@@ -176,6 +191,123 @@ def list_feedback(conn, user, limit, offset):
     ).fetchall()
     return {"status": "ok", "items": [dict(row) for row in rows[:limit]],
             "next_offset": offset + limit if len(rows) > limit else None}
+
+
+def _cause_groups(conn, project_id, findings):
+    """Only explicit duplicate relations establish a shared cause."""
+    neighbors = {finding_id: [] for finding_id in findings}
+    duplicates = set()
+    for source, target in conn.execute(
+        """SELECT r.item_id, r.related_item_id FROM relations r
+           JOIN items i ON i.id=r.item_id WHERE i.project_id=? AND r.type='duplicate_of'""",
+        (project_id,),
+    ):
+        if source in neighbors and target in neighbors:
+            neighbors[source].append(target)
+            neighbors[target].append(source)
+            duplicates.add(source)
+
+    visited = set()
+    groups = []
+    for finding_id in findings:
+        if finding_id in visited:
+            continue
+        component = {finding_id}
+        pending = [finding_id]
+        while pending:
+            for other in neighbors[pending.pop()]:
+                if other not in component:
+                    component.add(other)
+                    pending.append(other)
+        visited.update(component)
+        # A chain normally ends at the original finding. Resolve ambiguous
+        # roots and legacy cycles by the oldest ref.
+        cause_id = min(component - duplicates or component, key=lambda member: findings[member]["seq"])
+        groups.append((cause_id, sorted(component, key=lambda member: findings[member]["seq"])))
+    return sorted(groups, key=lambda group: findings[group[0]]["seq"], reverse=True)
+
+
+def _visible_review(row, user):
+    result = {key: row[key] for key in ("decision", "reviewed_at", "reviewed_by")}
+    if row["decision"] != "linked" or (
+        row["followup_project"] and can_read(user, row["followup_project"])
+    ):
+        result["rationale"] = row["rationale"]
+        if row["followup_ref"] is not None:
+            result["followup_ref"] = row["followup_ref"]
+    return result
+
+
+def list_findings(conn, user, limit, offset):
+    destination = destination_key()
+    if not destination:
+        return {"status": "disabled", "groups": [], "next_offset": None}
+    if not can_read(user, destination):
+        raise PermissionError
+    project = projects.get_by_key(conn, destination)
+    if not project or project["archived_at"]:
+        return {"status": "disabled", "groups": [], "next_offset": None}
+    findings = {row["id"]: dict(row) for row in conn.execute(
+        """SELECT i.id, i.seq, p.key || '-' || i.seq AS ref, i.title, s.name AS state,
+                  (SELECT count(*) FROM feedback_reports WHERE item_id=i.id) AS reports """
+        + _FINDINGS, (destination,),
+    )}
+    groups = _cause_groups(conn, project["id"], findings)
+    page = groups[offset:offset + limit]
+    ids = json.dumps([member for _, members in page for member in members])
+    reviews = {row["item_id"]: _visible_review(row, user) for row in conn.execute(
+        _REVIEWS + " WHERE r.item_id IN (SELECT value FROM json_each(?))", (ids,),
+    )}
+
+    results = []
+    for cause_id, members in page:
+        impact = conn.execute(
+            """SELECT count(*) AS reports, count(DISTINCT agent_id) AS agents,
+                      count(DISTINCT source_project_id) AS projects,
+                      min(reported_at) AS first_at, max(reported_at) AS last_at
+               FROM feedback_reports WHERE item_id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(members),),
+        ).fetchone()
+        results.append({
+            "cause_ref": findings[cause_id]["ref"],
+            "impact": dict(impact),
+            "findings": [
+                {key: findings[member][key] for key in ("ref", "title", "state", "reports")}
+                | {"review": reviews.get(member)}
+                for member in members
+            ],
+        })
+    return {"status": "ok", "groups": results,
+            "next_offset": offset + limit if offset + limit < len(groups) else None}
+
+
+def review_finding(conn, user, ref, review):
+    destination = destination_key()
+    if not destination:
+        raise LookupError
+    if not can_read(user, destination):
+        raise PermissionError
+    with db.transaction(conn):
+        item = conn.execute(
+            "SELECT i.id " + _FINDINGS + " AND p.key || '-' || i.seq = ?",
+            (destination, ref.upper()),
+        ).fetchone()
+        if item is None:
+            raise LookupError
+        followup_id = None
+        if review.followup_ref:
+            followup_id, = _resolve_sources(conn, user, [review.followup_ref])
+            if followup_id == item["id"]:
+                raise InvalidDecision
+        conn.execute(
+            """INSERT INTO feedback_reviews(item_id, decision, rationale, followup_item_id, reviewed_by, reviewed_at)
+               VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+               ON CONFLICT(item_id) DO UPDATE SET decision=excluded.decision, rationale=excluded.rationale,
+                   followup_item_id=excluded.followup_item_id, reviewed_by=excluded.reviewed_by,
+                   reviewed_at=excluded.reviewed_at""",
+            (item["id"], review.decision, review.rationale, followup_id, user["id"]),
+        )
+        return _visible_review(conn.execute(_REVIEWS + " WHERE r.item_id=?", (item["id"],)).fetchone(), user)
 
 
 def submit(conn, user, report):

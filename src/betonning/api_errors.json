@@ -1,4 +1,40 @@
 {
+  "assessment_author": {
+    "en": "Only the assigned agent can set up the blind assessment.",
+    "nl": "Alleen de toegewezen agent kan de blinde beoordeling voorbereiden."
+  },
+  "assessment_setup_state": {
+    "en": "Set up the assessment on an open ticket with a human tester before handing it over.",
+    "nl": "Bereid de beoordeling vóór de overdracht voor op een open ticket met een menselijke tester."
+  },
+  "assessment_unavailable": {
+    "en": "The assessment is unavailable.",
+    "nl": "De beoordeling is niet beschikbaar."
+  },
+  "assessment_reviewer": {
+    "en": "Only the designated human tester can review this assessment.",
+    "nl": "Alleen de aangewezen menselijke tester kan deze beoordeling uitvoeren."
+  },
+  "assessment_media": {
+    "en": "Select an image, MP3 or WAV attachment from this ticket.",
+    "nl": "Selecteer een afbeelding, MP3- of WAV-bijlage van dit ticket."
+  },
+  "assessment_distinct": {
+    "en": "Provide different content for each option.",
+    "nl": "Geef elke optie een andere inhoud."
+  },
+  "assessment_option": {
+    "en": "Select an option from the current assessment.",
+    "nl": "Selecteer een optie uit de huidige beoordeling."
+  },
+  "assessment_submitted": {
+    "en": "The answer has already been submitted.",
+    "nl": "Het antwoord is al ingediend."
+  },
+  "assessment_submit_first": {
+    "en": "Submit your assessment answer before approving the ticket.",
+    "nl": "Dien je antwoord in voordat je het ticket goedkeurt."
+  },
   "active_tester": {
     "en": "human_test_by requires an active human handle.",
     "nl": "Geef bij human_test_by de gebruikersnaam van een actieve mens op."

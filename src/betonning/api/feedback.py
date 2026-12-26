@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from ..deps import current_user, get_db
+from ..deps import current_human, current_user, get_db
 from ..repo import feedback
 
 router = APIRouter(tags=["feedback"])
@@ -66,6 +66,44 @@ def list_feedback(
         return feedback.list_feedback(conn, user, limit, offset)
     except PermissionError:
         raise HTTPException(403, "Feedback listing unavailable for this credential.") from None
+
+
+@router.get("/feedback/findings")
+def list_findings(
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    conn=Depends(get_db), user=Depends(current_user),
+):
+    try:
+        return feedback.list_findings(conn, user, limit, offset)
+    except PermissionError:
+        raise HTTPException(403, "Feedback listing unavailable for this credential.") from None
+
+
+class FindingReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["open", "rejected", "linked"]
+    rationale: str = Field(min_length=1, max_length=1200)
+    followup_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,20}-[0-9]{1,18}$")
+
+    @model_validator(mode="after")
+    def validate_followup(self):
+        if (self.decision == "linked") != (self.followup_ref is not None):
+            raise ValueError("Provide a follow-up reference for a linked decision only.")
+        return self
+
+
+@router.post("/feedback/{ref}/review")
+def review_finding(ref: str, body: FindingReview, conn=Depends(get_db), user=Depends(current_human)):
+    try:
+        return feedback.review_finding(conn, user, ref, body)
+    except LookupError:
+        raise HTTPException(404, "Feedback finding not found.") from None
+    except PermissionError:
+        raise HTTPException(403, "Invalid or inaccessible feedback target.") from None
+    except feedback.InvalidDecision:
+        raise HTTPException(422, "A finding cannot link to itself.") from None
 
 
 @router.post("/feedback")

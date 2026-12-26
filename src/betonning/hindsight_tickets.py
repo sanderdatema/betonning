@@ -11,6 +11,7 @@ import sqlite3
 from . import db, hindsight
 from .config import env
 from .llm import clamp, fenced
+from .outbound import outbound
 from .repo import items, llm_usage, states
 
 log = logging.getLogger(__name__)
@@ -86,18 +87,22 @@ def context_source(conn, project_id, identifier, chunk=None):
 
 def _excerpt(conn, project_id, raw, chunk):
     item = conn.execute(
-        f"SELECT e.* FROM ({_ELIGIBLE}) e JOIN hindsight_ticket_sources h "
+        f"SELECT e.*,h.changed_at,h.generation,h.delivered FROM ({_ELIGIBLE}) e JOIN hindsight_ticket_sources h "
         "ON h.project_id=e.project_id AND h.item_id=e.id WHERE e.project_id=? AND e.id=?",
         (project_id, raw),
     ).fetchone()
     if item is None:
         return None
     source = _source(conn, item)
-    if chunk and chunk in source["body_md"]:
+    stale = item["generation"] != item["delivered"] or bool(chunk and chunk not in source["body_md"])
+    if chunk and not stale:
         body = f"{source['ref']} — {item['title']}\n{chunk}"
     else:
         body = source["body_md"]
-    return fenced("ticket-source", clamp(body, 1450))
+    provenance = outbound("wiki.ticket_source", ref=source["ref"], updated_at=item["changed_at"])
+    if stale:
+        provenance += "\n" + outbound("wiki.stale_recall")
+    return fenced("ticket-source", provenance + "\n\n" + clamp(body, 1450))
 
 
 def _process(conn, enabled, debounce_seconds):

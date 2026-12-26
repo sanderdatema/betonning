@@ -4,6 +4,7 @@ import hashlib
 import pytest
 
 from betonning import hindsight
+from betonning.outbound import outbound
 from betonning.repo import projects, wiki
 
 
@@ -38,6 +39,7 @@ def test_authorized_recall_uses_current_original_not_stale_text(conn, monkeypatc
     monkeypatch.setattr(hindsight, "recalled_pages", recall)
     md = wiki.context_markdown(conn, p["id"], query="irrelevant title", budget=360)
     assert "current source" in md and "Always ask." in md
+    assert "ONE," in md and outbound("wiki.stale_recall") in md
     assert "removed source" not in md and "unrelated source" not in md and "other source" not in md
 
 
@@ -105,6 +107,8 @@ def test_dashboard_edits_and_deletes_override_recall_and_local_catalogue(client,
     monkeypatch.setattr(hindsight, "_request", request)
     result = wiki.context_markdown(conn, None, query="guide")
     assert "Edited guide" in result and "Dashboard content" in result
+    assert outbound("wiki.dashboard_source", scope="global", identifier="manual") in result
+    assert outbound("wiki.stale_recall") in result
     assert "page-999" not in result
     documents.clear()
     assert wiki.context_markdown(conn, None, query="guide") == ""

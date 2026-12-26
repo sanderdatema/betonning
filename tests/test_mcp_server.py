@@ -7,6 +7,7 @@ tools tegen de echte app praten zonder netwerk of draaiende server.
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -62,6 +63,52 @@ def mcp_env(tmp_path, monkeypatch):
 
 def _run(coro):
     return asyncio.run(coro)
+
+
+def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
+    """Exercise registration, argument binding and HTTP routes as one workflow."""
+    server = mcp_server.build_server()
+
+    async def call(name, **arguments):
+        response = await server.call_tool(name, arguments)
+        return json.loads(response[0].text)
+
+    async def scenario():
+        names = {tool.name for tool in await server.list_tools()}
+        assert {"get_work_package", "list_project_decisions", "list_findings",
+                "configure_assessment", "get_model_usage"} <= names
+        item = await call("create_item", project="SOS", title="Review validation", state="todo",
+                          plan_md="Check the form.")
+        ref = item["ref"]
+        details = await call("set_coordination", ref=ref, owner="person", scope="Validation",
+                             files=["form.py"], integration_status="pending")
+        assert (await call("get_coordination", ref=ref))["coordination"] == details["coordination"]
+        assert (await call("get_model_usage", ref=ref))["runs"] == []
+        context = await call("get_work_context", ref=ref)
+        assert context["context"]["plan"]["plan_md"] == "Check the form."
+        started = await call("start_work", ref=ref, expected_revision=context["revision"])
+        assert started["state"] == "in-progress"
+        changed = await call("get_work_context", ref=ref, previous_revision=context["revision"])
+        assert changed["context"]["item"]["state"] == "in-progress"
+        paused = await call("pause_work", ref=ref, expected_revision=changed["revision"],
+                            reason="Review", owner="person", next_step="Check the result")
+        assert paused["state"] == "todo"
+        resumed = await call("get_work_context", ref=ref)
+        await call("start_work", ref=ref, expected_revision=resumed["revision"])
+        check = {"name": "Validation", "outcome": "passed"}
+        result = await call("complete_work", ref=ref, result_md="Checked the form.",
+                            files=["form.py"], checks=[check], idempotency_key="form-1")
+        assert result["item"]["state"] == "done"
+        assert result["completion"]["checks"][0]["outcome"] == "passed"
+        commit = "a" * 40
+        rollout = await call("record_delivery", refs=[ref], request_id="release-1", commit=commit,
+                             environments=[{"name": "test", "commit": commit, "outcome": "passed",
+                                            "restart": check, "health_check": check}])
+        history = await call("list_deliveries", ref=ref)
+        assert history["rollouts"][0]["id"] == rollout["id"]
+        assert (await call("get_item", ref=ref))["state"] == "done"
+
+    _run(scenario())
 
 
 def _ctx_with_auth(value):
@@ -134,9 +181,72 @@ def test_set_and_load_memory_global(memory_bank, mcp_env):
 
 
 def test_set_memory_upserts(memory_bank, mcp_env):
-    _run(mcp_server.set_memory("s", "T", "een"))
+    created = _run(mcp_server.set_memory("s", "T", "een"))
     updated = _run(mcp_server.set_memory("s", "T", "twee"))
+    assert created["status"] == updated["status"] == "verified"
     assert updated["body_md"] == "twee"
+
+
+def test_set_memory_accepted_write_is_unverified_before_delivery(mcp_env, monkeypatch):
+    from betonning import hindsight, hindsight_sync
+
+    documents = {}
+    monkeypatch.setattr(hindsight, "enabled", lambda: True)
+    monkeypatch.setattr(hindsight, "ensure_bank", lambda bank: None)
+    monkeypatch.setattr(hindsight, "read_document", lambda bank, key: documents.get((bank, key)))
+    monkeypatch.setattr(hindsight, "write_document", lambda bank, key, source: documents.update({(bank, key): source}))
+
+    result = _run(mcp_server.set_memory("guide", "Guide", "Durable knowledge", project="SOS"))
+    assert result["status"] == "unverified"
+    assert result["reason"] == "readback_unavailable"
+
+    # One page and its initial revision are delivered once, without resubmitting the tool call.
+    assert hindsight_sync.deliver_next(mcp_env.state.db_path)
+    assert hindsight_sync.deliver_next(mcp_env.state.db_path)
+    assert not hindsight_sync.deliver_next(mcp_env.state.db_path)
+    assert _run(mcp_server.get_memory_page("guide", project="SOS"))["body_md"] == "Durable knowledge"
+
+
+def test_set_memory_stale_readback_does_not_repeat_write(monkeypatch, mcp_env):
+    old = {"id": 1, "slug": "guide", "title": "Guide", "body_md": "Old", "revision": "old"}
+    writes = []
+
+    def request(req):
+        assert req.url.path == "/api/v1/projects/SOS/wiki/guide"
+        if req.method == "GET":
+            return httpx.Response(200, json=old)
+        assert req.method == "PATCH"
+        writes.append(req)
+        return httpx.Response(200, json={**old, "body_md": "Current", "revision": "new"})
+
+    monkeypatch.setattr(mcp_server, "_client", lambda _: httpx.AsyncClient(
+        transport=httpx.MockTransport(request), base_url="http://test"
+    ))
+    result = _run(mcp_server.set_memory("guide", "Guide", "Current", project="SOS"))
+    assert result["status"] == "unverified"
+    assert result["reason"] == "readback_mismatch"
+    assert len(writes) == 1
+
+
+def test_set_memory_pending_proposal_is_not_read_as_active(monkeypatch, mcp_env):
+    conn = db_module.connect(mcp_env.state.db_path)
+    try:
+        _, key = users_repo.create(conn, handle="writer", display_name="Writer", kind="agent")
+    finally:
+        conn.close()
+    methods = []
+
+    async def record(request):
+        methods.append(request.method)
+
+    monkeypatch.setattr(mcp_server, "_client", lambda _: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=mcp_env), base_url="http://test",
+        headers={"Authorization": f"Bearer {key}"}, event_hooks={"request": [record]},
+    ))
+    result = _run(mcp_server.set_memory("guide", "Guide", "Proposed knowledge"))
+    assert result["status"] == "pending"
+    assert result["proposal_id"]
+    assert methods == ["GET", "POST"]
 
 
 def test_project_memory_merges_global(memory_bank, mcp_env):
@@ -201,8 +311,26 @@ def test_plan_roundtrip_via_update_and_get_plan(mcp_env):
     fetched = _run(mcp_server.get_item(ref))
     assert fetched["has_plan"] is True
     assert fetched["plan_md"] == "## Handover\n1. doe A\n2. doe B"
+    assert fetched["plan_complete"] is True
+    assert fetched["plan_content_revision"] == fetched["content_revision"]
     plan = _run(mcp_server.get_plan(ref))
     assert plan["plan_md"].startswith("## Handover")
+
+
+def test_get_item_exposes_plan_revision_mismatch(mcp_env, monkeypatch):
+    created = _run(mcp_server.create_item("SOS", "Plan", plan_md="Current plan"))
+    original_call = mcp_server._call
+
+    async def changed_plan(*args, **kwargs):
+        result = await original_call(*args, **kwargs)
+        if args[2].endswith("/plan"):
+            result["content_revision"] += 1
+        return result
+
+    monkeypatch.setattr(mcp_server, "_call", changed_plan)
+    fetched = _run(mcp_server.get_item(created["ref"]))
+    assert fetched["plan_complete"] is True
+    assert fetched["plan_content_revision"] != fetched["content_revision"]
 
 
 def test_create_item_with_plan_md(mcp_env):
@@ -226,6 +354,7 @@ def test_get_item_truncates_long_plan_with_marker(mcp_env):
     created = _run(mcp_server.create_item("SOS", "Lang", plan_md=long_plan))
     ref = created["ref"]
     fetched = _run(mcp_server.get_item(ref))
+    assert fetched["plan_complete"] is False
     assert fetched["plan_md"].startswith("x" * limit)
     assert fetched["plan_md"].count("x") == limit
     assert f'get_plan("{ref}")' in fetched["plan_md"]
@@ -969,6 +1098,7 @@ def test_server_advertises_conventions_via_instructions():
     assert "get_skill" in instr and "hegemone-start-here" in instr
     assert len(instr) <= 2000
     assert "KOLOMBEHEER" in instr
+    assert "plan_content_revision" in instr and "plan_complete" in instr
     assert mcp_server.outbound("agent_ticket_tracking", language="nl") in instr
     assert "statusopschoning" in instr
     assert "blocked_by" in instr

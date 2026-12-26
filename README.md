@@ -121,6 +121,23 @@ The Python import package, separate MCP CLI configuration and out-of-band Plane
 migration tooling retain their historical names for compatibility; their broader
 rename remains planned.
 
+### Project decisions and topic pauses
+
+Use the authenticated REST API at `/api/v1/projects/{key}/decisions`.
+`GET` lists effective decisions and active pauses. Use `effective_only=false`
+to include superseded records and resumes. The list supports `limit` and `offset`.
+
+A human can use `POST` to record a `decision` with its `source`, `reason` and
+`scope`. The scope is `{"kind":"project"}` or
+`{"kind":"label","label":"Interface"}`. Use `supersedes` with the previous
+decision ID to replace a decision of the same kind and scope.
+
+Record a `pause` with a label scope and a `resume_condition`. The queue shows the
+reason and condition for each active pause matching a ticket's current labels,
+including tickets created after the pause. To resume, submit `kind: "resume"`,
+the pause ID in `supersedes`, `condition_met: true`, the source and a reason
+explaining how the condition was met. Other matching pauses still apply.
+
 ## Health and operation
 
 `docker compose ps` shows the container health. `/health` confirms that the

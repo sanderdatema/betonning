@@ -10,5 +10,7 @@ WANNEER TE GEBRUIKEN: Bij het volgen van een toegestane projectwijziging, ook bi
 
 Kies voor agentwerk precies één werkklasse (`routine`, `standaard`, `complex`, `zeer-complex`). Schat het tokenverbruik met `light`, `medium` of `heavy`. Geef elk ticket een plan.
 
+Voor toegestaan werk zijn de nodige reguliere ticketupdates binnen de scope toegestaan. Inzage of een melding alleen geeft geen toestemming voor wijzigingen; expliciete toestemmingsvereisten blijven gelden.
+
 ## Valkuilen en afronding
 Wijzig scope of acceptatiecriteria niet zonder menselijke goedkeuring. Zet inactief onvoltooid werk terug naar todo met blokkade, vervolgactie en eigenaar; leg een echte afhankelijkheid vast waar nodig. Lees na de laatste wijziging terug.

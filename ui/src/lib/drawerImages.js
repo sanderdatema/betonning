@@ -23,8 +23,8 @@ export function imageFilesFromFileList(fileList) {
  * die worden op extensie herkend; het echte oordeel valt op de server, die op de
  * inhoud sniff't en desnoods 415 geeft.
  */
-const FILE_TYPES = ["text/", "application/json", "application/pdf"];
-const FILE_EXTENSIONS = [".log", ".txt", ".md", ".csv", ".json", ".pdf"];
+const FILE_TYPES = ["text/", "application/json", "application/pdf", "audio/mpeg", "audio/wav", "audio/x-wav"];
+const FILE_EXTENSIONS = [".log", ".txt", ".md", ".csv", ".json", ".pdf", ".mp3", ".wav"];
 
 function isAttachable(f) {
   const type = String(f?.type ?? "");

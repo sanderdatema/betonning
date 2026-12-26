@@ -4,6 +4,13 @@ deliveries (webhook-inzicht/replay), overview (cross-project stand, BETON-371)."
 from fastapi import APIRouter
 
 from . import (
+    work_packages,
+    rollouts,
+    assessment,
+    model_usage,
+    coordination,
+    completion,
+    decisions,
     attachments,
     deliveries,
     execution,
@@ -28,6 +35,7 @@ from . import (
     wiki,
     wiki_review,
     wiki_migration,
+    work,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -55,3 +63,11 @@ router.include_router(overview.router)
 router.include_router(settings.router)
 router.include_router(installation.router)
 router.include_router(configuration.router)
+router.include_router(work_packages.router)
+router.include_router(rollouts.router)
+router.include_router(assessment.router)
+router.include_router(model_usage.router)
+router.include_router(coordination.router)
+router.include_router(completion.router)
+router.include_router(decisions.router)
+router.include_router(work.router)

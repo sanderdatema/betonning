@@ -1,5 +1,6 @@
 <script>
   import GuardrailTasks from "./GuardrailTasks.svelte";
+  import BlindAssessment from "./BlindAssessment.svelte";
   import { quickAssignmentPreferences, quickAssignmentSelection } from "./lib/quickAssignment.js";
   import { t as uiText } from "./lib/i18n.js";
   import { t, locale } from "./lib/i18n.js";
@@ -88,6 +89,7 @@
   import { lightboxClicks } from "./lib/lightbox.js";
   import ErrorNote from "./ErrorNote.svelte";
   import ExecutionStatus from "./ExecutionStatus.svelte";
+  import WorkCompletion from "./WorkCompletion.svelte";
   import ItemAction from "./ItemAction.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
@@ -1968,6 +1970,18 @@
                 {#if item.human_test_pending}<span role="status">{$t("ticket.humanTestWaiting")}</span>{/if}
               </div>
             {/if}
+            {#if me?.kind === "human" && item.human_test_by === me.handle}
+              {#key item.ref}
+                <BlindAssessment
+                  itemRef={item.ref}
+                  pending={item.human_test_pending}
+                  readOnly={projectReadOnly || !!item.archived_at}
+                  {states}
+                  {busy}
+                  onapprove={(state) => patch({ state })}
+                />
+              {/key}
+            {/if}
             <div class="rail-seg">
               <span class="rail-head">{$t("drawer.status")}</span>
               <SegmentedControl
@@ -2361,6 +2375,8 @@
         </aside>{/if}
 
         <div class="dw-main">
+          <WorkCompletion value={item.completion} humanTestPending={item.human_test_pending}
+            {knownHandles} {projectKeys} />
           {#if item.execution}
             <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
               onchanged={async () => { await load(); onchanged?.(); }} />
@@ -2421,7 +2437,7 @@
                 <input disabled={projectReadOnly}
                   bind:this={descQuickFileInput}
                   type="file"
-                  accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv"
+                  accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv,.mp3,.wav"
                   multiple
                   class="visually-hidden"
                   tabindex="-1"
@@ -2484,7 +2500,7 @@
                 <input disabled={projectReadOnly}
                   bind:this={descFileInput}
                   type="file"
-                  accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv"
+                  accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv,.mp3,.wav"
                   multiple
                   class="visually-hidden"
                   tabindex="-1"
@@ -3283,7 +3299,7 @@
               <input disabled={projectReadOnly}
                 bind:this={commentFileInput}
                 type="file"
-                accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv"
+                accept="image/*,text/*,application/json,application/pdf,.log,.md,.csv,.mp3,.wav"
                 multiple
                 class="visually-hidden"
                 tabindex="-1"

@@ -32,6 +32,8 @@ import json
 import sqlite3
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+AUDIO_TYPES = {"audio/wav", "audio/mpeg"}
+ASSESSMENT_MEDIA_TYPES = IMAGE_TYPES | AUDIO_TYPES
 TEXT_TYPES = {"text/plain", "application/json"}
 
 # Per-type maximum. Afbeeldingen houden de bestaande 10 MB; tekst/PDF zijn
@@ -41,6 +43,8 @@ TYPE_LIMITS = {
     "image/jpeg": 10 * 1024 * 1024,
     "image/gif": 10 * 1024 * 1024,
     "image/webp": 10 * 1024 * 1024,
+    "audio/wav": 10 * 1024 * 1024,
+    "audio/mpeg": 10 * 1024 * 1024,
     "application/pdf": 5 * 1024 * 1024,
     "text/plain": 5 * 1024 * 1024,
     "application/json": 5 * 1024 * 1024,
@@ -79,6 +83,23 @@ def sniff_image_type(head: bytes) -> str | None:
     return None
 
 
+def sniff_audio_type(data: bytes) -> str | None:
+    if data.startswith(b"RIFF") and data[8:16] == b"WAVEfmt ":
+        return "audio/wav"
+    if (
+        len(data) >= 10 and data.startswith(b"ID3")
+        and data[3] in (2, 3, 4) and all(byte < 128 for byte in data[6:10])
+    ):
+        return "audio/mpeg"
+    if (
+        len(data) >= 4 and data[0] == 0xFF and data[1] & 0xE6 == 0xE2
+        and data[1] & 0x18 != 0x08 and data[2] >> 4 not in (0, 15)
+        and data[2] & 0x0C != 0x0C
+    ):
+        return "audio/mpeg"
+    return None
+
+
 def _is_utf8_text(data: bytes) -> bool:
     """Tekst = decodeert als UTF-8 en bevat geen NUL-byte.
 
@@ -101,7 +122,7 @@ def sniff_type(data: bytes) -> str | None:
     Deterministisch en volgordelijk, zodat dezelfde bytes altijd hetzelfde type
     opleveren (dedup-invariant):
 
-    1. magic bytes van een afbeelding;
+    1. magic bytes van een afbeelding of audio;
     2. `%PDF-` → PDF;
     3. begint met `{` of `[` én parseert als JSON → `application/json`
        (de haakjes-poort houdt een logregel als ``123`` uit de JSON-tak);
@@ -111,6 +132,9 @@ def sniff_type(data: bytes) -> str | None:
     image = sniff_image_type(data[:16])
     if image is not None:
         return image
+    audio = sniff_audio_type(data)
+    if audio is not None:
+        return audio
     if data.startswith(b"%PDF-"):
         return "application/pdf"
     stripped = data.lstrip()

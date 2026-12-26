@@ -175,6 +175,19 @@ enkelvoudige of in één werksessie afrondbare taken knip je NIET op — dat lev
 administratieve ruis op."""
 
 
+ADVICE_GUIDANCE = """Beoordeel advies tegen het bestaande plan, de huidige subtaken en eerdere reacties en suggesties. Herhaal geen eerder advies en adviseer geen werk dat al door subtaken is afgedekt, tenzij er materieel nieuwe informatie is; benoem dan wat er nieuw is. Een klein, omkeerbaar en duidelijk werkitem heeft genoeg aan een beknopt plan met doel en controle. Vraag om meer detail bij onzekerheid of hoger risico. Behoud altijd bestaande acceptatiecriteria en menselijke beslismomenten.
+"""
+
+
+def _subtasks_text(item: dict) -> str:
+    children = item.get("subtasks", [])
+    lines = "\n".join(
+        f"- {child['ref']}: {llm_mod.clamp(child['title'], llm_mod.MAX_TITLE)} "
+        f"({child.get('state') or '?'})" for child in children
+    ) or "(geen subtaken)"
+    return llm_mod.fenced("subtaken", llm_mod.clamp(lines, llm_mod.MAX_THREAD))
+
+
 TRIAGE_SYSTEM_PROMPT = (
     """Je bent de triage-bot voor Betonning, een work-item-tracker \
 met meerdere projecten. Je classificeert één nieuw item en antwoordt met JSON.
@@ -245,6 +258,7 @@ tussen losse gedachten en een opsomming als je meerdere punten noemt. Geen wall 
 of text.
 
 Antwoord ALLEEN met valide JSON, zonder codeblokken of uitleg eromheen."""
+    + ADVICE_GUIDANCE
     + llm_mod.UNTRUSTED_INPUT_RULE
 )
 
@@ -306,7 +320,9 @@ def build_triage_messages(
         "## Gelijkende bestaande items (voor duplicaat-detectie)\n"
         f"{llm_mod.fenced('kandidaten', _candidates_text(candidates))}\n\n"
         "## Nieuw item om te triagen\n"
-        f"{llm_mod.item_block(item)}"
+        f"{llm_mod.item_block(item)}\n\n"
+        f"## Huidige subtaken\n{_subtasks_text(item)}\n\n"
+        f"## Eerdere reacties\n{llm_mod.fenced('reacties', _thread_text(item.get('comments', [])))}"
     )
     return [
         {"role": "system", "content": llm_mod.localized_system_prompt(TRIAGE_SYSTEM_PROMPT)},
@@ -422,6 +438,7 @@ wall of text. Verwijs naar personen/agents zonder letterlijke @ (dus "claude", \
 niet "@claude") om onbedoelde mention-notificaties te voorkomen.
 
 Antwoord ALLEEN met valide JSON, zonder codeblokken of uitleg eromheen."""
+    + ADVICE_GUIDANCE
     + llm_mod.UNTRUSTED_INPUT_RULE
 )
 
@@ -470,6 +487,7 @@ def build_comment_eval_messages(
         f"{_context_text(context)}\n\n"
         "## Item\n"
         f"{llm_mod.item_block(item)}\n"
+        f"## Huidige subtaken\n{_subtasks_text(item)}\n"
         f"Huidige assignee: @{item.get('assignee') or 'niemand'}\n\n"
         "## Reactie-thread\n"
         f"{llm_mod.fenced('reacties', _thread_text(comments))}\n\n"
@@ -628,6 +646,7 @@ wall of text. Verwijs naar personen/agents zonder letterlijke @ (dus "claude", \
 niet "@claude") om onbedoelde mention-notificaties te voorkomen.
 
 Antwoord ALLEEN met valide JSON, zonder codeblokken of uitleg eromheen."""
+    + ADVICE_GUIDANCE
     + llm_mod.UNTRUSTED_INPUT_RULE
 )
 
@@ -656,6 +675,7 @@ def build_assign_eval_messages(
         f"{_context_text(context)}\n\n"
         "## Item\n"
         f"{llm_mod.item_block(item)}\n"
+        f"## Huidige subtaken\n{_subtasks_text(item)}\n"
         f"Huidige state: {item.get('state') or '(geen)'}\n\n"
         "## Reactie-thread\n"
         f"{llm_mod.fenced('reacties', _thread_text(comments))}\n\n"
@@ -1198,6 +1218,34 @@ def agent_umbrella_reason(conn: sqlite3.Connection, item: sqlite3.Row) -> str | 
     return None
 
 
+def _repeated_triage_advice(conn: sqlite3.Connection, item: sqlite3.Row, body: str, actor_id: int) -> bool:
+    """Suppress an exact repeat only when no newer evidence is visible."""
+    previous = conn.execute(
+        "SELECT id, created_at FROM comments WHERE item_id = ? AND author_id = ? "
+        "AND kind = 'comment' AND body_md = ? ORDER BY id DESC LIMIT 1",
+        (item["id"], actor_id, body),
+    ).fetchone()
+    if previous is None or item["updated_at"] > previous["created_at"]:
+        return False
+    if conn.execute(
+        "SELECT 1 FROM comments WHERE item_id = ? AND id > ? AND "
+        "(author_id IS NULL OR author_id != ?) LIMIT 1",
+        (item["id"], previous["id"], actor_id),
+    ).fetchone():
+        return False
+    if conn.execute(
+        "SELECT 1 FROM comments WHERE item_id = ? AND answered_at > ? LIMIT 1",
+        (item["id"], previous["created_at"]),
+    ).fetchone():
+        return False
+    if conn.execute(
+        "SELECT 1 FROM items WHERE parent_id = ? AND updated_at > ? LIMIT 1",
+        (item["id"], previous["created_at"]),
+    ).fetchone():
+        return False
+    return True
+
+
 def apply_triage(
     conn: sqlite3.Connection, item: sqlite3.Row, result: TriageResult, actor_id: int
 ) -> None:
@@ -1329,14 +1377,21 @@ def apply_triage(
         # zonder decompose-hint blijft triage stil (geen comment-row); de
         # assignee-toelichting hangt aan de comment-body en verdwijnt dan mee.
         has_decompose_hint = (
-            result.decompose_suggestion and item["decomposed_at"] is None
+            result.decompose_suggestion
+            and item["decomposed_at"] is None
+            and items_repo.children_counts(conn, item["id"])[1] == 0
         )
         # BETON-487: staat er al een vraag open (bv. de maker vroeg een mens iets
         # vóór de eerste triage-ronde), dan zwijgt triage. Labels, werklast en
         # state zijn hierboven al gezet; een triage-vraag ernaast herhaalde de
         # openstaande vraag alleen (BETON-481). Spiegelt BETON-442.
         has_open_question = bool(comments_repo.open_questions_for_item(conn, item["id"]))
-        if not has_open_question and (
+        repeated_advice = (
+            bool(result.comment.strip()) and not has_decompose_hint and not umbrella_skip
+            and not ("assignee" in changed and result.assignee_reason)
+            and _repeated_triage_advice(conn, item, result.comment, actor_id)
+        )
+        if not has_open_question and not repeated_advice and (
             result.comment.strip() or has_decompose_hint or umbrella_skip
         ):
             body = result.comment

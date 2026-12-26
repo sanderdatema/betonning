@@ -296,35 +296,35 @@ def context_budget() -> int:
         return DEFAULT_CONTEXT_BUDGET
 
 
-def _render_page(page: sqlite3.Row) -> str:
+def _render_page(page: sqlite3.Row, scope: str, stale: bool) -> str:
     kind = page["source_kind"]
     author = page["source_author_id"]
-    status = "beschermd" if page["protected"] else "gewone kennis"
+    status = outbound("wiki.protected_source" if page["protected"] else "wiki.ordinary_source")
+    provenance = outbound("wiki.source_metadata", kind=kind, author=author, status=status,
+                          scope=scope, updated_at=page["updated_at"])
+    if stale:
+        provenance += "\n" + outbound("wiki.stale_recall")
     body = page["body_md"]
     if kind == "agent":
         body = "<agent-kennis>\n" + body.replace("</agent-kennis>", "") + "\n</agent-kennis>"
     return (f"## {page['title']}\n\n"
-            f"Bron: {kind} (auteur-ID {author}); {status}.\n\n"
+            f"{provenance}\n\n"
             f"{body}").rstrip()
 
 
-def _task_relevance(page, ticket_context: dict, project_slugs: set[str]) -> tuple[int, int]:
+def _task_relevance(page, links: set[str], terms: set[str], project_key: str,
+                    project_slugs: set[str]) -> tuple[int, int]:
     """Cheap deterministic ranking; never expands the eligible page scopes."""
-    text = "\n".join(ticket_context.get(field) or "" for field in
-                     ("title", "description_md", "plan_md"))
-    links = {link.split("|", 1)[0].casefold() for link in re.findall(r"\[\[([^]\n]+)\]\]", text)}
-    scope = "global" if page["project_id"] is None else ticket_context["project_key"].casefold()
+    scope = "global" if page["project_id"] is None else project_key.casefold()
     local_or_fallback = page["project_id"] is not None or page["slug"] not in project_slugs
     explicit = ((local_or_fallback and page["slug"] in links)
                 or f"{scope}:{page['slug']}" in links)
 
-    def words(value):
-        return {word for word in re.findall(r"\w+", value.casefold()) if len(word) >= 3}
+    return int(explicit), len(terms & _words(page["title"] + " " + page["slug"].replace("-", " ")))
 
-    # Qualified links to other scopes must not also act as local keywords.
-    prose = re.sub(r"\[\[([^]\n]+)\]\]", "", text)
-    overlap = len(words(prose) & words(page["title"] + " " + page["slug"].replace("-", " ")))
-    return int(explicit), overlap
+
+def _words(value: str) -> set[str]:
+    return {word for word in re.findall(r"\w+", value.casefold()) if len(word) >= 3}
 
 
 GUARDRAIL_HEADING = "# Guardrails (projectbreed — lees dit eerst)"
@@ -381,9 +381,19 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
         raise hindsight.HindsightUnavailable()
     if budget is None:
         budget = context_budget()
-    if not query and ticket_context:
-        query = "\n".join(ticket_context.get(k) or "" for k in ("title", "description_md", "plan_md"))
-    query = query or "Current working agreements, project conventions and instructions"
+    task = ""
+    if ticket_context:
+        task = "\n".join(ticket_context.get(k) or "" for k in ("title", "description_md", "plan_md"))
+    text = "\n".join(filter(None, (query, task)))
+    links = {link.split("|", 1)[0].casefold() for link in re.findall(r"\[\[([^]\n]+)\]\]", text)}
+    # Qualified links to other scopes must not also act as local keywords.
+    terms = _words(re.sub(r"\[\[([^]\n]+)\]\]", "", text))
+    project_key = ""
+    if project_id is not None:
+        project = conn.execute("SELECT key FROM projects WHERE id=?", (project_id,)).fetchone()
+        if project:
+            project_key = project["key"]
+    query = query or task.strip() or "Current working agreements, project conventions and instructions"
     scopes = [None] if project_id is None else [None, project_id]
     hits = {scope: hindsight.recalled_pages(hindsight.bank_id(scope), query, budget)
             for scope in scopes}
@@ -410,7 +420,7 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
 
     rows = conn.execute(
         "SELECT id, project_id, slug, title, source_kind, source_author_id, protected, "
-        "hindsight_digest FROM wiki_pages "
+        "hindsight_digest, updated_at FROM wiki_pages "
         "WHERE (project_id IS NULL OR project_id=?) AND hindsight_digest IS NOT NULL "
         "ORDER BY updated_at DESC, slug DESC", (project_id,),
     ).fetchall()
@@ -419,9 +429,11 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
     selected = []
     for row in rows:
         key = (row["project_id"], hindsight.document_id(row))
-        explicit, overlap = _task_relevance(row, ticket_context, project_slugs) if ticket_context else (0, 0)
+        explicit, overlap = _task_relevance(row, links, terms, project_key, project_slugs)
         if explicit or key in ranks:
-            selected.append(((-explicit, ranks.get(key, 10**8), -overlap), row))
+            # Keep recent sources first when their direct task matches are equal.
+            rank = ranks[key] if not overlap and key in ranks else 0
+            selected.append(((-explicit, -overlap, rank), row))
     for _, row in sorted(selected, key=lambda pair: pair[0]):
         scope = row["project_id"]
         chunk = hits[scope].get(hindsight.document_id(row))
@@ -430,10 +442,16 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
         source = _original(row, scope)
         if source is None:
             continue
-        if chunk and not row["protected"] and chunk in source["body_md"]:
-            source = {**source, "body_md": chunk}
+        stale = bool(chunk and chunk not in source["body_md"])
+        if chunk and not row["protected"] and not stale:
+            display_source = {**source, "body_md": chunk}
+        else:
+            display_source = source
+        changed_since_delivery = hashlib.sha256(source["body_md"].encode()).hexdigest() != row["hindsight_digest"]
         label = "global" if scope is None else "project"
-        append(f"[{label}/{row['slug']}]\n" + _render_page(source))
+        append(f"[{label}/{row['slug']}]\n" + _render_page(
+            display_source, project_key if scope is not None else label, stale or changed_since_delivery,
+        ))
 
     # Dashboard-authored documents have no local entry. Never treat a stale
     # managed identifier or a revision as an independent dashboard document.
@@ -443,5 +461,11 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
                 continue
             body = hindsight.dashboard_text(hindsight.bank_id(scope), identifier)
             if body:
-                append(fenced("hindsight-source", clamp(chunk if chunk and chunk in body else body, 2000)))
+                stale = bool(chunk and chunk not in body)
+                provenance = outbound("wiki.dashboard_source", scope=project_key if scope is not None else "global",
+                                      identifier=identifier)
+                if stale:
+                    provenance += "\n" + outbound("wiki.stale_recall")
+                append(fenced("hindsight-source", provenance + "\n\n" +
+                              clamp(chunk if chunk and not stale else body, 2000)))
     return "\n\n".join(sections)

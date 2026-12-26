@@ -7,5 +7,7 @@ WANNEER TE GEBRUIKEN: Bij het kiezen van het volgende ticket in een toegestane p
 2. Lees `get_next_item(project="DEMO")`, de reden, het plan, de guardrails en afhankelijkheidsstatussen. Controleer de actuele toewijzing en discussie vóór de start.
 3. Start alleen binnen de afgesproken scope en zet het ticket in uitvoering wanneer toegestaan werk begint. Vernieuw de voorraad na elke afronding.
 
+Controleer bij een door een mens vrijgegeven werkpakket de selectie, vervaldatum, uitsluitingen en stopvoorwaarden via `get_work_package`. Bekijk de reikwijdte en reden van een pauze via `list_project_decisions`. Voer bij een blokkade alleen expliciet toegestane voorbereiding uit.
+
 ## Valkuilen en afronding
 Beide aanroepen zijn alleen-lezen en claimen niets. `parallel_possible` betreft alleen vastgelegde harde afhankelijkheden: controleer zelf gedeelde bestanden en conflicten. Stop als `item` null is, de scope klaar is of menselijke input nodig is; promoveer backlog niet automatisch.

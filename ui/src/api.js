@@ -274,6 +274,9 @@ export const api = {
   createGuardrail: (key, body) => req("POST", `/projects/${key}/guardrails`, body),
   createItem: (key, body) => req("POST", `/projects/${key}/items`, body),
   updateItem: (ref, body) => req("PATCH", `/items/${ref}`, body),
+  assessment: (ref) => req("GET", `/items/${ref}/assessment`),
+  submitAssessment: (ref, optionId) =>
+    req("POST", `/items/${ref}/assessment/submit`, { option_id: optionId }),
   archiveItem: (ref) => req("DELETE", `/items/${ref}`),
   restoreItem: (ref) => req("POST", `/items/${ref}/restore`),
   deleteItem: (ref) => req("DELETE", `/items/${ref}?hard=true`),

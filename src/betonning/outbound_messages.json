@@ -1,4 +1,32 @@
 {
+  "work.context_changed": {
+    "en": "The work context changed. Read get_work_context again before acting.",
+    "nl": "De werkcontext is gewijzigd. Lees get_work_context opnieuw voordat je handelt."
+  },
+  "work.choose_state": {
+    "en": "Choose an existing state from the available states.",
+    "nl": "Kies een bestaande status uit de beschikbare statussen."
+  },
+  "work.cannot_pause": {
+    "en": "The current task state, ownership or execution prevents pausing here.",
+    "nl": "De huidige status, toewijzing of uitvoering verhindert pauzeren via deze actie."
+  },
+  "work.pause_note": {
+    "en": "**Paused**\n\n{reason}\n\n**Owner** {owner}\n\n**Next step** {next_step}",
+    "nl": "**Gepauzeerd**\n\n{reason}\n\n**Eigenaar** {owner}\n\n**Volgende stap** {next_step}"
+  },
+  "work.start_next": {
+    "en": "Proceed within the reviewed scope and follow the active guardrails.",
+    "nl": "Ga verder binnen de beoordeelde scope en volg de actieve guardrails."
+  },
+  "completion.key_reuse": {
+    "en": "This idempotency key already belongs to a different work completion.",
+    "nl": "Deze idempotentiesleutel hoort al bij een andere werkafronding."
+  },
+  "completion.completed_state": {
+    "en": "Choose a completed state from this project.",
+    "nl": "Kies een afgeronde status van dit project."
+  },
   "queue.empty": {
     "en": "No ticket is ready for you. Check blockers and human handoffs. Leave the backlog unchanged.",
     "nl": "Er is geen ticket voor jou uitvoerbaar. Controleer blokkades en overdrachten. Laat de backlog staan."
@@ -534,6 +562,30 @@
   "wiki.pending_review": {
     "nl": "Wacht op menselijke goedkeuring",
     "en": "Awaiting human approval"
+  },
+  "wiki.protected_source": {
+    "nl": "beschermd",
+    "en": "protected"
+  },
+  "wiki.ordinary_source": {
+    "nl": "gewone kennis",
+    "en": "ordinary knowledge"
+  },
+  "wiki.source_metadata": {
+    "nl": "Bron: {kind} (auteur-ID {author}), {status} — {scope}, {updated_at}.",
+    "en": "Source: {kind} (author ID {author}), {status} — {scope}, {updated_at}."
+  },
+  "wiki.dashboard_source": {
+    "nl": "Hindsight-bron ({scope}): {identifier}",
+    "en": "Hindsight source ({scope}): {identifier}"
+  },
+  "wiki.ticket_source": {
+    "nl": "Afgesloten ticket {ref}, bijgewerkt op {updated_at}.",
+    "en": "Closed ticket {ref}, updated {updated_at}."
+  },
+  "wiki.stale_recall": {
+    "nl": "Verouderde recall. De tekst hieronder komt uit de huidige bron.",
+    "en": "Stale recall. The text below comes from the current source."
   },
   "chat.confirm.one": {
     "nl": "Uitgevoerd op {p0} item(s): ",

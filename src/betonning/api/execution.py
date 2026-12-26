@@ -62,7 +62,16 @@ class Evidence(Input):
     sha256: Digest | None = None
 
 
+class ModelUsage(Input):
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    effort: str | None = Field(default=None, min_length=1, max_length=100)
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class CompleteIn(FenceIn):
+    model_usage: ModelUsage | None = None
     evidence: list[Evidence] = Field(min_length=1, max_length=20)
 
 
@@ -210,7 +219,8 @@ def stop(ref: str, execution_id: str, body: FenceIn, request: Request, conn=Depe
 @router.post('/items/{ref}/executions/{execution_id}/complete')
 def complete(ref: str, execution_id: str, body: CompleteIn, request: Request, conn=Depends(get_db), user=Depends(current_user)):
     return _mutate(conn,user,request,ref,execution_id,lambda target,actor,config,nonce: repo.complete(
-        conn,target,actor,nonce=nonce,fence=body.fence,evidence=[value.model_dump() for value in body.evidence]))
+        conn,target,actor,nonce=nonce,fence=body.fence,evidence=[value.model_dump() for value in body.evidence],
+        model_usage=body.model_usage.model_dump() if body.model_usage is not None else None))
 
 
 @router.post('/items/{ref}/executions/{execution_id}/resume')

@@ -7,6 +7,8 @@ WHEN TO USE: A human decision, explicit test checkpoint or session handoff is ne
 2. For reassignment use `update_item(ref="DEMO-1", assignee="reviewer", handover_md="Review the label and select the intended wording.")`. A handoff is one paragraph, at most 300 characters. Keep unfinished work in todo while waiting.
 3. Only a human can change or clear an existing `human_test_by`; reserve it for explicit checkpoints or necessary human judgment. When set, submit `update_item(ref="DEMO-1", state="done", handover_md="Open the form, submit valid data, and confirm the success message appears.")`.
 
+For an agreed blind comparison, the assigned agent calls `configure_assessment` before handover. Use neutral filenames for ticket attachments and keep the answer key out of comments. The designated tester submits one answer before deciding on approval.
+
 ## Pitfalls and completion
 When `human_test_pending` is true, stop the sequence until human approval. Do not manually reverse a question's automatic reassignment. Check existing questions before requesting another session handoff; avoid duplicates.
 

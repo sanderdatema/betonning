@@ -25,7 +25,7 @@ def test_task_selection_prefers_old_relevant_complete_pages(conn, monkeypatch, c
     assert bodies[expected] not in baseline
     monkeypatch.setattr(wiki.hindsight, "recalled_pages",
                         lambda bank, *_: {"page-1": "", "page-3": ""} if "project" in bank else {})
-    monkeypatch.setattr(wiki, "guardrail_block", lambda *_: "MANDATORY-GUARDRAIL" * 100)
+    monkeypatch.setattr(wiki, "guardrail_block", lambda *_, **__: "MANDATORY-GUARDRAIL" * 100)
     md = wiki.context_markdown(conn, project["id"], budget=budget,
                                ticket_context={"project_key": "SOS", **context})
     guardrail, body = md.split("\n\n", 1)
@@ -49,6 +49,28 @@ def test_equal_relevance_uses_existing_deterministic_tiebreak(conn):
     assert "omega" + "x" * 450 in md
     assert "alpha" + "x" * 450 not in md
     assert md == wiki.context_markdown(conn, project["id"], budget=900, ticket_context=context)
+
+
+def test_query_prefers_recent_direct_match_over_hindsight_order(conn, monkeypatch):
+    project = projects.create(conn, key="SOS", name="Sample")
+    ranked = {}
+    for slug, title, date in (
+        ("general", "General reference", "2000-02-01"),
+        ("old-cache", "Cache", "2000-01-01"),
+        ("new-cache", "Cache", "2000-03-01"),
+        ("unrecalled-cache", "Cache", "2000-04-01"),
+    ):
+        page = wiki.create(conn, project_id=project["id"], slug=slug, title=title, body_md=slug + " content" * 50)
+        conn.execute("UPDATE wiki_pages SET updated_at=? WHERE id=?", (date, page["id"]))
+        if slug != "unrecalled-cache":
+            ranked[wiki.hindsight.document_id(page)] = ""
+    monkeypatch.setattr(wiki.hindsight, "recalled_pages", lambda *_: ranked)
+
+    result = wiki.context_markdown(conn, project["id"], budget=900, query="cache")
+
+    assert "[project/new-cache]" in result and "SOS, 2000-03-01" in result
+    assert "[project/old-cache]" not in result and "[project/general]" not in result
+    assert "[project/unrecalled-cache]" not in result
 
 
 def test_ticket_context_api_preserves_scope_and_default(client, auth, project):

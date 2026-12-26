@@ -25,14 +25,15 @@ def today(conn: sqlite3.Connection) -> str:
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(conn: sqlite3.Connection, *, immediate: bool = True) -> Iterator[sqlite3.Connection]:
     """Voer een blok atomair uit. Commit bij succes, rollback bij elke fout.
 
     We draaien met isolation_level=None (autocommit), dus een expliciete
     ``BEGIN IMMEDIATE`` pakt meteen de schrijf-lock — zo laat een fout halverwege
     (update + labels + event + fanout) nooit een halve mutatie achter.
+    Gebruik ``immediate=False`` voor een consistente read-only snapshot.
     """
-    conn.execute("BEGIN IMMEDIATE")
+    conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
     try:
         yield conn
     except BaseException:

@@ -10,5 +10,7 @@ WHEN TO USE: Tracking an authorized project change, including an ad hoc request.
 
 Choose exactly one work class (`routine`, `standaard`, `complex`, `zeer-complex`) for agent work. Estimate token usage with `light`, `medium` or `heavy`. Supply a plan for each ticket.
 
+Routine ticket updates needed to track authorized work are permitted within its scope. Inspection or a notification alone does not authorize writes; explicit consent requirements still apply.
+
 ## Pitfalls and completion
 Do not change scope or acceptance criteria without human approval. Return inactive unfinished work to todo with blocker, next action and owner; use a real dependency where applicable. Read the ticket back after the last update.

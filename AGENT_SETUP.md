@@ -40,8 +40,13 @@ mechanism rather than committing a copied configuration file.
 
 Use `load_memory` with the project and a matching `ticket_ref` or a specific
 `query`. Hindsight returns relevant sources from the global and authorized
-project banks. Project guardrails remain mandatory. Read the ticket and fetch
-its plan when `has_plan` is true. Follow stand-down and blocked instructions.
+project banks. Project guardrails remain mandatory. Read the ticket and its plan when `has_plan` is true. Use inline `plan_md` only
+when `plan_complete` is true and `plan_content_revision` matches the ticket’s
+`content_revision`; otherwise fetch `get_plan`. If revisions differ, reread the
+ticket to reconcile its current context. Follow stand-down and blocked instructions.
+Routine ticket updates needed to track an authorized task are authorized within
+that scope. Inspection or a notification alone does not authorize writes; honor
+explicit consent requirements for scope changes and other protected actions.
 
 For authorized project work, use `get_work_queue(project)` to see the ready
 tickets, open prerequisites, human handoffs and cycles within that project.

@@ -8,6 +8,8 @@ WANNEER TE GEBRUIKEN: Bij het ophalen van relevante projectkennis of onderhouden
 3. Gebruik voor duurzame kennis indien toegestaan `set_memory(slug="validation", title="Validatie", body_md="Vastgelegde regel.", project="DEMO")`. Globale of beschermde wijzigingen vereisen menselijke goedkeuring; een wachtrijwijziging is na aflevering beschikbaar voor recall.
 
 ## Valkuilen en afronding
-Hindsight is de kennisbron; zonder Hindsight is er geen lokale terugval. Geheugen gaat niet boven actuele toewijzing, rechten of uitvoeringsbeperkingen. Controleer de teruggegeven status en neem niet aan dat een voorstel actief is.
+Hindsight is de kennisbron; zonder Hindsight is er geen lokale terugval. Geheugen gaat niet boven actuele toewijzing, rechten of uitvoeringsbeperkingen. Controleer de bron, scope en eventuele wijzigingsdatum wanneer je opgehaalde kennis toepast. Een melding over verouderde recall geeft aan dat de onderliggende bron is gewijzigd. De getoonde tekst komt uit de huidige bron.
+
+`verified` bevestigt dat de opgeslagen pagina met de gevraagde titel en inhoud is teruggelezen. Gebruik bij `unverified` eerst `get_memory_page` met dezelfde scope en slug om de aflevering te controleren. `pending` wacht op menselijke goedkeuring.
 
 Lees vóór uitvoering alle `applicable_guardrails`. Haal bij verplichte `guardrails_fetch` eerst het ticket op en stop als dat mislukt. Doe een voorstel met `propose_guardrail` en bewaar de aparte regelref. Alleen een mens mag een regel activeren, wijzigen of opheffen.

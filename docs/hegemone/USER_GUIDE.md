@@ -83,6 +83,39 @@ project. Background work also stops. Personal read markers still work so reading
 history does not leave it permanently unread. Archiving is distinct from
 completing a milestone or closing an individual ticket.
 
+### Resume an approved work package
+
+A human can save a work package through the authenticated
+`POST /api/v1/projects/{key}/work-packages` endpoint. Keep the returned package
+ID with the handoff so another session can reopen the same selection.
+
+```json
+{
+  "approved": true,
+  "goal": "Update the ticket details.",
+  "selection": [
+    {"ref": "DEMO-12", "preparation": "Read the existing documentation."},
+    {"ref": "DEMO-14"}
+  ],
+  "excluded_refs": ["DEMO-16"],
+  "exclusions": ["Deployment"],
+  "stop_conditions": ["Stop before changing public configuration."],
+  "valid_until": "2099-01-01T12:00:00Z"
+}
+```
+
+Open `GET /api/v1/projects/{key}/work-packages/{package_id}` or use the agent tool
+`get_work_package` to see the current state, owner, open checks and blockers in the
+approved order. Read the human's stop conditions before acting. Renew expired
+approval with a new human-approved package.
+
+The result suggests the next step from the current queue and your permissions.
+When an otherwise eligible ticket is waiting on a dependency, the result can
+show the preparation the human explicitly authorized for that ticket. Limit
+that preparation to the approved action while the dependency remains open.
+Starting work, releasing backlog and satisfying checks still use the ordinary
+ticket workflow.
+
 ## Create and describe a ticket
 
 Select a project, then choose **New ticket**. Give the ticket a concrete title
@@ -295,6 +328,23 @@ receiver. The test does not include ticket or wiki content. Webhook deliveries
 show pending, retry, delivered, failed and cancelled states. Refreshing a test's
 status does not enqueue another test. Investigate the receiver and delivery error
 before replaying a failed notification.
+
+## Review agent feedback
+
+Use `GET /api/v1/feedback/findings` with a credential that can read the
+configured feedback project. Each group shows the original finding refs and
+the aggregate report, distinct agent and distinct source-project counts.
+Use `duplicate_of` between findings in that project to group a shared cause.
+Open each finding by ref to inspect its evidence. Use `limit`, `offset` and
+the returned `next_offset` to page through groups.
+
+To record a decision, authenticate as a human and send
+`POST /api/v1/feedback/{ref}/review` with a JSON body. Supply `decision`
+(`open`, `rejected` or `linked`) and a short `rationale`. For `linked`, also
+supply `followup_ref` for the existing work item. The findings list shows the
+latest decision, reviewer and timestamp. A linked decision shows its rationale
+and follow-up ref to readers with access to the active follow-up.
+Use the normal ticket workflow to release a finding for work.
 
 ## Installation settings and configuration transfer
 
