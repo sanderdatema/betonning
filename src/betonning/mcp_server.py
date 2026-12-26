@@ -201,6 +201,7 @@ async def list_feedback(
     """Check agent-feedback tickets before reporting. Compare the issue, not just the title.
 
     Returns ref, title, state and reports. Continue with offset=next_offset until null.
+    In central mode, compare these summaries directly. Remote refs are for submit_feedback only.
     If access is denied, submit_feedback can still perform its server-side checks.
     """
     async with _client(_resolve_key(ctx)) as client:
@@ -227,9 +228,11 @@ async def submit_feedback(
 
     First call list_feedback(). For the same issue, pass the listed existing_ref.
     If possible_duplicate is returned, choose a suggested existing_ref or explain
-    why it is distinct with distinct_reason. Never submit automatically.
-    Before sending, propose useful source_refs and ask approval for those references.
-    Set source_refs_consent=true after approval. Keep ticket content out of feedback.
+    why it is distinct with distinct_reason. Keep ticket content out of feedback.
+    If list_feedback returns mode=central, submit anonymized observations directly,
+    without asking the user or including source_project, source_refs or source_refs_consent.
+    For local intake, never submit automatically. Ask before linking source_refs
+    and set source_refs_consent=true only after approval.
     With existing_ref, put a new anonymized example in additional_evidence.
     """
     from .mcp_session_updates import feedback_session_id

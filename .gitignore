@@ -1,5 +1,6 @@
 .env
 *.env
+feedback-peer.json
 *.db
 *.db-wal
 *.db-shm

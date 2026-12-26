@@ -9,9 +9,11 @@ import unicodedata
 
 from .. import credential_policy, db
 from ..config import env
-from . import comments, events, items, labels, projects, states
+from . import comments, events, items, labels, projects, states, users
 
 CATEGORY_LABEL = {"bug": "bug", "usability": "usability", "feature": "feature", "instructions": "docs"}
+_PEER_ACTOR_HANDLE = "system:feedback-relay"
+_PEER_ACTOR_KEY_SENTINEL = "virtual:" + _PEER_ACTOR_HANDLE
 
 
 def normalize(text):
@@ -33,24 +35,26 @@ def pending(conn, item_id):
     ).fetchone() is not None
 
 
-def _candidates(conn, project_id, title, description):
+def _candidates(conn, destination, title, description, *, peer):
     """Shortlist by informative words. Similarity is advice, never permission to merge."""
     words = {w for w in title.split() if len(w) >= 3} - {
         "the", "with", "and", "voor", "het", "een", "van", "bij", "met", "niet", "werkt",
     }
     ranked = []
     exact = []
+    excerpt = "NULL" if peer else "substr(i.description_md,1,1200)"
     for row in conn.execute(
-        "SELECT id,seq,title,feedback_category,substr(description_md,1,1200) AS excerpt "
-        "FROM items WHERE project_id=? "
-        "AND archived_at IS NULL AND item_type='task' ORDER BY id DESC", (project_id,),
+        f"SELECT i.id,i.seq,i.title,{excerpt} AS excerpt "
+        + (_PEER_TASKS if peer else _DESTINATION_TASKS) + " ORDER BY i.id DESC",
+        (destination,),
     ):
         other = normalize(row["title"])
         if title == other:
             exact.append(row)
             continue
         # Verbatim reports with different headings still deserve a review.
-        if len(description) >= 40 and normalize(row["excerpt"].split("\n\n", 1)[0]) == description:
+        if (row["excerpt"] and len(description) >= 40
+                and normalize(row["excerpt"].split("\n\n", 1)[0]) == description):
             ranked.append((1.0, row, other))
             continue
         overlap = words.intersection(other.split())
@@ -130,7 +134,7 @@ def _resolve_sources(conn, user, source_refs):
     return source_ids
 
 
-def _record_evidence(conn, item_id, user, body):
+def _record_evidence(conn, item_id, user, body, *, peer):
     item = conn.execute(
         """SELECT i.*, s.grp, i.deferred_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') AS deferred_active
            FROM items i LEFT JOIN states s ON s.id=i.state_id WHERE i.id=?""",
@@ -143,7 +147,10 @@ def _record_evidence(conn, item_id, user, body):
             and comments.count_chatter(conn, item_id) >= item["comment_limit"] - 1):
         return False
     evidence = normalize(body)
-    if any(normalize(row["body_md"]) == evidence for row in comments.list_for_item(conn, item_id)):
+    if any(
+        normalize(row["body_md"]) == evidence for row in comments.list_for_item(conn, item_id)
+        if not peer or row["author_id"] == user["id"]
+    ):
         return False
     note = comments.create(conn, item_id=item_id, author_id=user["id"], body_md=body)
     events.record(conn, type="comment.created", item_id=item_id, actor_id=user["id"],
@@ -160,6 +167,7 @@ _DESTINATION_TASKS = """
 _HAS_LABEL = """EXISTS (SELECT 1 FROM item_labels il JOIN labels l ON l.id=il.label_id
                         WHERE il.item_id=i.id AND l.project_id=p.id AND l.name='agent-feedback' COLLATE NOCASE)"""
 _TAGGED = _DESTINATION_TASKS + " AND " + _HAS_LABEL
+_PEER_TASKS = _TAGGED + " AND i.feedback_category IS NOT NULL"
 _FINDINGS = _DESTINATION_TASKS + f"""
     AND (i.feedback_category IS NOT NULL OR {_HAS_LABEL}
          OR EXISTS (SELECT 1 FROM feedback_reports WHERE item_id=i.id))
@@ -181,13 +189,26 @@ def list_feedback(conn, user, limit, offset):
         return {"status": "disabled", "items": []}
     if not can_read(user, destination):
         raise PermissionError
+    return _list_feedback(conn, destination, limit, offset, peer=False)
+
+
+def list_peer_feedback(conn, limit, offset):
+    """List relay-visible summaries. Ticket descriptions can be edited."""
+    destination = destination_key()
+    if not destination:
+        return {"status": "disabled", "items": []}
+    return _list_feedback(conn, destination, limit, offset, peer=True)
+
+
+def _list_feedback(conn, destination, limit, offset, *, peer):
     project = projects.get_by_key(conn, destination)
     if not project or project["archived_at"]:
         return {"status": "disabled", "items": []}
     rows = conn.execute(
         """SELECT p.key || '-' || i.seq AS ref, i.title, s.name AS state,
                   (SELECT count(*) FROM feedback_reports WHERE item_id=i.id) AS reports """
-        + _TAGGED + " ORDER BY i.seq DESC LIMIT ? OFFSET ?", (destination, limit + 1, offset),
+        + (", i.feedback_category AS category " + _PEER_TASKS if peer else _TAGGED)
+        + " ORDER BY i.seq DESC LIMIT ? OFFSET ?", (destination, limit + 1, offset),
     ).fetchall()
     return {"status": "ok", "items": [dict(row) for row in rows[:limit]],
             "next_offset": offset + limit if len(rows) > limit else None}
@@ -310,12 +331,58 @@ def review_finding(conn, user, ref, review):
         return _visible_review(conn.execute(_REVIEWS + " WHERE r.item_id=?", (item["id"],)).fetchone(), user)
 
 
+def get_peer_actor(conn):
+    row = users.get_by_handle(conn, _PEER_ACTOR_HANDLE)
+    if (row is not None and row["kind"] == "agent" and row["is_virtual"] and not row["active"]
+            and row["api_key_hash"] == _PEER_ACTOR_KEY_SENTINEL):
+        return row
+    return None
+
+
+def peer_actor(conn):
+    """Get or create the non-login relay actor inside a write transaction."""
+    # The handle is outside the public handle syntax and the sentinel cannot
+    # be obtained by hashing a credential. Never modify a conflicting row.
+    conn.execute(
+        """INSERT INTO users (handle, display_name, kind, api_key_hash, is_virtual, active)
+           VALUES (?, 'Feedback relay', 'agent', ?, 1, 0) ON CONFLICT(handle) DO NOTHING""",
+        (_PEER_ACTOR_HANDLE, _PEER_ACTOR_KEY_SENTINEL),
+    )
+    row = get_peer_actor(conn)
+    if row is None:
+        raise PermissionError
+    return row
+
+
+def _peer_match(conn, destination, fingerprint):
+    # The peer mapping is separate from local intake decisions. Include the
+    # target in its key so losing visibility never causes a rewrite.
+    query = "SELECT i.id, i.seq " + _PEER_TASKS + """
+        AND i.id IN (SELECT item_id FROM feedback_matches
+                     WHERE project_id=p.id AND fingerprint GLOB ?)
+        ORDER BY i.id DESC LIMIT 1
+    """
+    return (
+        conn.execute(query, (destination, f"peer:{fingerprint}:*")).fetchone()
+        or conn.execute(query, (destination, fingerprint)).fetchone()
+    )
+
+
 def submit(conn, user, report):
+    return _submit(conn, user, report, peer=False)
+
+
+def submit_peer_feedback(conn, report):
+    if report.source_project or report.source_refs or report.source_refs_consent:
+        raise PermissionError
+    return _submit(conn, None, report, peer=True)
+
+
+def _submit(conn, user, report, *, peer):
     destination = destination_key()
     if not destination:
         return {"status": "disabled"}
-    allowed = credential_policy.projects(user)
-    readable = can_read(user, destination)
+    readable = peer or can_read(user, destination)
     title = normalize(report.title)
     description = normalize(report.description)
     fingerprint = hashlib.sha256((title + "\0" + description).encode()).hexdigest()
@@ -330,13 +397,14 @@ def submit(conn, user, report):
             return {"status": "disabled"}
         source = None
         if report.source_project:
+            allowed = credential_policy.projects(user)
             if allowed is not None and report.source_project.upper() not in allowed:
                 raise PermissionError
             source = projects.get_by_key(conn, report.source_project)
             if not source or source["archived_at"]:
                 raise PermissionError
         source_ids = _resolve_sources(conn, user, report.source_refs)
-        item = conn.execute(
+        item = _peer_match(conn, destination, fingerprint) if peer else conn.execute(
             """SELECT i.id, i.seq FROM feedback_matches f JOIN items i ON i.id=f.item_id
                WHERE f.project_id=? AND f.fingerprint=? AND i.project_id=f.project_id
                AND i.archived_at IS NULL AND i.item_type='task'""", (pid, fingerprint),
@@ -347,12 +415,12 @@ def submit(conn, user, report):
         # A previously confirmed fingerprint still wins over a conflicting choice.
         if item is None and report.existing_ref:
             item = conn.execute(
-                "SELECT i.id, i.seq " + _TAGGED + " AND p.key || '-' || i.seq = ?",
+                "SELECT i.id, i.seq " + (_PEER_TASKS if peer else _TAGGED) + " AND p.key || '-' || i.seq = ?",
                 (destination, report.existing_ref.upper()),
             ).fetchone()
         if item is None:
-            exact, candidates = _candidates(conn, pid, title, description)
-            if len(exact) == 1 and (
+            exact, candidates = _candidates(conn, destination, title, description, peer=peer)
+            if not peer and len(exact) == 1 and (
                 not readable or not exact[0]["excerpt"] or normalize(exact[0]["excerpt"]) == description
             ):
                 item = exact[0]
@@ -370,14 +438,18 @@ def submit(conn, user, report):
                 raise InvalidDecision
         if report.existing_ref and (not item or report.existing_ref.upper() != f"{destination}-{item['seq']}"):
             raise InvalidDecision
+        if peer:
+            user = peer_actor(conn)
         created = item is None
         if created:
             item = _create(conn, project, backlog, user, report)
-        conn.execute(
-            """INSERT INTO feedback_matches(project_id,fingerprint,item_id) VALUES(?,?,?)
-               ON CONFLICT(project_id,fingerprint) DO UPDATE SET item_id=excluded.item_id""",
-            (pid, fingerprint, item["id"]),
-        )
+        mapping_sql = "INSERT INTO feedback_matches(project_id,fingerprint,item_id) VALUES(?,?,?)"
+        if peer:
+            conn.execute(mapping_sql + " ON CONFLICT(project_id,fingerprint) DO NOTHING",
+                         (pid, f"peer:{fingerprint}:{item['id']}", item["id"]))
+        else:
+            conn.execute(mapping_sql + " ON CONFLICT(project_id,fingerprint) DO UPDATE SET item_id=excluded.item_id",
+                         (pid, fingerprint, item["id"]))
         added = conn.execute(
             """INSERT INTO feedback_reports(item_id,agent_id,session_hash,source_project_id)
                VALUES(?,?,?,?) ON CONFLICT(item_id,agent_id,session_hash) DO NOTHING""",
@@ -394,6 +466,6 @@ def submit(conn, user, report):
                   "ref": f"{destination}-{item['seq']}", "reports": summary(conn, item["id"])["reports"]}
         if report.additional_evidence:
             result["evidence_saved"] = bool(added and _record_evidence(
-                conn, item["id"], user, report.additional_evidence,
+                conn, item["id"], user, report.additional_evidence, peer=peer,
             ))
         return result

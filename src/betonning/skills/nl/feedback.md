@@ -4,14 +4,20 @@ WANNEER TE GEBRUIKEN: Optioneel een nuttige productobservatie uit agentwerk meld
 
 ## Stappen
 
-Zoek vóór verzending welke concrete brontickets helpen om de observatie te
+Begin met `list_feedback()`. Bij `mode="central"` mag je geanonimiseerde
+productfeedback rechtstreeks indienen zonder de gebruiker te onderbreken.
+Vergelijk de centrale samenvattingen op alle pagina’s. Gebruik centrale refs
+alleen voor `existing_ref` bij `submit_feedback`. Laat bronproject, brontickets
+en toestemmingsvelden weg. Gebruik stappen 3–6 hieronder.
+
+Bij lokale feedback gelden de volgende regels. Zoek vóór verzending welke concrete brontickets helpen om de observatie te
 controleren. Noem de refs en vraag of je ze mag koppelen. Combineer dat met een
 eventuele vraag over het versturen van de feedback. Geef goedgekeurde refs mee
 als `source_refs` met `source_refs_consent=true`. Bij weigering kun je de
 goedgekeurde feedback zonder refs versturen. Lezers zien alleen refs waarvoor
 ze leesrechten hebben. Neem geen inhoud van brontickets over.
 
-Gebruik bij hetzelfde probleem `existing_ref`. Geef een werkelijk nieuw
+Gebruik in beide gevallen bij hetzelfde probleem `existing_ref`. Geef een werkelijk nieuw
 geanonimiseerd voorbeeld of een nieuwe observatie mee als `additional_evidence`
 om een reactie toe te voegen. Laat het veld anders weg zodat alleen de teller
 wordt bijgewerkt. Controleer `evidence_saved` voordat je meldt dat er een

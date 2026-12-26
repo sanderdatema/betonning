@@ -26,7 +26,7 @@ from .api_error_codes import localized_http_error, localized_validation_error, d
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import bodylimit, resource_limits, installation_runtime
+from . import bodylimit, feedback_peer, resource_limits, installation_runtime
 from .repo import installation_settings
 from . import db as db_module
 from . import deferred_worker
@@ -236,6 +236,10 @@ async def lifespan(app: FastAPI):
     conn = db_module.init_db(app.state.db_path)
     try:
         installation_runtime.publish(app, installation_runtime.prepare(app, installation_settings.get(conn)))
+        if app.state.feedback_peer.receive_sha256:
+            from .repo import feedback
+            with db_module.transaction(conn):
+                feedback.peer_actor(conn)
     finally:
         conn.close()
     app.state.runtime_loop = asyncio.get_running_loop()
@@ -323,6 +327,7 @@ def create_app(
         if value is not None:
             app.state.runtime_overrides[name] = value
     app.state.db_path = str(db_path)
+    app.state.feedback_peer = feedback_peer.load(app.state.db_path)
     app.state.enable_api_limits = enable_api_limits
     app.state.mcp_stats = mcp_stats.McpStats()
     # Attachments-bytes staan naast de DB tenzij expliciet gezet (op prod dus

@@ -151,3 +151,19 @@ The project count covers only reported source projects. Similar titles or
 matching descriptions can trigger a candidate review for authorized readers.
 The standard triage worker skips feedback in the backlog. A person can move
 the ticket to a working column to release it for normal processing.
+
+### Connect a second installation to a central inbox
+
+Place a private `feedback-peer.json` beside each application database and restart
+both services. Generate a dedicated random 32-byte secret encoded as 64 lowercase
+hex characters. The receiver stores only `receive_sha256`, the lowercase SHA-256
+hex digest of that ASCII string. The sender stores `send_secret` and `origin`,
+the receiver's HTTPS origin without a path. Restrict these files to the service
+account. Configure the feedback project on the receiver.
+
+Agents on the sender use the ordinary feedback tools. Central mode authorizes
+direct anonymized submissions. The receiver exposes tagged product feedback
+summaries and accepts reports at `/api/v1/feedback/peer`. The credential applies
+only to this endpoint. Source links and project identifiers stay local. The
+receiver attributes reports to one relay identity and deduplicates per session.
+If the inbox is unavailable, retry the same report after connectivity returns.

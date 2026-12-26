@@ -8,9 +8,9 @@ from collections import Counter
 import hmac
 from urllib.parse import urlsplit
 from starlette.requests import Request
-from . import db as dbm, credential_policy, security, bodylimit, setup_policy
+from . import db as dbm, credential_policy, feedback_peer, security, bodylimit, setup_policy
 from .ratelimit import RateLimiter
-from .repo import users, browser_sessions, resource_usage
+from .repo import users, browser_sessions, feedback, resource_usage
 
 
 class WriteQuotaExceeded(Exception):
@@ -59,6 +59,8 @@ class ResourceGuardMiddleware:
             return None
         conn = dbm.connect(self.owner.state.db_path)
         scope.setdefault("state", {})["db_conn"] = conn
+        if scope["path"] == feedback_peer.PATH and self.owner.state.feedback_peer.accepts(auth):
+            return feedback.get_peer_actor(conn)
         if auth.lower().startswith("bearer "):
             return users.get_by_api_key(conn, auth[7:].strip())
         if auth:

@@ -68,6 +68,7 @@
 !src/betonning/embeddings.py
 !src/betonning/execution_adapter.py
 !src/betonning/execution_errors.py
+!src/betonning/feedback_peer.py
 !src/betonning/hindsight.py
 !src/betonning/hindsight_sync.py
 !src/betonning/hindsight_tickets.py
