@@ -5,7 +5,7 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..deps import current_user, get_db
@@ -41,6 +41,18 @@ class Feedback(BaseModel):
         if value is not None and (not feedback.normalize(value) or _UNSAFE.search(value)):
             raise ValueError("Provide a short anonymized observation without credentials or raw output.")
         return value
+
+
+@router.get("/feedback")
+def list_feedback(
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    conn=Depends(get_db), user=Depends(current_user),
+):
+    try:
+        return feedback.list_feedback(conn, user, limit, offset)
+    except PermissionError:
+        raise HTTPException(403, "Feedback listing unavailable for this credential.") from None
 
 
 @router.post("/feedback")

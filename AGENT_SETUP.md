@@ -75,9 +75,11 @@ An active session checks previously read guides on relevant calls. After a
 server restart, reconnect if needed and read the introduction again. Failure
 to fetch a guide never grants permission to bypass a safeguard.
 
-Agents can optionally read `get_skill(name="feedback")` and use `submit_feedback`
-to report an anonymized product observation. Feedback is voluntary and never
-submitted automatically. Follow the guide when a possible duplicate is returned.
+Before reporting a product issue, read `get_skill(name="feedback")` and check
+`list_feedback()` for matching symptoms across all pages. Pass the matching
+`existing_ref` to `submit_feedback` even if the wording differs. A restricted
+agent can still submit a sanitized report without a ref. Feedback is voluntary
+and never submitted automatically. Server-side duplicate checks still apply.
 
 ## Guardrails
 

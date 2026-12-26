@@ -193,6 +193,25 @@ async def get_skill(name: str, ctx: Context | None = None) -> dict:
     return await _skill_request(ctx, name)
 
 
+async def list_feedback(
+    limit: Annotated[int, Field(ge=1, le=100)] = 30,
+    offset: Annotated[int, Field(ge=0)] = 0,
+    ctx: Context | None = None,
+) -> dict:
+    """Check agent-feedback tickets before reporting. Compare the issue, not just the title.
+
+    Returns ref, title, state and reports. Continue with offset=next_offset until null.
+    If access is denied, submit_feedback can still perform its server-side checks.
+    """
+    async with _client(_resolve_key(ctx)) as client:
+        try:
+            return await _api(client, "GET", "/api/v1/feedback", params={"limit": limit, "offset": offset})
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                return {"status": "restricted", "items": []}
+            raise _nice_http_error(exc) from exc
+
+
 async def submit_feedback(
     category: Literal["bug", "usability", "feature", "instructions"],
     title: str, description: str, suggestion: str | None = None,
@@ -202,6 +221,7 @@ async def submit_feedback(
 ) -> dict:
     """Optionally submit an anonymized product observation; read get_skill(name="feedback") first.
 
+    First call list_feedback(). For the same issue, pass the listed existing_ref.
     If possible_duplicate is returned, choose a suggested existing_ref or explain
     why it is distinct with distinct_reason. Never submit automatically.
     """
@@ -1516,7 +1536,7 @@ async def create_items(
 SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") of de gelijknamige prompt of resource
 hegemone://skills/hegemone-start-here. Kies via list_skills() de relevante procedure.
 Volg recommended_skill en herlaad updated_skills. Bij uitval blijven deze regels gelden.
-Knelpunt in Hegemone? Zie get_skill(name="feedback") en submit_feedback.
+Feedback? Eerst list_feedback(), dan eventueel submit_feedback().
 
 Begin met load_memory(project=...), lees get_item, discussie, toewijzing en bij has_plan
 ook get_plan. Respecteer model_for_you en alle actieve guardrails. Stop als verplichte
@@ -1561,6 +1581,7 @@ def build_server():
     for fn in (
         list_skills,
         get_skill,
+        list_feedback,
         submit_feedback,
         load_memory,
         list_memory_pages,

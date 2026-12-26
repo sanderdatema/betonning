@@ -175,7 +175,9 @@ def _enforce_policy(request, user, conn):
         if str(key).upper() not in allowed:
             raise HTTPException(403, "Project valt buiten de sleutelrechten")
         return
-    if method == "POST" and path == "/api/v1/feedback":
+    # The feedback route resolves the configured destination itself. Read
+    # access to the project is checked separately from submission rights.
+    if method in ("GET", "POST") and path == "/api/v1/feedback":
         return
     if path.startswith("/api/v1/wiki-proposals"):
         raise HTTPException(403, "Review valt buiten de projectscopes")

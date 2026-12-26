@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from betonning import mcp_server
+from test_mcp_server import agent_env as agent_env, isolated_mcp_configuration as isolated_mcp_configuration
 
 
 def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
@@ -106,3 +107,21 @@ def test_mcp_feedback_reaches_the_backlog_once(client, auth, conn, project, monk
     item = client.get("/api/v1/items/SOS-1", headers=auth).json()
     assert item["feedback"]["reports"] == 2 and item["feedback"]["agents"] == 1
     assert item["feedback"]["projects"] == 1 and not item["comments"]
+
+
+def test_list_feedback_tool_and_direct_match(agent_env, monkeypatch):
+    import json
+    monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", "SOS")
+    server = mcp_server.build_server()
+
+    async def scenario():
+        assert "list_feedback" in {tool.name for tool in await server.list_tools()}
+        await mcp_server.submit_feedback("bug", "Lost scroll position", "Opening a card resets the board.")
+        response = await server.call_tool("list_feedback", {"limit": 1})
+        rows = json.loads(response[0].text)["items"]
+        match = await mcp_server.submit_feedback("bug", "Unexpected jump to top",
+                                                  "Selecting a ticket moves the viewport.",
+                                                  existing_ref=rows[0]["ref"])
+        assert match == {"ref": "SOS-1", "status": "matched", "reports": 2}
+
+    asyncio.run(scenario())

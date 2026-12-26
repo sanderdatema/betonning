@@ -94,12 +94,49 @@ def _create(conn, project, backlog, user, report):
     return item
 
 
+def destination_key():
+    return env("HEGEMONE_FEEDBACK_PROJECT", "").strip().upper()
+
+
+def can_read(user, destination):
+    allowed = credential_policy.projects(user)
+    return "read" in credential_policy.scopes(user) and (allowed is None or destination in allowed)
+
+
+_TAGGED = """
+    FROM items i JOIN projects p ON p.id=i.project_id
+    LEFT JOIN states s ON s.id=i.state_id
+    WHERE p.key=? COLLATE NOCASE AND p.archived_at IS NULL
+      AND i.archived_at IS NULL AND i.item_type='task'
+      AND EXISTS (SELECT 1 FROM item_labels il JOIN labels l ON l.id=il.label_id
+                  WHERE il.item_id=i.id AND l.project_id=p.id AND l.name='agent-feedback' COLLATE NOCASE)
+"""
+
+
+def list_feedback(conn, user, limit, offset):
+    destination = destination_key()
+    if not destination:
+        return {"status": "disabled", "items": []}
+    if not can_read(user, destination):
+        raise PermissionError
+    project = projects.get_by_key(conn, destination)
+    if not project or project["archived_at"]:
+        return {"status": "disabled", "items": []}
+    rows = conn.execute(
+        """SELECT p.key || '-' || i.seq AS ref, i.title, s.name AS state,
+                  (SELECT count(*) FROM feedback_reports WHERE item_id=i.id) AS reports """
+        + _TAGGED + " ORDER BY i.seq DESC LIMIT ? OFFSET ?", (destination, limit + 1, offset),
+    ).fetchall()
+    return {"status": "ok", "items": [dict(row) for row in rows[:limit]],
+            "next_offset": offset + limit if len(rows) > limit else None}
+
+
 def submit(conn, user, report):
-    destination = env("HEGEMONE_FEEDBACK_PROJECT", "").strip().upper()
+    destination = destination_key()
     if not destination:
         return {"status": "disabled"}
     allowed = credential_policy.projects(user)
-    readable = "read" in credential_policy.scopes(user) and (allowed is None or destination in allowed)
+    readable = can_read(user, destination)
     title = normalize(report.title)
     description = normalize(report.description)
     fingerprint = hashlib.sha256((title + "\0" + description).encode()).hexdigest()
@@ -126,6 +163,13 @@ def submit(conn, user, report):
         ).fetchone()
         if report.existing_ref and (not readable or report.distinct_reason):
             raise InvalidDecision
+        # A reader may recognize a paraphrase outside the algorithmic shortlist.
+        # A previously confirmed fingerprint still wins over a conflicting choice.
+        if item is None and report.existing_ref:
+            item = conn.execute(
+                "SELECT i.id, i.seq " + _TAGGED + " AND p.key || '-' || i.seq = ?",
+                (destination, report.existing_ref.upper()),
+            ).fetchone()
         if item is None:
             exact, candidates = _candidates(conn, pid, title, description)
             if len(exact) == 1 and (

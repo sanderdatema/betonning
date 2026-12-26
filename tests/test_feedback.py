@@ -121,3 +121,45 @@ def test_ambiguous_title_or_identical_description_needs_review(client, feedback,
     assert submit(client, headers, report()).json()["status"] == "possible_duplicate"
     assert submit(client, headers, report(distinct_reason="Missing label filter, not project filter.")).json()["status"] == "created"
     assert submit(client, headers, report(title="Selection controls absent")).json()["status"] == "possible_duplicate"
+
+
+def test_feedback_list_and_explicit_paraphrase(client, feedback, auth, conn, project):
+    _, headers = feedback
+    submit(client, headers, report()).raise_for_status()
+    url = "/api/v1/feedback"
+    for title, labels in [("Another task", []), ("Unreadable status text", ["agent-feedback"])]:
+        client.post(f"/api/v1/projects/{project}/items", headers=auth, json={
+            "title": title, "labels": labels, "state": "done",
+        }).raise_for_status()
+    first = client.get(url, params={"limit": 1}, headers=headers).json()
+    assert first["next_offset"] == 1
+    assert first["items"] == [{"ref": "SOS-3", "title": "Unreadable status text", "state": "done", "reports": 0}]
+    second = client.get(url, params={"offset": first["next_offset"]}, headers=headers).json()
+    assert second["next_offset"] is None and [i["ref"] for i in second["items"]] == ["SOS-1"]
+    paraphrase = report(title="Insufficient contrast", description="The state caption is pale on white.",
+                        existing_ref="SOS-3")
+    for invalid in ("SOS-2", "OTHER-3"):
+        assert submit(client, headers, {**paraphrase, "existing_ref": invalid}).status_code == 409
+    assert submit(client, headers, paraphrase).json() == {"status": "matched", "ref": "SOS-3", "reports": 1}
+    assert submit(client, headers, paraphrase).json()["status"] == "already_reported"
+    assert submit(client, headers, {**paraphrase, "existing_ref": "SOS-1"}).status_code == 409
+    updated = client.get(url, headers=headers).json()["items"][0]
+    assert updated["reports"] == 1 and updated["state"] == "done"
+    client.delete("/api/v1/items/SOS-3", headers=auth).raise_for_status()
+    assert submit(client, headers, paraphrase).status_code == 409
+    assert len(client.get(url, headers=headers).json()["items"]) == 1
+
+
+def test_feedback_list_scoped_access(client, feedback, conn, monkeypatch):
+    agent, headers = feedback
+    submit(client, headers, report()).raise_for_status()
+    url = "/api/v1/feedback"
+    assert client.get(url).status_code == 401
+    users.admin_update(conn, agent["id"], {"api_key_projects": ["DEMO"]})
+    assert client.get(url, headers=headers).status_code == 403
+    assert submit(client, headers, report(existing_ref="SOS-1")).status_code == 409
+    assert submit(client, headers, report()).json() == {"status": "received"}
+    users.admin_update(conn, agent["id"], {"api_key_projects": ["SOS"], "api_key_scopes": ["read"]})
+    assert client.get(url, headers=headers).json()["items"][0]["reports"] == 2
+    monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", "")
+    assert client.get(url, headers=headers).json() == {"status": "disabled", "items": []}
