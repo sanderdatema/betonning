@@ -70,6 +70,26 @@ def test_feedback_existing_ticket_and_disabled_destination(client, feedback, aut
     assert submit(client, headers, report()).json() == {"status": "disabled"}
 
 
+def test_duplicate_feedback_saves_new_evidence_once_and_respects_closed_items(client, feedback, auth):
+    _, headers = feedback
+    submit(client, headers, report()).raise_for_status()
+    note = "The same filter is missing when viewing the queue on a narrow screen."
+    assert submit(client, headers, report(additional_evidence=note)).status_code == 422
+    body = report(existing_ref="SOS-1", additional_evidence=note)
+    assert submit(client, headers, body).json()["evidence_saved"] is True
+    assert submit(client, headers, body).json()["evidence_saved"] is False
+    assert submit(client, headers, {**body, "session_id": str(uuid4())}).json()["evidence_saved"] is False
+    client.patch("/api/v1/items/SOS-1", headers=auth, json={"state": "done"}).raise_for_status()
+    closed = submit(client, headers, report(
+        existing_ref="SOS-1", additional_evidence="The same filter is also missing on a tablet.",
+    )).json()
+    assert closed["status"] == "matched" and closed["evidence_saved"] is False
+    item = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert item["state"] == "done"
+    assert item["feedback"]["reports"] == 4
+    assert [comment["body_md"] for comment in item["comments"]] == [note]
+
+
 def test_source_refs_require_consent_and_current_read_access(client, feedback, conn, auth):
     actor, headers = feedback
     title = "Synthetic source ticket"

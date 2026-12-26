@@ -36,6 +36,7 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
         await server.call_tool("submit_feedback", {
             **args, "existing_ref": "DEMO-1",
             "source_refs": ["DEMO-2"], "source_refs_consent": True,
+            "additional_evidence": "The queue also fails after a page refresh.",
         })
         ctx.session = Session()
         await server.call_tool("submit_feedback", args)
@@ -50,6 +51,7 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
     assert calls[1][2]["existing_ref"] == "DEMO-1"
     assert calls[1][2]["source_refs"] == ["DEMO-2"]
     assert calls[1][2]["source_refs_consent"] is True
+    assert calls[1][2]["additional_evidence"] == "The queue also fails after a page refresh."
     assert "source_refs" not in calls[0][2]
 
 

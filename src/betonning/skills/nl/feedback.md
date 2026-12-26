@@ -4,11 +4,18 @@ WANNEER TE GEBRUIKEN: Optioneel een nuttige productobservatie uit agentwerk meld
 
 ## Stappen
 
-Geef `source_refs` alleen mee als de gebruiker uitdrukkelijk toestemming geeft
-om die specifieke ticketrefs te delen. Bevestig die toestemming met
-`source_refs_consent=true`. Lezers zien alleen refs van tickets die ze mogen
-lezen. Neem geen inhoud van brontickets over. Gebruik `existing_ref` alleen
-voor dubbele feedback.
+Zoek vóór verzending welke concrete brontickets helpen om de observatie te
+controleren. Noem de refs en vraag of je ze mag koppelen. Combineer dat met een
+eventuele vraag over het versturen van de feedback. Geef goedgekeurde refs mee
+als `source_refs` met `source_refs_consent=true`. Bij weigering kun je de
+goedgekeurde feedback zonder refs versturen. Lezers zien alleen refs waarvoor
+ze leesrechten hebben. Neem geen inhoud van brontickets over.
+
+Gebruik bij hetzelfde probleem `existing_ref`. Geef een werkelijk nieuw
+geanonimiseerd voorbeeld of een nieuwe observatie mee als `additional_evidence`
+om een reactie toe te voegen. Laat het veld anders weg zodat alleen de teller
+wordt bijgewerkt. Controleer `evidence_saved` voordat je meldt dat er een
+reactie is toegevoegd.
 
 1. Feedback is vrijwillig. Verstuur nooit automatisch en onderbreek de huidige taak niet; vraag de gebruiker waar passend en respecteer diens keuze. Meld geen verwachte weigeringen door autorisatie, beleid of validatie.
 2. Controleer vóór het melden `list_feedback()`. Vergelijk het probleem en het gevolg, ook als de titel anders luidt. Gebruik `list_feedback(offset=next_offset)` zolang er een volgende pagina is. Lees bij twijfel het kandidaat-ticket via `get_item`. Bij hetzelfde probleem geef je de gevonden ref mee als `existing_ref` aan `submit_feedback`. Maak geen tweede ticket en heropen geen afgesloten werk. Bij `restricted` kun je zonder ref melden en controleert de server op duplicaten. Stop bij `disabled`.

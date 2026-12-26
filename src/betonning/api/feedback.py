@@ -38,14 +38,17 @@ class Feedback(BaseModel):
         default_factory=list, max_length=16,
     )
     source_refs_consent: StrictBool = False
+    additional_evidence: str | None = Field(default=None, min_length=12, max_length=500)
 
     @model_validator(mode="after")
-    def require_source_consent(self):
+    def validate_optional_fields(self):
         if self.source_refs and not self.source_refs_consent:
             raise ValueError("Source references require explicit user consent.")
+        if self.additional_evidence and not self.existing_ref:
+            raise ValueError("Additional evidence requires a confirmed existing_ref.")
         return self
 
-    @field_validator("title", "description", "suggestion", "tool", "distinct_reason")
+    @field_validator("title", "description", "suggestion", "tool", "distinct_reason", "additional_evidence")
     @classmethod
     def safe_text(cls, value):
         if value is not None and (not feedback.normalize(value) or _UNSAFE.search(value)):

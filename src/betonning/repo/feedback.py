@@ -8,7 +8,7 @@ import unicodedata
 
 from .. import credential_policy, db
 from ..config import env
-from . import events, items, labels, projects, states
+from . import comments, events, items, labels, projects, states
 
 CATEGORY_LABEL = {"bug": "bug", "usability": "usability", "feature": "feature", "instructions": "docs"}
 
@@ -129,6 +129,27 @@ def _resolve_sources(conn, user, source_refs):
     return source_ids
 
 
+def _record_evidence(conn, item_id, user, body):
+    item = conn.execute(
+        """SELECT i.*, s.grp, i.deferred_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') AS deferred_active
+           FROM items i LEFT JOIN states s ON s.id=i.state_id WHERE i.id=?""",
+        (item_id,),
+    ).fetchone()
+    if (item["locked_at"] or states.is_closed_group(item["grp"]) or item["deferred_active"]
+            or comments.open_questions_for_item(conn, item_id)):
+        return False
+    if (projects.auto_lock_enabled(conn, item["project_id"])
+            and comments.count_chatter(conn, item_id) >= item["comment_limit"] - 1):
+        return False
+    evidence = normalize(body)
+    if any(normalize(row["body_md"]) == evidence for row in comments.list_for_item(conn, item_id)):
+        return False
+    note = comments.create(conn, item_id=item_id, author_id=user["id"], body_md=body)
+    events.record(conn, type="comment.created", item_id=item_id, actor_id=user["id"],
+                  payload={"comment_id": note["id"]}, observe_execution=False)
+    return True
+
+
 _TAGGED = """
     FROM items i JOIN projects p ON p.id=i.project_id
     LEFT JOIN states s ON s.id=i.state_id
@@ -237,5 +258,10 @@ def submit(conn, user, report):
         )
         if not readable:
             return {"status": "received"}
-        return {"status": "created" if created else "matched" if added else "already_reported",
-                "ref": f"{destination}-{item['seq']}", "reports": summary(conn, item["id"])["reports"]}
+        result = {"status": "created" if created else "matched" if added else "already_reported",
+                  "ref": f"{destination}-{item['seq']}", "reports": summary(conn, item["id"])["reports"]}
+        if report.additional_evidence:
+            result["evidence_saved"] = bool(added and _record_evidence(
+                conn, item["id"], user, report.additional_evidence,
+            ))
+        return result
