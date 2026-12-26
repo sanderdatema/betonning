@@ -251,6 +251,8 @@ export const api = {
     return req("GET", `/ref-candidates?${qs.toString()}`);
   },
   item: (ref) => req("GET", `/items/${ref}`),
+  evaluations: (ref, offset = 0) => req("GET", `/items/${encodeURIComponent(ref)}/evaluations?limit=100&offset=${offset}`),
+  decideEvaluation: (ref, id, body) => req("POST", `/items/${encodeURIComponent(ref)}/evaluations/${encodeURIComponent(id)}/decision`, body),
   // Plan/handover (BETON-218): apart, lazy — zit niet in de item-serialisatie.
   getPlan: (ref) => req("GET", `/items/${ref}/plan`),
   contentRevisions: (ref) => req("GET", `/items/${ref}/revisions`),

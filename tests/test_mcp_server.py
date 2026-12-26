@@ -82,6 +82,12 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
         item = await call("create_item", project="SOS", title="Review validation", state="todo",
                           plan_md="Check the form.")
         ref = item["ref"]
+        draft = {"title": "Review validation", "files": ["form.py"]}
+        preview = await call("preview_impact", project="SOS", items=[draft])
+        assert preview["items"][0]["index"] == 0
+        compact = await call("set_state", ref=ref, state="todo", compact=True)
+        assert compact["content_revision"] == item["content_revision"]
+        assert "description_md" not in compact
         details = await call("set_coordination", ref=ref, owner="person", scope="Validation",
                              files=["form.py"], integration_status="pending")
         assert (await call("get_coordination", ref=ref))["coordination"] == details["coordination"]
@@ -97,10 +103,15 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
         assert paused["state"] == "todo"
         resumed = await call("get_work_context", ref=ref)
         await call("start_work", ref=ref, expected_revision=resumed["revision"])
+        finding = await call("record_finding", ref=ref, category="improvement",
+                             title="Review input styling", request_id="style")
+        pending = await call("list_evaluations", ref=ref, status="open")
+        assert pending["items"] == [finding]
         check = {"name": "Validation", "outcome": "passed"}
         result = await call("complete_work", ref=ref, result_md="Checked the form.",
                             files=["form.py"], checks=[check], idempotency_key="form-1")
         assert result["item"]["state"] == "done"
+        assert result["item"]["open_findings"] == {"count": 1, "refs": [finding["ref"]]}
         assert result["completion"]["checks"][0]["outcome"] == "passed"
         commit = "a" * 40
         rollout = await call("record_delivery", refs=[ref], request_id="release-1", commit=commit,
@@ -108,7 +119,12 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
                                             "restart": check, "health_check": check}])
         history = await call("list_deliveries", ref=ref)
         assert history["rollouts"][0]["id"] == rollout["id"]
-        assert (await call("get_item", ref=ref))["state"] == "done"
+        detail = await call("get_item", ref=ref)
+        assert detail["state"] == "done"
+        assert detail["open_findings"] == result["item"]["open_findings"]
+        assert detail["freshness"]["review_recommended"] is False
+        brief = await call("resume_project", project="SOS")
+        assert brief["next_action"] == {"kind": "review_findings", "ref": ref}
 
     _run(scenario())
 
@@ -1635,6 +1651,7 @@ def test_batch_links_forward_refs_and_reads_back_ordering(agent_env):
     ]))
     build, research, docs, root, other = [r["ref"] for r in rows]
     assert rows[0]["key"] == "build" and rows[0]["parent"] == root
+    assert rows[0]["impact"]["recommendations"][0]["kind"] == "blocked_by"
     assert rows[0]["relations"]["blocked_by"] == [research]
     assert rows[1]["relations"]["blocks"] == [build]
     assert rows[2]["relations"]["relates_to"] == [research]

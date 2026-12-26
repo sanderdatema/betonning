@@ -1,17 +1,69 @@
 """Read-only project scheduling. Only the selected ticket needs its full text."""
 from __future__ import annotations
 
+import hashlib
 import heapq
+import json
 import sqlite3
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
+from threading import Lock
+from typing import Literal
+from uuid import uuid4
 
 from .. import credential_policy
 from ..models import PRIORITIES
 from ..outbound import outbound
 from . import (
-    access, comments, decisions, execution, guardrails, item_reads, items,
+    access, comments, decisions, execution, freshness, guardrails, item_reads, items,
     model_classes, relations, states, users,
 )
+
+QueueDetail = Literal["compact", "execution", "full"]
+
+# Only fingerprints of exposed snapshots are kept. Older revisions and revisions
+# from another server process safely fall back to a fresh authorized snapshot.
+_REVISION_NAMESPACE = uuid4().hex
+_REVISION_LIMIT = 256
+_revisions = OrderedDict()
+_revisions_lock = Lock()
+
+
+def _fingerprint(value):
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _revisioned(result, scope, previous_revision, *, next_only):
+    field = "item" if next_only else "ready"
+    selection = ([result[field]] if result[field] else []) if next_only else result[field]
+    metadata = {key: value for key, value in result.items() if key != field}
+    fingerprints = {item["ref"]: _fingerprint(item) for item in selection}
+    order = list(fingerprints)
+    revision = _fingerprint([_REVISION_NAMESPACE, scope, metadata, fingerprints, order])
+    with _revisions_lock:
+        prior = _revisions.get(previous_revision)
+        if prior is not None and prior[0] == scope:
+            _revisions.move_to_end(previous_revision)
+        else:
+            prior = None
+        _revisions[revision] = (scope, fingerprints)
+        _revisions.move_to_end(revision)
+        if len(_revisions) > _REVISION_LIMIT:
+            _revisions.popitem(last=False)
+    if prior is None:
+        return {**result, "status": "full", "revision": revision}
+
+    before = prior[1]
+    return {
+        **metadata,
+        "status": "unchanged" if revision == previous_revision else "changed",
+        "revision": revision,
+        "added": [item for item in selection if item["ref"] not in before],
+        "changed": [item for item in selection
+                    if item["ref"] in before and before[item["ref"]] != fingerprints[item["ref"]]],
+        "removed": [ref for ref in before if ref not in fingerprints],
+        "order": order,
+    }
 
 
 def _cycles(graph, limit):
@@ -67,14 +119,14 @@ def _ordered(ready, advice):
                 heapq.heappush(available, (PRIORITIES.index(row["priority"]), row["seq"], other))
 
 
-def _selected(conn, row, summary, allowed):
+def _selected(conn, row, summary, allowed, *, next_only):
     ticket = items.get_required(conn, row["id"])
     delivery = guardrails.delivery_context(conn, ticket["project_id"], item_id=ticket["id"])
-    detail = relations.for_item_detail(conn, row["id"])
+    related = relations.for_item_detail(conn, row["id"])
     if allowed is not None:
-        for kind, targets in detail.items():
-            detail[kind] = [t for t in targets if t["ref"].rsplit("-", 1)[0] in allowed]
-    return {
+        for kind, targets in related.items():
+            related[kind] = [t for t in targets if t["ref"].rsplit("-", 1)[0] in allowed]
+    detail = {
         **summary,
         "state": row["state"],
         "updated_at": ticket["updated_at"],
@@ -88,13 +140,16 @@ def _selected(conn, row, summary, allowed):
         # Keep the existing REST projection for clients using the old split.
         "project_guardrails": [r for r in delivery["applicable_guardrails"] if r["scope_kind"] == "project"],
         "guardrail_md": None,
-        "relations_detail": {kind: targets for kind, targets in detail.items() if targets},
+        "relations_detail": {kind: targets for kind, targets in related.items() if targets},
     }
+    if next_only:
+        detail["freshness"] = freshness.for_item(conn, ticket)
+    return detail
 
 
-def can_assign(conn, project, user):
+def can_assign(conn, project, user, *, level=None):
     return (not project["archived_at"] and "write" in credential_policy.scopes(user)
-            and access.effective_level(conn, project["id"], user) == "assign")
+            and (level or access.effective_level(conn, project["id"], user)) == "assign")
 
 
 def ticket_rows(conn, project_id, *, sequences=None):
@@ -109,6 +164,7 @@ def ticket_rows(conn, project_id, *, sequences=None):
         params = tuple(sequences)
     return conn.execute(
         f"""SELECT i.id, i.seq, i.title, i.priority, i.workload, i.assignee_id,
+                   i.content_revision, COALESCE(i.plan_md, '') != '' AS has_plan,
                    a.handle AS assignee, t.handle AS human_test_by, i.human_test_pending,
                    s.name AS state, s.grp, s.blocks_work, i.locked_at, i.deferred_until,
                    i.archived_at, (SELECT c.id FROM comments c WHERE c.item_id=i.id
@@ -159,11 +215,18 @@ def visible_blockers(deps, allowed):
     return entry
 
 
-def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only: bool) -> dict:
+def work_queue(
+    conn: sqlite3.Connection, project, user, *, limit: int, next_only: bool,
+    detail: QueueDetail | None = None, previous_revision: str | None = None,
+    installation: str | None = None,
+) -> dict:
     key, pid = project["key"], project["id"]
     allowed = credential_policy.projects(user)
     visible = users.visible_queue_ids(conn, user)
-    can_work = can_assign(conn, project, user)
+    if previous_revision is not None and detail is None:
+        detail = "execution"
+    level = access.effective_level(conn, pid, user) if detail is not None else None
+    can_work = can_assign(conn, project, user, level=level)
     rows = ticket_rows(conn, pid)
     signals, pauses_by_item, links = work_inputs(conn, pid, rows)
     ready, graph, advice = {}, {}, {}
@@ -201,25 +264,50 @@ def work_queue(conn: sqlite3.Connection, project, user, *, limit: int, next_only
     if not order:
         result["reason"] = outbound("queue.empty" if can_work else "queue.unavailable")
     selected = order[:1] if next_only else order[:limit]
-    labels = items._labels_bulk(conn, [ready[ref]["id"] for ref in selected])
-    mapping = model_classes.get_all(conn).get(user["handle"], {}) if user["kind"] == "agent" else {}
-    summaries = []
+    labels = items._labels_bulk(conn, [ready[ref]["id"] for ref in selected]) if detail != "compact" else {}
+    mapping = (model_classes.get_all(conn).get(user["handle"], {})
+               if detail != "compact" and user["kind"] == "agent" else {})
+    summaries, human_test_required = [], []
     for ref in selected:
         row = ready[ref]
+        if row["human_test_by"]:
+            human_test_required.append(ref)
+        if detail == "compact":
+            summaries.append({"ref": ref, "title": row["title"], "priority": row["priority"]})
+            continue
         cls = next((c for c in reversed(model_classes.CLASSES) if c in labels.get(row["id"], [])), None)
-        summaries.append({
+        summary = {
             "ref": ref, "title": row["title"], "priority": row["priority"],
             "assignee": row["assignee"], "workload": row["workload"], "work_class": cls,
             "model_for_you": {"class": cls, "model": mapping[cls]} if cls in mapping else None,
             "human_test_by": row["human_test_by"],
             "prefer_after": [peer for peer in advice[ref] if peer in ready],
-        })
+        }
+        if detail == "full" or (detail is None and next_only):
+            summary = _selected(conn, row, summary, allowed, next_only=next_only)
+        elif detail == "execution":
+            summary.update(state=row["state"], content_revision=row["content_revision"],
+                           has_plan=bool(row["has_plan"]))
+        summaries.append(summary)
+    if detail is not None:
+        result.update(blocked=blocked[:limit], parallel_possible=len(order) > 1,
+                      human_test_required=human_test_required)
+        if next_only:
+            result["item"] = summaries[0] if summaries else None
+            if selected:
+                result["reason"] = outbound("queue.choice", priority=ready[selected[0]]["priority"])
+        else:
+            result["ready"] = summaries
+        scope = (installation, key, pid, user["id"], user["handle"], sorted(credential_policy.scopes(user)),
+                 sorted(allowed) if allowed is not None else None, visible, level,
+                 bool(project["archived_at"]), limit, next_only, detail)
+        return _revisioned(result, scope, previous_revision, next_only=next_only)
     if next_only:
         if not selected:
             return {**result, "item": None, "blocked": blocked[:limit]}
         ref = selected[0]
-        return {"project": key, "item": _selected(conn, ready[ref], summaries[0], allowed),
+        return {"project": key, "item": summaries[0],
                 "reason": outbound("queue.choice", priority=ready[ref]["priority"]),
                 "paused_count": len(paused), "paused": paused[:limit]}
     return {**result, "ready": summaries, "blocked": blocked[:limit],
-            "parallel_possible": len(order) > 1, "human_test_required": [r["ref"] for r in summaries if r["human_test_by"]]}
+            "parallel_possible": len(order) > 1, "human_test_required": human_test_required}

@@ -51,7 +51,7 @@ def _tool_data(result):
 
 
 def _recommended(name, arguments, data):
-    if data.get("dependency_review_required") or name in {"create_items", "review_dependencies", "relate_items"}:
+    if data.get("dependency_review_required") or name in {"create_items", "preview_impact", "review_dependencies", "relate_items"}:
         return "dependency-planning"
     item = data.get("item") or data
     if name in {"ask_question", "request_session_handoff", "get_open_questions"} or (
@@ -69,6 +69,7 @@ def _recommended(name, arguments, data):
         "get_work_package": "work-queue", "get_work_context": "ticket-management",
         "start_work": "ticket-management", "pause_work": "ticket-management",
         "complete_work": "delivery", "record_delivery": "delivery",
+        "resume_project": "work-queue", "record_finding": "delivery", "list_evaluations": "delivery",
         "configure_assessment": "human-handoff",
         "load_memory": "memory", "set_memory": "memory", "get_memory_page": "memory",
         "get_inbox": "agent-coordination", "get_my_issues": "agent-coordination",
@@ -137,8 +138,8 @@ class SessionUpdatesMCP(FastMCP):
         for tool in tools:
             schema = tool.inputSchema
             properties = {}
-            for name, field in schema.get("properties", {}).items():
-                properties[name] = {k: v for k, v in field.items() if k != "title"}
+            for name, parameter in schema.get("properties", {}).items():
+                properties[name] = {k: v for k, v in parameter.items() if k != "title"}
             tool.inputSchema = {k: v for k, v in schema.items() if k != "title"}
             tool.inputSchema["properties"] = properties
         return tools

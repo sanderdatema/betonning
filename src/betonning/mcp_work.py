@@ -8,8 +8,8 @@ from mcp.server.fastmcp import Context
 async def get_work_context(
     ref: str, previous_revision: str | None = None, ctx: Context | None = None,
 ) -> dict:
-    """Read task, plans, rules, proposals and stop conditions. Pass previous_revision for changed
-    sections only. Replace cached context on full."""
+    """Read task, plans, rules and stops. Pass previous_revision for changes. Always inspect
+    freshness.review_recommended and verify older work against current decisions and code."""
     from .mcp_server import _call, _client, _resolve_key
 
     params = {"previous_revision": previous_revision} if previous_revision is not None else None

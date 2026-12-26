@@ -72,3 +72,37 @@ def list_for_item(
             query + " ORDER BY ri.rollout_id DESC LIMIT ?", (*params, limit),
         )
     ]
+
+
+def observations_for_commit(conn: sqlite3.Connection, item_id: int, commit: str) -> list[dict]:
+    """Keep the newest observation for each environment targeted by this commit."""
+    rows = conn.execute(
+        """SELECT r.id, r.recorded_at, r.commit_id, entry.value AS environment
+           FROM rollout_items ri JOIN rollouts r ON r.id=ri.rollout_id
+           JOIN json_each(r.environments_json) entry
+           WHERE ri.item_id=?
+           ORDER BY ri.rollout_id DESC""", (item_id,),
+    )
+    targets = set()
+    observations = {}
+    for row in rows:
+        env = json.loads(row["environment"])
+        key = env["name"].casefold()
+        if row["commit_id"] == commit:
+            targets.add(key)
+        observations.setdefault(key, {
+            **env, "rollout_id": row["id"], "recorded_at": row["recorded_at"],
+        })
+    return [observations[key] for key in sorted(targets)]
+
+
+def latest_verified(conn: sqlite3.Connection, item_id: int) -> dict | None:
+    row = conn.execute(
+        """SELECT r.* FROM rollout_items ri JOIN rollouts r ON r.id=ri.rollout_id
+           WHERE ri.item_id=? AND EXISTS (
+               SELECT 1 FROM json_each(r.environments_json) entry
+               WHERE json_extract(entry.value, '$.outcome')='passed'
+           )
+           ORDER BY ri.rollout_id DESC LIMIT 1""", (item_id,),
+    ).fetchone()
+    return _serialize(row) if row is not None else None

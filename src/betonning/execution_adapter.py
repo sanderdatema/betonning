@@ -51,11 +51,13 @@ class ExecutionAPI:
     def prepare(self, ref: str, request_id: str):
         return self.request('GET',f'/items/{quote(ref,safe="")}/executions/{quote(request_id,safe="")}')
 
-    def claim(self, context, *, capabilities: set[str], owner: str, nonce: str, external_task_id=None):
+    def claim(self, context, *, capabilities: set[str], owner: str, nonce: str, external_task_id=None,
+              model_choice=None):
         return self.request('POST',self.path(context,'claim'),{
             'profile':context['execution']['profile'],'context_digest':context['context_digest'],
             'capabilities_checked':sorted(capabilities),'task_read':True,'owner':owner,
             'external_task_id':external_task_id,
+            'model_advice_revision': context.get('model_advice_revision'), 'model_choice': model_choice,
         },nonce=nonce)
 
     def start(self, context, fence: int, nonce: str, external_run_id: str):
@@ -66,11 +68,13 @@ class ExecutionAPI:
     def heartbeat(self, context, fence: int, nonce: str):
         return self.request('POST',self.path(context,'heartbeat'),{'fence':fence},nonce=nonce)
 
-    def stop(self, context, fence: int, nonce: str):
-        return self.request('POST',self.path(context,'stop'),{'fence':fence},nonce=nonce)
+    def stop(self, context, fence: int, nonce: str, *, model_usage=None):
+        body = {'fence': fence, 'model_usage': model_usage}
+        return self.request('POST',self.path(context,'stop'),body,nonce=nonce)
 
-    def complete(self, context, fence: int, nonce: str, evidence: list[dict]):
-        return self.request('POST',self.path(context,'complete'),{'fence':fence,'evidence':evidence},nonce=nonce)
+    def complete(self, context, fence: int, nonce: str, evidence: list[dict], *, model_usage=None):
+        body = {'fence': fence, 'evidence': evidence, 'model_usage': model_usage}
+        return self.request('POST',self.path(context,'complete'),body,nonce=nonce)
 
     def block(self, context, *, kind, reason, missing=(), responsible='administrator',
               resume_condition, fence=0, nonce=None, question_id=None):
@@ -88,13 +92,15 @@ class ExecutionToolGuard:
     One lock serializes parallel first-tool claims; every later tool revalidates
     ownership. The host, not the model, supplies the capability probe.
     """
-    def __init__(self, api, context, *, profile, capability_probe, owner, external_task_id, external_run_id, task_context_delivered=False):
+    def __init__(self, api, context, *, profile, capability_probe, owner, external_task_id, external_run_id,
+                 task_context_delivered=False, model_choice=None):
         if profile!=context['execution']['profile']:
             raise AdapterError('Assigned native profile does not match the execution request')
         self.api,self.context,self.profile = api,context,profile
         self.capability_probe,self.owner = capability_probe,owner
         self.external_task_id,self.external_run_id = external_task_id,external_run_id
         self._context_delivered = task_context_delivered
+        self._model_choice = None if model_choice is None else dict(model_choice)
         self._nonce = secrets.token_urlsafe(32)
         self._fence = None
         self._halted = False
@@ -115,7 +121,8 @@ class ExecutionToolGuard:
             try:
                 if self._fence is None:
                     fresh=self.api.prepare(self.context['item']['ref'],self.context['execution']['id'])
-                    if fresh['context_digest']!=self.context['context_digest']:
+                    if (fresh['context_digest'] != self.context['context_digest']
+                            or fresh.get('model_advice_revision') != self.context.get('model_advice_revision')):
                         raise AdapterError('Task changed after native staging; review the full current task and plan')
                     capabilities=set(self.capability_probe(self.profile))
                     missing=set(fresh['required_capabilities'])-capabilities
@@ -125,7 +132,7 @@ class ExecutionToolGuard:
                         self._halted=True
                         return {'action':'block','message':'Required capabilities are unavailable; a durable blocker was recorded.'}
                     claimed=self.api.claim(fresh,capabilities=capabilities,owner=self.owner,nonce=self._nonce,
-                                           external_task_id=self.external_task_id)
+                                           external_task_id=self.external_task_id, model_choice=self._model_choice)
                     self._fence=claimed['fence']
                     self.api.start(fresh,self._fence,self._nonce,self.external_run_id)
                 else:
@@ -136,20 +143,20 @@ class ExecutionToolGuard:
                 self._halted=True
                 return {'action':'block','message':'Execution authorization could not be confirmed. Stop and inspect the execution status.'}
 
-    def acknowledge_stopped(self):
+    def acknowledge_stopped(self, *, model_usage=None):
         """Host calls only after joining in-flight tools / verifying worker exit."""
         with self._lock:
             self._halted=True
             if self._fence is not None:
-                return self.api.stop(self.context,self._fence,self._nonce)
+                return self.api.stop(self.context,self._fence,self._nonce,model_usage=model_usage)
         return None
 
-    def complete(self, evidence: list[dict]):
+    def complete(self, evidence: list[dict], *, model_usage=None):
         """Host verifier supplies observed evidence, never a model's final text alone."""
         with self._lock:
             if self._halted or self._fence is None:
                 raise AdapterError('No live execution may be completed')
-            result=self.api.complete(self.context,self._fence,self._nonce,evidence)
+            result=self.api.complete(self.context,self._fence,self._nonce,evidence,model_usage=model_usage)
             self._halted=True
             return result
 
@@ -160,6 +167,7 @@ def native_task_body(context) -> str:
         'instruction':'Use the complete task, plan and prior attempts below. Do not execute until the trusted host tool gate confirms the current execution claim. Follow all applicable_guardrails. Respect all existing profile approvals and tool restrictions.',
         'execution_id':context['execution']['id'],'profile':context['execution']['profile'],
         'context_digest':context['context_digest'],'item':context['item'],'plan_md':context['plan_md'],
+        'model_advice':context.get('model_advice'),
         'applicable_guardrails':context.get('applicable_guardrails', []),
         'guardrails_warning':context.get('guardrails_warning'),
         'comments':context['comments'],'attempts':context['attempts'],

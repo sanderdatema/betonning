@@ -15,6 +15,7 @@ import asyncio
 import logging
 import sqlite3
 
+from . import credential_policy
 from . import db as db_module
 from . import embeddings as embeddings_mod
 from . import llm as llm_mod
@@ -22,6 +23,7 @@ from . import mentions
 from . import ratelimit
 from . import storage
 from . import triage as triage_mod
+from .repo import access
 from .repo import attachments as attachments_repo
 from .repo import comments as comments_repo
 from .repo import events as events_repo
@@ -83,6 +85,14 @@ def _eligibility_where(alias: str = "i") -> str:
 
 def _task_eligibility_where() -> str:
     return f"{_eligibility_where()} AND {items_repo.task_sql('i')} AND NOT {feedback.pending_sql()}"
+
+
+def _comment_eligibility_where() -> str:
+    return f"""({_eligibility_where()} AND {items_repo.task_sql('i')})
+        AND c.evaluated_at IS NULL AND c.kind = 'comment'
+        AND c.id NOT IN (
+            SELECT answer_comment_id FROM comments WHERE answer_comment_id IS NOT NULL
+        )"""
 
 
 def _debounce_clause(column: str) -> str:
@@ -150,19 +160,18 @@ def find_unevaluated_comments(
     aanspreekt. Alleen comments met `@triage` erin komen langs; de rest blijft
     ongemarkeerd en kost dus ook geen plek in het rondebudget van `_run_batch`.
     `LIKE` is in SQLite hoofdletterongevoelig voor ASCII; `evaluate_comment_once`
-    toetst de mention daarna exact."""
+    toetst de mention daarna exact. Bij productfeedback in de backlog komen
+    alleen reacties van actieve mensen in aanmerking voor een antwoord."""
     rows = conn.execute(
         f"""SELECT c.id FROM comments c
            JOIN items i ON i.id = c.item_id
            JOIN projects p ON p.id = i.project_id
-           WHERE c.evaluated_at IS NULL
-             AND {_task_eligibility_where()}
-             AND c.kind = 'comment'
+           LEFT JOIN users u ON u.id = c.author_id
+           WHERE {_comment_eligibility_where()}
+             AND (NOT {feedback.pending_sql()} OR (
+                 u.kind = 'human' AND u.active = 1 AND u.is_virtual = 0
+             ))
              AND c.body_md LIKE '%@triage%'
-             AND c.id NOT IN (
-                 SELECT answer_comment_id FROM comments
-                 WHERE answer_comment_id IS NOT NULL
-             )
              AND c.eval_attempts < ?
              AND (c.author_id IS NULL OR c.author_id != ?)
              AND {_debounce_clause('c.created_at')}
@@ -706,13 +715,16 @@ def evaluate_comment_once(
     conn: sqlite3.Connection, comment_id: int, llm, *, triage_user_id: int
 ) -> None:
     """Beoordeel één comment: item + thread → LLM → toepassen (reassign/vraag)."""
-    comment = comments_repo.get(conn, comment_id)
-    if comment is None or comment["evaluated_at"] is not None:
+    target = _comment_eval_target(conn, comment_id, triage_user_id)
+    if target is None:
         return
-    if comment["author_id"] == triage_user_id:  # eigen comment → nooit beoordelen
-        return
-    item = items_repo.get(conn, comment["item_id"])
-    if not items_repo.is_task(item) or projects_repo.is_archived(conn, item["project_id"]):
+    comment, item, project_key = target
+    pending_feedback = feedback.pending(conn, item["id"])
+    if pending_feedback and not _feedback_request_authorized(
+        conn, comment, item["project_id"], project_key, triage_user_id
+    ):
+        with db_module.transaction(conn):
+            events_repo._touch(conn, "comments", "evaluated_at", comment_id)
         return
     # BETON-487: alleen een comment die triage aanspreekt. De finder filtert al
     # met LIKE; dit is de exacte toets (geen `@triage-bot` o.i.d.).
@@ -740,7 +752,11 @@ def evaluate_comment_once(
     # van triage? Dan opnieuw verrijken i.p.v. de normale comment-evaluatie —
     # zolang er onvoldoende info is stelt de bot vervolgvragen, anders plaatst
     # hij het voorstel (nooit auto-opgeslagen). Kort-sluiten: geen dubbele comment.
-    if _is_human(conn, comment) and triage_mod.has_outstanding_enrich_questions(thread):
+    if (
+        not pending_feedback
+        and _is_human(conn, comment)
+        and triage_mod.has_outstanding_enrich_questions(thread)
+    ):
         messages = llm_mod.build_enrich_messages(
             data["title"], data["description_md"], thread
         )
@@ -750,13 +766,87 @@ def evaluate_comment_once(
         return
 
     messages = triage_mod.build_comment_eval_messages(
-        data, context, thread, new_comment, images=gather_images(conn, item)
+        data, context, thread, new_comment, images=gather_images(conn, item),
+        reply_only=pending_feedback,
     )
     result = triage_mod.parse_comment_eval(llm.complete(messages))
-    triage_mod.apply_comment_eval(conn, item, comment_id, result, triage_user_id)
+    if pending_feedback:
+        _apply_feedback_reply(conn, comment, result, triage_user_id)
+    else:
+        triage_mod.apply_comment_eval(conn, item, comment_id, result, triage_user_id)
     logger.info(
         "Beoordeeld comment %s op %s → %s", comment_id, data["ref"], result.action
     )
+
+
+def _comment_eval_target(
+    conn: sqlite3.Connection, comment_id: int, triage_user_id: int
+) -> tuple[sqlite3.Row, sqlite3.Row, str] | None:
+    project = conn.execute(
+        f"""SELECT p.key FROM comments c
+            JOIN items i ON i.id = c.item_id
+            JOIN projects p ON p.id = i.project_id
+            WHERE c.id = ? AND {_comment_eligibility_where()}
+              AND c.author_id IS NOT ?
+              AND c.eval_attempts < ?""",
+        (comment_id, triage_user_id, MAX_ATTEMPTS),
+    ).fetchone()
+    if project is None:
+        return None
+    comment = comments_repo.get(conn, comment_id)
+    if comment is None:
+        return None
+    item = items_repo.get(conn, comment["item_id"])
+    return (comment, item, project["key"]) if item is not None else None
+
+
+def _feedback_request_authorized(
+    conn: sqlite3.Connection, comment: sqlite3.Row, project_id: int, project_key: str,
+    triage_user_id: int,
+) -> bool:
+    author = users_repo.get(conn, comment["author_id"])
+    triage_user = users_repo.get(conn, triage_user_id)
+    return (
+        credential_policy.valid(author)
+        and author["kind"] == "human"
+        and feedback.can_read(author, project_key)
+        and "write" in credential_policy.scopes(author)
+        and triage_user is not None
+        and bool(triage_user["active"])
+        and access.effective_level(conn, project_id, triage_user) != "none"
+    )
+
+
+def _apply_feedback_reply(
+    conn: sqlite3.Connection, request: sqlite3.Row, result: triage_mod.CommentEvalResult,
+    triage_user_id: int,
+) -> None:
+    # Recheck under the write lock after the provider call. The reply and marker
+    # commit together, so a failed write or a second worker cannot duplicate it.
+    with db_module.transaction(conn):
+        target = _comment_eval_target(conn, request["id"], triage_user_id)
+        if target is None:
+            return
+        comment, item, project_key = target
+        if (
+            comment["body_md"] != request["body_md"]
+            or not feedback.pending(conn, item["id"])
+            or not _feedback_request_authorized(
+                conn, comment, item["project_id"], project_key, triage_user_id
+            )
+        ):
+            return
+        if (
+            result.action == "answer"
+            and result.comment.strip()
+            and not comments_repo.open_questions_for_item(conn, item["id"])
+        ):
+            triage_mod.post_triage_comment(
+                conn, item, result.comment, triage_user_id,
+                addressed_to=[users_repo.handle_of(conn, comment["author_id"])],
+                observe_execution=False,
+            )
+        events_repo._touch(conn, "comments", "evaluated_at", comment["id"])
 
 
 def _mentions_triage(

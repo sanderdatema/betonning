@@ -8,5 +8,7 @@ WHEN TO USE: Verifying and recording completed work or a later delivery action.
 3. With separate tools, record the result, files and checks using `comment_item` before `set_state` to done. For `human_test_by`, request done through `update_item` with `handover_md` and wait for approval.
 4. Record actual commits and restart or rollout outcomes on every affected ticket. Use `record_delivery` for one rollout across several tickets and `list_deliveries` to verify the observed commit and checks per environment. Keep closed tickets closed. Read each ticket after its final update.
 
+Record each evaluation finding with `record_finding` and a stable request_id. Before completion, check `list_evaluations` with status open and report outstanding findings. A human decides the follow-up. Converted tickets await release in the backlog.
+
 ## Pitfalls and completion
 Do not claim unrun checks or an unconfirmed deployment. Inactive unfinished work belongs in todo with its next step and owner. Report the confirmed state and any failed readback.

@@ -41,8 +41,10 @@ from ..models import (
 from ..repo import assessment as assessment_repo
 from ..repo import comments as comments_repo
 from ..repo import completion as completion_repo
+from ..repo import evaluation as evaluation_repo
 from ..repo import events as events_repo
 from ..repo import feedback as feedback_repo
+from ..repo import freshness as freshness_repo
 from ..repo import guardrails as guardrails_repo
 from ..repo import held_comments as held_repo
 from ..repo import item_reads as item_reads_repo
@@ -317,6 +319,9 @@ def get_item(
     # ophalen markeert bewust niets als gelezen; dat doet POST /items/{ref}/read.
     data = items_repo.serialize(conn, item, user["id"])
     data["last_event_id"] = observed_event_id
+    if items_repo.is_task(item):
+        data["open_findings"] = evaluation_repo.outstanding(conn, item["id"])
+        data["freshness"] = freshness_repo.for_item(conn, item)
     work_completion = completion_repo.latest(conn, item["id"])
     if work_completion is not None:
         data["completion"] = completion_repo.serialize(work_completion)

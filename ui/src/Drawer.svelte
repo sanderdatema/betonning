@@ -90,6 +90,7 @@
   import ErrorNote from "./ErrorNote.svelte";
   import ExecutionStatus from "./ExecutionStatus.svelte";
   import WorkCompletion from "./WorkCompletion.svelte";
+  import EvaluationFindings from "./EvaluationFindings.svelte";
   import ItemAction from "./ItemAction.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
@@ -2377,6 +2378,11 @@
         <div class="dw-main">
           <WorkCompletion value={item.completion} humanTestPending={item.human_test_pending}
             {knownHandles} {projectKeys} />
+          {#if item.item_type === "task"}
+            {#key item.ref}
+              <EvaluationFindings ref={item.ref} {me} readOnly={projectReadOnly || !!item.archived_at} {liveTick} {onopen} />
+            {/key}
+          {/if}
           {#if item.execution}
             <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
               onchanged={async () => { await load(); onchanged?.(); }} />

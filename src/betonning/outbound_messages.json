@@ -1,4 +1,44 @@
 {
+  "impact.blocked_by": {
+    "en": "The draft explicitly names this ticket as a prerequisite.",
+    "nl": "Het concept noemt dit ticket expliciet als vereiste."
+  },
+  "impact.relates_to": {
+    "en": "The draft explicitly links this related work.",
+    "nl": "Het concept verwijst expliciet naar dit gerelateerde werk."
+  },
+  "impact.parent": {
+    "en": "The draft identifies this ticket as its parent.",
+    "nl": "Het concept noemt dit ticket als bovenliggend ticket."
+  },
+  "impact.interface_mismatch": {
+    "en": "The tickets name different interface versions for shared files. Check compatibility and integration.",
+    "nl": "De tickets noemen verschillende interfaceversies voor gedeelde bestanden. Controleer compatibiliteit en integratie."
+  },
+  "impact.shared_files": {
+    "en": "The tickets touch the same files. Inspect the affected sections and verify the combined behavior.",
+    "nl": "De tickets raken dezelfde bestanden. Bekijk de betreffende onderdelen en controleer de werking na samenvoeging."
+  },
+  "impact.active_shared_files": {
+    "en": "This work is already in progress on the same files. Consider letting it settle first to reduce integration rework.",
+    "nl": "Er loopt al werk aan dezelfde bestanden. Overweeg daarop te wachten om dubbel integratiewerk te beperken."
+  },
+  "impact.shared_interface": {
+    "en": "The tickets describe similar work on the same interface version. Verify both sides of the interface.",
+    "nl": "De tickets beschrijven vergelijkbaar werk aan dezelfde interfaceversie. Controleer beide kanten van de interface."
+  },
+  "impact.completion": {
+    "en": "A previous completion records relevant behavior. Check its result and verification before changing it.",
+    "nl": "Een eerdere afronding legt relevant gedrag vast. Bekijk het resultaat en de controles voordat je het wijzigt."
+  },
+  "impact.reviewed_finding": {
+    "en": "A reviewed finding addresses this topic. Check the finding and its linked follow-up.",
+    "nl": "Een beoordeelde bevinding gaat over dit onderwerp. Bekijk de bevinding en de gekoppelde opvolging."
+  },
+  "impact.topic_match": {
+    "en": "The tickets use overlapping terms. Check whether they concern the same behavior or component.",
+    "nl": "De tickets gebruiken gemeenschappelijke termen. Controleer of ze hetzelfde gedrag of onderdeel betreffen."
+  },
   "work.context_changed": {
     "en": "The work context changed. Read get_work_context again before acting.",
     "nl": "De werkcontext is gewijzigd. Lees get_work_context opnieuw voordat je handelt."
@@ -26,6 +66,54 @@
   "completion.completed_state": {
     "en": "Choose a completed state from this project.",
     "nl": "Kies een afgeronde status van dit project."
+  },
+  "evaluation.ticket_missing": {
+    "en": "Evaluation ticket not found.",
+    "nl": "Evaluatieticket niet gevonden."
+  },
+  "evaluation.finding_missing": {
+    "en": "Evaluation finding not found on this ticket.",
+    "nl": "Evaluatiebevinding niet gevonden op dit ticket."
+  },
+  "evaluation.target_forbidden": {
+    "en": "The follow-up ticket is outside your read permissions.",
+    "nl": "Het opvolgticket valt buiten je leesrechten."
+  },
+  "evaluation.human_only": {
+    "en": "Only a human can review an evaluation finding.",
+    "nl": "Alleen een mens kan een evaluatiebevinding beoordelen."
+  },
+  "evaluation.archived": {
+    "en": "Restore the archived ticket before changing its evaluation.",
+    "nl": "Herstel het gearchiveerde ticket voordat je de evaluatie wijzigt."
+  },
+  "evaluation.locked": {
+    "en": "A human must unlock the ticket before an agent can record a finding.",
+    "nl": "Een mens moet het ticket ontgrendelen voordat een agent een bevinding kan vastleggen."
+  },
+  "evaluation.already_resolved": {
+    "en": "This finding already has a final decision.",
+    "nl": "Deze bevinding is al definitief beoordeeld."
+  },
+  "evaluation.missing_backlog": {
+    "en": "This project needs a backlog state that blocks execution before a follow-up can be created.",
+    "nl": "Dit project heeft een backlogstatus nodig die uitvoering blokkeert voordat een opvolgticket kan worden gemaakt."
+  },
+  "evaluation.request_reuse": {
+    "en": "This request ID already belongs to a different finding on this ticket.",
+    "nl": "Dit aanvraag-ID hoort al bij een andere bevinding op dit ticket."
+  },
+  "evaluation.invalid_target": {
+    "en": "Choose an existing, unarchived task other than the evaluation ticket.",
+    "nl": "Kies een bestaande, niet-gearchiveerde taak die verschilt van het evaluatieticket."
+  },
+  "evaluation.followup_origin": {
+    "en": "Follow-up to evaluation finding {ref}.",
+    "nl": "Opvolging van evaluatiebevinding {ref}."
+  },
+  "evaluation.followup_evidence": {
+    "en": "**Evidence**\n\n{evidence}",
+    "nl": "**Onderbouwing**\n\n{evidence}"
   },
   "queue.empty": {
     "en": "No ticket is ready for you. Check blockers and human handoffs. Leave the backlog unchanged.",

@@ -9,6 +9,8 @@ WHEN TO USE: Starting or resuming authorized work in Hegemone.
 4. Respect stand-down instructions. Start authorized work with `start_work` and the reviewed revision. To pause, use `pause_work` with a reason, owner and next step. Reread on conflict. Use individual state actions when necessary.
 5. Use `list_skills()` to discover focused guides and `get_skill(name="work-queue")` to read one.
 
+Before starting, check `freshness` in `get_work_context` even on an unchanged revision. After 14 days without a content change or human response, `review_recommended` signals that you should compare the request with newer decisions, current code and deliveries. Automated replies and status changes do not reset this interval. Proceed if the task is current. Record discrepancies and ask only when a decision is needed.
+
 ## Pitfalls and completion
 A notification or read-only inspection is not permission to work. Finish by reconciling ticket state and reading it back. See the other skills for planning, handoff and delivery.
 

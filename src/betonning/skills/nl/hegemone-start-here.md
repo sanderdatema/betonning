@@ -9,6 +9,8 @@ WANNEER TE GEBRUIKEN: Bij het starten of hervatten van toegestaan werk in Hegemo
 4. Respecteer stopinstructies. Start toegestaan werk met `start_work` en de gecontroleerde revisie. Gebruik voor een onderbreking `pause_work` met reden, eigenaar en vervolgactie. Lees bij een conflict opnieuw. Gebruik zo nodig de bestaande statusacties.
 5. Ontdek gerichte handleidingen met `list_skills()` en lees er een met `get_skill(name="work-queue")`.
 
+Controleer voor de start altijd `freshness` uit `get_work_context`, ook bij een ongewijzigde revisie. Vanaf 14 dagen zonder inhoudelijke wijziging of menselijke reactie geldt `review_recommended`. Vergelijk dan de opdracht met recentere besluiten, de huidige code en opleveringen. Een automatische reactie of statuswijziging ververst deze termijn niet. Ga door als de opdracht actueel is. Leg bij afwijkingen vast wat resteert en vraag alleen om een besluit als dat nodig is.
+
 ## Valkuilen en afronding
 Een melding of inzage geeft geen toestemming om werk te starten. Werk de ticketstatus bij en lees deze terug. De andere skills behandelen planning, overdracht en oplevering.
 

@@ -13,7 +13,7 @@ import time
 
 from .. import credential_policy
 from ..execution_errors import message
-from . import access, comments, guardrails, items, projects, users
+from . import access, comments, guardrails, items, model_usage as model_usage_repo, projects, users
 
 LEASE_SECONDS = 120
 MAX_TRANSPORT_ATTEMPTS = 3
@@ -313,8 +313,10 @@ def context(conn, request):
     attempts = [serialize_run(row) for row in conn.execute('SELECT * FROM execution_runs WHERE request_id=? ORDER BY fence', (request['id'],))]
     config = binding(conn,request['user_id'])
     rules = guardrails.delivery_context(conn, item['project_id'], item_id=item['id'])
+    advice = model_usage_repo.advice_for(conn, item['id'], users.handle_of(conn, request['user_id']))
     return {'execution': serialize(conn,request), 'attempts': attempts,
             'required_capabilities':json.loads(config['capabilities']) if config is not None else [],
+            'model_advice': advice, 'model_advice_revision': _hash(_json(advice)),
             'item': items.serialize(conn,item),
             **rules,
             'plan_md': item['plan_md'],
@@ -324,7 +326,10 @@ def context(conn, request):
 
 def serialize_run(run):
     return {key:run[key] for key in ('id','fence','owner','phase','external_task_id','external_run_id',
-                                    'claimed_at','started_at','lease_until','ended_at')} | {'evidence':json.loads(run['evidence'])}
+                                    'claimed_at','started_at','lease_until','ended_at')} | {
+        'evidence': json.loads(run['evidence']),
+        'model_decision': json.loads(run['model_decision']) if run['model_decision'] is not None else None,
+    }
 
 
 def serialize(conn, request):
@@ -395,7 +400,8 @@ def _owner(conn, request, user, nonce: str, fence: int, *, allow_ended=False, no
 
 
 def claim(conn, request, user, config, *, digest: str, profile: str, capabilities: list[str],
-          owner: str, nonce: str, external_task_id: str | None = None, now=None):
+          owner: str, nonce: str, external_task_id: str | None = None, model_choice=None,
+          model_advice_revision: str | None = None, now=None):
     now = time.time() if now is None else now
     observe_item(conn,request['item_id'],now=now)
     request = get(conn,request['id'])
@@ -414,14 +420,28 @@ def claim(conn, request, user, config, *, digest: str, profile: str, capabilitie
         run = _owner(conn,request,user,nonce,request['fence'],now=now)
         if run['owner'] != owner:
             raise ExecutionConflict('Another owner holds the claim')
+        if model_choice is not None and (
+            run['model_decision'] is None or json.loads(run['model_decision'])['choice'] != model_choice
+        ):
+            raise ExecutionConflict('Read the full current task and plan before claiming')
         return request
     if request['status'] != 'pending':
         raise ExecutionConflict('Execution is not ready to claim')
     if not nonce or len(nonce)>256:
         raise ExecutionDenied('Execution owner proof is required')
+    advice = model_usage_repo.advice_for(conn, item['id'], user['handle'])
+    if model_advice_revision is not None and model_advice_revision != _hash(_json(advice)):
+        raise ExecutionConflict('Read the full current task and plan before claiming')
+    decision = {
+        'recorded_at': now, 'advice': advice, 'advice_source': 'model_classes and item labels at claim',
+        'choice': model_choice, 'choice_source': 'executor claim' if model_choice is not None else None,
+    }
     fence = request['fence']+1
-    cur = conn.execute('INSERT INTO execution_runs(request_id,fence,owner,nonce_hash,phase,external_task_id,claimed_at,lease_until) VALUES(?,?,?,?,?,?,?,?)',
-                       (request['id'],fence,owner,_hash(nonce),'claimed',external_task_id,now,now+LEASE_SECONDS))
+    cur = conn.execute(
+        'INSERT INTO execution_runs(request_id,fence,owner,nonce_hash,phase,external_task_id,'
+        'claimed_at,lease_until,model_decision) VALUES(?,?,?,?,?,?,?,?,?)',
+        (request['id'],fence,owner,_hash(nonce),'claimed',external_task_id,now,now+LEASE_SECONDS,_json(decision)),
+    )
     updated = _update(conn,request,status='claimed',run_id=cur.lastrowid,fence=fence,revision=digest,
                       intent_event_id=intent_event(conn,item))
     _log(conn,updated,'claimed',actor_id=user['id'],fence=fence)
@@ -499,8 +519,16 @@ def block(conn, request, user, *, kind: str, reason: str, missing: list[str], re
                     resume_condition=resume_condition,question_id=question_id,retry_at=retry_at,now=now)
 
 
-def stop(conn, request, user, *, nonce: str, fence: int, now=None):
-    _owner(conn,request,user,nonce,fence,allow_ended=True)
+def stop(conn, request, user, *, nonce: str, fence: int, model_usage: dict | None = None, now=None):
+    run = _owner(conn,request,user,nonce,fence,allow_ended=True)
+    if model_usage is not None:
+        if run['model_usage'] is not None:
+            if not _same_usage(run['model_usage'], model_usage):
+                raise ExecutionConflict('Completion evidence cannot be changed after completion')
+        elif run['phase'] == 'completed':
+            raise ExecutionConflict('Completion evidence cannot be changed after completion')
+        else:
+            conn.execute('UPDATE execution_runs SET model_usage=? WHERE id=?', (_json(model_usage), run['id']))
     if request['status'] in ('completed','cancelled') or (request['status']=='blocked' and request['block_kind']!='recovery'):
         return request
     now = time.time() if now is None else now
@@ -538,14 +566,20 @@ def resume(conn, request, *, actor_id: int, reason: str, worker_stopped: bool, e
     return updated
 
 
+def _same_usage(stored, reported):
+    # Older reports lack keys added later. Treat absent and null metrics alike.
+    saved = None if stored is None else {k: v for k, v in json.loads(stored).items() if v is not None}
+    used = None if reported is None else {k: v for k, v in reported.items() if v is not None}
+    return saved == used
+
+
 def complete(conn, request, user, *, nonce: str, fence: int, evidence: list[dict], model_usage: dict | None = None, now=None):
     now = time.time() if now is None else now
     observe_item(conn,request['item_id'],now=now)
     request = get(conn,request['id'])
     if request['status']=='completed':
         run = _owner(conn,request,user,nonce,fence,allow_ended=True)
-        recorded_usage = json.loads(run['model_usage']) if run['model_usage'] is not None else None
-        if json.loads(run['evidence']) != evidence or recorded_usage != model_usage:
+        if json.loads(run['evidence']) != evidence or not _same_usage(run['model_usage'], model_usage):
             raise ExecutionConflict('Completion evidence cannot be changed after completion')
         return request
     _owner(conn,request,user,nonce,fence,now=now)

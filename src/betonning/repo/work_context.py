@@ -7,7 +7,7 @@ import json
 import sqlite3
 
 from .. import credential_policy
-from . import access, comments, decisions, execution, guardrails, item_reads, items, model_classes, relations, states, users
+from . import access, comments, decisions, execution, freshness, guardrails, item_reads, items, model_classes, model_usage, relations, states, users
 
 
 def _digest(value) -> str:
@@ -127,6 +127,10 @@ def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> 
         model_classes.hint_for(conn, item["id"], user["handle"]) if user["kind"] == "agent" else None
     )
     ref = detail["ref"]
+    if user["kind"] == "agent":
+        evidence = model_usage.latest_advice_evidence(conn, item["id"], ref, user["id"])
+        if evidence is not None:
+            assignment["model_advice_evidence"] = evidence
     context = {
         "item": {k: detail[k] for k in (
             "ref", "title", "description_md", "state", "content_revision", "labels", "priority",
@@ -148,7 +152,7 @@ def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> 
     identity = _digest([ref, user["id"], item["id"]])
     revision = ".".join(["v1", identity, *(_digest(data) for data in context.values())])
     return {"ref": ref, "revision": revision, "last_event_id": item_reads.last_event_id(conn, item["id"]),
-            "context": context}
+            "freshness": freshness.for_item(conn, item), "context": context}
 
 
 def changes(snapshot: dict, previous: str | None) -> dict:

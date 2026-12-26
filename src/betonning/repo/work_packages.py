@@ -17,6 +17,10 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def ticket_scope(item) -> dict:
+    return {field: item[field] for field in ("id", "title", "content_revision", "parent_id")}
+
+
 def _sequences(project, refs) -> list[int]:
     sequences = []
     for ref in refs:
@@ -47,7 +51,11 @@ def approve(
         raise InvalidPackage("All selection and exclusion refs must identify existing project tickets.")
 
     key = project["key"]
-    selection = [{**entry, "ref": f"{key}-{seq}"} for entry, seq in zip(selection, selected, strict=True)]
+    selected_ids = {row["seq"]: row["id"] for row in rows}
+    selection = [
+        {**entry, "ref": f"{key}-{seq}", "scope": ticket_scope(items.get_required(conn, selected_ids[seq]))}
+        for entry, seq in zip(selection, selected, strict=True)
+    ]
     cursor = conn.execute(
         """INSERT INTO work_packages
            (project_id, goal, selection, excluded_refs, exclusions, stop_conditions, valid_until, approved_by)
@@ -81,7 +89,7 @@ def _action(status, row, signal, pauses, *, user, can_work, links):
     }[status]
 
 
-def _progress(row, *, ref, signal, pauses, links, user, can_work, visible, allowed):
+def ticket_progress(row, *, ref, signal, pauses, links, user, can_work, visible, allowed):
     if row is None:
         return {"ref": ref, "state": None, "owner": None, "status": "missing", "open_check": None,
                 "blocker": None, "action": "review_missing_ticket"}
@@ -117,13 +125,17 @@ def _progress(row, *, ref, signal, pauses, links, user, can_work, visible, allow
             "blocker": blockers if any(blockers.values()) else None, "action": action}
 
 
-def resume(conn: sqlite3.Connection, project, package_id: int, user) -> dict | None:
-    package = conn.execute(
+def get(conn: sqlite3.Connection, project_id: int, package_id: int) -> sqlite3.Row | None:
+    return conn.execute(
         """SELECT w.*, u.handle AS approver FROM work_packages w
            LEFT JOIN users u ON u.id = w.approved_by
            WHERE w.project_id = ? AND w.id = ?""",
-        (project["id"], package_id),
+        (project_id, package_id),
     ).fetchone()
+
+
+def resume(conn: sqlite3.Connection, project, package_id: int, user) -> dict | None:
+    package = get(conn, project["id"], package_id)
     if package is None:
         return None
 
@@ -141,7 +153,7 @@ def resume(conn: sqlite3.Connection, project, package_id: int, user) -> dict | N
     for entry, seq in zip(selection, seqs, strict=True):
         row = by_seq.get(seq)
         item_id = row["id"] if row is not None else None
-        progress = _progress(
+        progress = ticket_progress(
             row, ref=entry["ref"], signal=signals.get(item_id), pauses=pauses.get(item_id),
             links=links.get(item_id, {}), user=user, can_work=can_work, visible=visible, allowed=allowed,
         )

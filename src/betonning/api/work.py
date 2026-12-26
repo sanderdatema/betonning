@@ -68,6 +68,9 @@ def _destination(conn, project_id, requested, group, preferred) -> str:
 
 def _confirmation(conn, item_id, updated) -> dict:
     return {"ref": updated["ref"], "state": updated["state"], "assignee": updated["assignee"],
+            "content_revision": updated["content_revision"],
+            "human_test_pending": updated["human_test_pending"],
+            "has_open_question": updated["has_open_question"],
             "last_event_id": item_reads.last_event_id(conn, item_id)}
 
 

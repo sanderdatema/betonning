@@ -269,6 +269,23 @@ context reached the worker. The host joins in-flight tools before acknowledging
 stop and independently verifies artifacts before reporting completion. A model's
 final text alone is insufficient.
 
+When choosing a model, pass the fetched `model_advice_revision` to the claim
+with any known `model_choice` fields. The claim records the advisory work class
+and model alongside the executor's choice and effort. Report measured
+`model_usage` when completing or acknowledging a stop. Omit unavailable
+measurements. For nested delegate reports, use stable IDs within the report
+and declare each parent's usage scope as `self` or `inclusive`; inclusive
+metrics already cover the corresponding descendant measurements.
+
+`GET /api/v1/items/{ref}/model-usage` compares the recorded decision, current
+mapping and report. Totals include measurements visible to the caller and
+indicate incomplete coverage. A human can tie a later human event on the same
+ticket to a completed result with a `PUT` to
+`/api/v1/items/{ref}/model-usage/runs/{run_id}/outcomes/{event_id}`. Supply a
+`kind` of `correction`, `reopening` or `regression` and a `rationale`. Nearby
+workflow events are shown as temporal associations. This evidence informs the
+next model choice without editing the work class.
+
 For Hermes, `stage_native` uses the existing Kanban CLI, a stable idempotency key
 and stdin for the full task body. It creates only a **blocked** card, never
 promotes/dispatches or changes toolsets. Reusing a blocked card does not refresh

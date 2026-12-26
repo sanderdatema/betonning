@@ -118,18 +118,22 @@ def test_tool_gate_fails_closed_without_echoing_provider_or_credential_data(clie
     assert 'synthetic-secret-canary' not in json.dumps(value)
 
 
-def test_host_verified_artifact_is_recorded_but_model_text_alone_does_not_complete(client,conn,configured,adapter,tmp_path):
+def test_host_verified_artifact_and_model_evidence_are_recorded(client,auth,conn,configured,adapter,tmp_path):
     work=configured
-    gate=guard(adapter,context(client,work))
+    gate=guard(adapter,context(client,work),model_choice={'model':'synthetic-model','effort':'low'})
     assert gate.before_tool('terminal',{}) is None
     assert context(client,work)['execution']['status']=='running'
     artifact=tmp_path/'result.txt'
     artifact.write_text('Synthetic verified artifact')
     digest=hashlib.sha256(artifact.read_bytes()).hexdigest()
-    result=gate.complete([{'kind':'artifact','reference':'result.txt','sha256':digest}])
+    result=gate.complete([{'kind':'artifact','reference':'result.txt','sha256':digest}],
+                         model_usage={'model':'synthetic-model','tool_calls':1})
     assert result['status']=='completed'
     assert result['run']['evidence'][0]['sha256']==hashlib.sha256(artifact.read_bytes()).hexdigest()
     assert conn.execute('SELECT COUNT(*) FROM execution_runs').fetchone()[0]==1
+    usage=client.get(f"/api/v1/items/{work['ref']}/model-usage",headers=auth).json()['runs'][0]
+    assert usage['model_decision']['choice']['model']=='synthetic-model'
+    assert usage['reported_usage']['tool_calls']==1
 
 
 def test_native_guard_requires_host_confirmation_that_full_context_was_delivered(client,conn,configured,adapter):

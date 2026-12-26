@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from .. import db
 from ..deps import current_human, current_user, get_db, require_project
-from ..repo import projects, work_packages
+from ..repo import projects, resumption, work_packages
 
 router = APIRouter(tags=["work-packages"])
 PackageId = Annotated[int, Path(ge=1, le=2**63 - 1)]
@@ -66,3 +66,21 @@ def resume_package(key: str, package_id: PackageId, conn=Depends(get_db), user=D
         if package is None:
             raise HTTPException(404, "Unknown work package.")
         return package
+
+
+@router.get("/projects/{key}/resume")
+def resume_work(
+    key: str,
+    package_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    since_revision: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+    conn=Depends(get_db),
+    user=Depends(current_user),
+) -> dict:
+    with db.transaction(conn, immediate=False):
+        project = require_project(conn, key)
+        result = resumption.brief(conn, project, user, package_id=package_id, limit=limit,
+                                  since_revision=since_revision)
+        if result is None:
+            raise HTTPException(404, "Unknown work package.")
+        return result

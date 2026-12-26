@@ -113,10 +113,21 @@ def llm_errors_as_502(
         raise HTTPException(status_code=502, detail=f"LLM-fout: {exc}") from exc
 
 
+def _is_impact_preview(request: Request) -> bool:
+    route = request.scope.get("route")
+    return (
+        request.method == "POST"
+        and getattr(route, "path", None) in (
+            "/projects/{key}/items/impact-preview",
+            "/api/v1/projects/{key}/items/impact-preview",
+        )
+    )
+
+
 def _enforce_policy(request, user, conn):
     scopes = credential_policy.scopes(user)
     method, path = request.method, request.url.path
-    read = method in ("GET", "HEAD", "OPTIONS")
+    read = method in ("GET", "HEAD", "OPTIONS") or _is_impact_preview(request)
     needed = (
         "read"
         if read or path in ("/api/v1/session", "/api/v1/logout", "/api/v1/media-cookie")
@@ -200,7 +211,7 @@ def _enforce_policy(request, user, conn):
 
 
 async def _enforce_archive_policy(request: Request, conn: sqlite3.Connection) -> None:
-    if request.method in ("GET", "HEAD", "OPTIONS"):
+    if request.method in ("GET", "HEAD", "OPTIONS") or _is_impact_preview(request):
         return
     params = request.path_params
     # These execution endpoints can only stop/expire owners or update run metadata.

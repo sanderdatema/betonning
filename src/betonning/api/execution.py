@@ -5,7 +5,7 @@ import hmac
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import credential_policy, db
 from ..api_error_codes import CATALOG
@@ -28,6 +28,17 @@ class BindingIn(Input):
     capabilities: list[Capability] = Field(default_factory=list, max_length=32)
 
 
+ModelName = Annotated[str, Field(min_length=1, max_length=200)]
+Effort = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class ModelChoice(Input):
+    model: ModelName | None = None
+    effort: Effort | None = None
+    advised_effort: Effort | None = Field(default=None, description='Effort recommendation received by the executor.')
+    deviation_reason: str | None = Field(default=None, min_length=1, max_length=2000)
+
+
 class ClaimIn(Input):
     context_digest: Digest
     profile: Profile
@@ -35,6 +46,8 @@ class ClaimIn(Input):
     task_read: Literal[True]
     owner: str = Field(min_length=1, max_length=120)
     external_task_id: str | None = Field(default=None, max_length=300)
+    model_choice: ModelChoice | None = None
+    model_advice_revision: Digest | None = Field(default=None, description='Advice revision from the decision context.')
 
 
 class FenceIn(Input):
@@ -62,17 +75,69 @@ class Evidence(Input):
     sha256: Digest | None = None
 
 
-class ModelUsage(Input):
-    model: str | None = Field(default=None, min_length=1, max_length=200)
-    effort: str | None = Field(default=None, min_length=1, max_length=100)
+class UsageMetrics(Input):
+    model: ModelName | None = None
+    effort: Effort | None = None
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    active_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    tool_calls: int | None = Field(default=None, ge=0)
+    retries: int | None = Field(default=None, ge=0)
+    escalations: int | None = Field(default=None, ge=0)
+    usage_scope: Literal['self', 'inclusive'] | None = Field(
+        default=None, description='Whether reported metrics include this run alone or also all its descendants.',
+    )
+
+
+SubrunID = Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$')]
+
+
+class DelegatedUsage(UsageMetrics):
+    id: SubrunID
+    parent_id: SubrunID | None = Field(default=None, description='Parent within this report. Omit for the main run.')
+    deviation_reason: str | None = Field(default=None, min_length=1, max_length=2000)
+
+
+class ModelUsage(UsageMetrics):
+    deviation_reason: str | None = Field(default=None, min_length=1, max_length=2000)
+    delegated_runs: list[DelegatedUsage] | None = Field(
+        default=None, max_length=50,
+        description='Usage for delegated work within this execution. Each ID identifies one run within the report.',
+    )
+
+    @model_validator(mode='after')
+    def validate_delegation(self):
+        parents = {}
+        for run in self.delegated_runs or []:
+            if run.id in parents:
+                raise ValueError('Delegated run IDs must be unique within the report')
+            parents[run.id] = run
+        if parents and self.usage_scope is None:
+            raise ValueError('Declare the usage scope when reporting delegated runs')
+        for run in self.delegated_runs or []:
+            if run.parent_id is not None and run.parent_id not in parents:
+                raise ValueError('A delegated run parent must be in the same report')
+            if run.parent_id is not None and parents[run.parent_id].usage_scope is None:
+                raise ValueError('Declare the usage scope for each parent run')
+        for run in self.delegated_runs or []:
+            visited = {run.id}
+            ancestor = run.parent_id
+            while ancestor is not None:
+                if ancestor in visited:
+                    raise ValueError('A delegated run cannot be its own ancestor')
+                visited.add(ancestor)
+                ancestor = parents[ancestor].parent_id
+        return self
 
 
 class CompleteIn(FenceIn):
     model_usage: ModelUsage | None = None
     evidence: list[Evidence] = Field(min_length=1, max_length=20)
+
+
+class StopIn(FenceIn):
+    model_usage: ModelUsage | None = None
 
 
 class ResumeIn(Input):
@@ -187,7 +252,9 @@ def get_context(ref: str, execution_id: str, conn=Depends(get_db), user=Depends(
 def claim(ref: str, execution_id: str, body: ClaimIn, request: Request, conn=Depends(get_db), user=Depends(current_user)):
     return _mutate(conn,user,request,ref,execution_id,lambda target,actor,config,nonce: repo.claim(
         conn,target,actor,config,digest=body.context_digest,profile=body.profile,
-        capabilities=body.capabilities_checked,owner=body.owner,nonce=nonce,external_task_id=body.external_task_id))
+        capabilities=body.capabilities_checked,owner=body.owner,nonce=nonce,external_task_id=body.external_task_id,
+        model_choice=body.model_choice.model_dump() if body.model_choice is not None else None,
+        model_advice_revision=body.model_advice_revision))
 
 
 @router.post('/items/{ref}/executions/{execution_id}/start')
@@ -211,9 +278,10 @@ def block(ref: str, execution_id: str, body: BlockIn, request: Request, conn=Dep
 
 
 @router.post('/items/{ref}/executions/{execution_id}/stop')
-def stop(ref: str, execution_id: str, body: FenceIn, request: Request, conn=Depends(get_db), user=Depends(current_user)):
+def stop(ref: str, execution_id: str, body: StopIn, request: Request, conn=Depends(get_db), user=Depends(current_user)):
     return _mutate(conn,user,request,ref,execution_id,lambda target,actor,config,nonce: repo.stop(
-        conn,target,actor,nonce=nonce,fence=body.fence))
+        conn,target,actor,nonce=nonce,fence=body.fence,
+        model_usage=body.model_usage.model_dump() if body.model_usage is not None else None))
 
 
 @router.post('/items/{ref}/executions/{execution_id}/complete')

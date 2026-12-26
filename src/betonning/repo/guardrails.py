@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from ..outbound import outbound
@@ -303,7 +304,19 @@ def matching_tasks(conn: sqlite3.Connection, project_id: int, *, rule_id: int | 
 
 def _delivery_rules(
     conn: sqlite3.Connection, project_id: int, item_id: int | None,
+    *, draft_labels: tuple[str, ...] | None = None, limit: int = -1,
 ) -> list[dict]:
+    scope_sql = _scope_matches("?")
+    scope_value = item_id
+    if draft_labels is not None:
+        scope_sql = """(i.guardrail_scope_kind = 'project'
+            OR (i.guardrail_scope_kind = 'labels' AND EXISTS (
+                SELECT 1 FROM item_guardrail_labels g
+                JOIN labels l ON l.id = g.label_id AND l.project_id = i.project_id
+                JOIN json_each(?) draft ON l.name = draft.value COLLATE NOCASE
+                WHERE g.item_id = i.id
+            )))"""
+        scope_value = json.dumps(draft_labels)
     rows = conn.execute(
         f"""SELECT i.id, p.key || '-' || i.seq AS ref, i.title, i.guardrail_md,
                    i.guardrail_scope_kind AS scope_kind,
@@ -313,9 +326,10 @@ def _delivery_rules(
             WHERE i.project_id = ?
               AND {items_repo.LIVE_PROJECT}
               AND {items_repo.guardrail_active_sql("i")}
-              AND {_scope_matches("?")}
-            ORDER BY i.guardrail_scope_kind DESC, i.guardrail_set_at, i.id""",
-        (project_id, item_id),
+              AND {scope_sql}
+            ORDER BY i.guardrail_scope_kind DESC, i.guardrail_set_at, i.id
+            LIMIT ?""",
+        (project_id, scope_value, limit),
     ).fetchall()
     return [
         {
@@ -333,6 +347,13 @@ def _delivery_rules(
 def project_wide(conn: sqlite3.Connection, project_id: int) -> list[dict]:
     """Return all active project-wide rules."""
     return _delivery_rules(conn, project_id, None)
+
+
+def for_draft(
+    conn: sqlite3.Connection, project_id: int, labels: tuple[str, ...], *, limit: int,
+) -> list[dict]:
+    """Resolve active binding rules from a draft's explicit project labels."""
+    return _delivery_rules(conn, project_id, None, draft_labels=labels, limit=limit)
 
 
 def delivery_context(

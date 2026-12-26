@@ -443,6 +443,20 @@ Antwoord ALLEEN met valide JSON, zonder codeblokken of uitleg eromheen."""
 )
 
 
+FEEDBACK_REPLY_SYSTEM_PROMPT = (
+    """Je bent de triage-bot voor Betonning. Dit is productfeedback die nog in
+de backlog staat. Beantwoord alleen een directe vraag of een verzoek om advies
+aan jou in de nieuwste reactie. Leg uit wat uit de beschikbare context blijkt en
+benoem onzekerheden. Geef geen werkopdracht, stel geen vervolgvraag en beloof
+geen uitvoering of wijziging van het item. Schrijf namen zonder letterlijke @.
+
+Antwoord alleen met valide JSON. Gebruik {"action":"answer","comment":"..."}
+voor een inhoudelijk antwoord in de ingestelde uitvoertaal of
+{"action":"noop","comment":""} als er geen directe vraag of adviesverzoek is."""
+    + llm_mod.UNTRUSTED_INPUT_RULE
+)
+
+
 def _thread_text(comments: list[dict]) -> str:
     """De reactie-thread als tekst, per comment én in totaal begrensd (BETON-387)."""
     if not comments:
@@ -463,6 +477,8 @@ def build_comment_eval_messages(
     comments: list[dict],
     new_comment: dict,
     images: list[dict] | None = None,
+    *,
+    reply_only: bool = False,
 ) -> list[dict]:
     """Bouw de chat-messages voor comment-evaluatie (pure functie, testbaar).
 
@@ -496,7 +512,9 @@ def build_comment_eval_messages(
         f"{hint}"
     )
     return [
-        {"role": "system", "content": llm_mod.localized_system_prompt(COMMENT_EVAL_SYSTEM_PROMPT)},
+        {"role": "system", "content": llm_mod.localized_system_prompt(
+            FEEDBACK_REPLY_SYSTEM_PROMPT if reply_only else COMMENT_EVAL_SYSTEM_PROMPT
+        )},
         {"role": "user", "content": llm_mod.user_content(user, images)},
     ]
 
@@ -524,6 +542,8 @@ def apply_comment_eval(
     if not items_repo.is_task(item):
         return
     with db_module.transaction(conn):
+        if feedback.pending(conn, item["id"]):
+            return
         # BETON-282: een reactie op één specifieke comment is gericht aan de
         # auteur daarvan — niet aan de assignee (die kreeg 'm hiervoor blind, en
         # las er "reageer" in). De auteur is per definitie een prior participant,
@@ -823,6 +843,7 @@ def _post_triage_comment(
     kind: str = "comment",
     options: list[str] | None = None,
     keep_human_choice: bool = False,
+    observe_execution: bool = True,
 ) -> None:
     """Plaats een triage-comment en notificeer alléén wie hij aanspreekt (BETON-282).
 
@@ -870,15 +891,15 @@ def _post_triage_comment(
     # Bij een vraag is deze marker tegelijk het nulpunt voor de terugkoppeling
     # (BETON-389): pas een `answered_at` NÁ dit moment maakt de vraag weer vers.
     events_repo._touch(conn, "comments", "evaluated_at", row["id"])
-    webhooks.record_and_fanout(
+    event = events_repo.record(
         conn,
         type="comment.created",
         item_id=item["id"],
         actor_id=actor_id,
         payload={"comment_id": row["id"]},
-        mentions=addressed_to,
-        directed=True,
+        observe_execution=observe_execution,
     )
+    webhooks.fanout(conn, event=event, mentions=addressed_to, directed=True)
 
 
 # --- Verrijking via comments (BETON-163) -----------------------------------
@@ -956,6 +977,7 @@ def post_triage_comment(
     *,
     kind: str = "comment",
     options: list[str] | None = None,
+    observe_execution: bool = True,
 ) -> None:
     """Publiek alias voor het plaatsen van een triage-comment (BETON-163).
 
@@ -963,7 +985,8 @@ def post_triage_comment(
     parent-close-suggestie (BETON-303) en de stale-vraag (BETON-375). Beheert
     GEEN transactie — de caller wrapt zelf (mirror van apply_comment_eval)."""
     _post_triage_comment(
-        conn, item, body, actor_id, addressed_to=addressed_to, kind=kind, options=options
+        conn, item, body, actor_id, addressed_to=addressed_to, kind=kind, options=options,
+        observe_execution=observe_execution,
     )
 
 
@@ -988,6 +1011,8 @@ def apply_re_enrich(
     else:
         body = format_enrich_proposal(result.description)
     with db_module.transaction(conn):
+        if feedback.pending(conn, item["id"]):
+            return
         _post_triage_comment(conn, item, body, actor_id)
         events_repo._touch(conn, "comments", "evaluated_at", trigger_comment_id)
 

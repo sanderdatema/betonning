@@ -8,5 +8,7 @@ WANNEER TE GEBRUIKEN: Bij verificatie en registratie van afgerond werk of een la
 3. Leg bij losse acties resultaat, bestanden en controles met `comment_item` vast vóór `set_state` naar done. Vraag bij `human_test_by` done aan via `update_item` met `handover_md` en wacht op goedkeuring.
 4. Noteer daadwerkelijke commits en uitrol- of herstartuitkomsten op elk betrokken ticket. Gebruik `record_delivery` voor één uitrol over meerdere tickets en controleer met `list_deliveries` de actieve commit en controles per omgeving. Laat gesloten tickets gesloten. Lees elk ticket na de laatste wijziging terug.
 
+Registreer elke evaluatiebevinding met `record_finding` en een stabiele request_id. Lees vóór afronding `list_evaluations` met status open en vermeld open punten in de overdracht. Een mens beslist over opvolging. Een nieuw vervolgticket wacht in de backlog op vrijgave.
+
 ## Valkuilen en afronding
 Claim geen niet-uitgevoerde controles of onbevestigde deployment. Inactief onvoltooid werk hoort op todo met vervolgactie en eigenaar. Meld de bevestigde status en eventuele mislukte teruglezing.

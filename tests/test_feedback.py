@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -148,6 +150,172 @@ def test_triage_ignores_feedback_until_release(client, feedback, conn, auth):
     client.patch("/api/v1/items/SOS-1", headers=auth, json={"state": "todo"}).raise_for_status()
     conn.execute("UPDATE items SET updated_at='2001-01-01' WHERE id=?", (item["id"],))
     assert item["id"] in triage_worker.find_untriaged(conn, debounce_seconds=0, limit=10)
+
+
+@pytest.fixture
+def backlog_feedback(client, feedback, conn):
+    from betonning.repo import items, projects
+
+    _, headers = feedback
+    assert submit(client, headers, report()).status_code == 200
+    item = items.get_by_ref(conn, "SOS-1")
+    projects.set_triage_enabled(conn, item["project_id"], True)
+    triage, _ = users.create(conn, handle="triage", display_name="Triage")
+    conn.execute("UPDATE items SET updated_at='2001-01-01' WHERE id=?", (item["id"],))
+    return item, triage["id"]
+
+
+def _feedback_comment(client, conn, auth, body):
+    response = client.post("/api/v1/items/SOS-1/comments", headers=auth, json={"body_md": body})
+    response.raise_for_status()
+    comment_id = response.json()["id"]
+    conn.execute("UPDATE comments SET created_at='2001-01-01' WHERE id=?", (comment_id,))
+    return comment_id
+
+
+def test_backlog_feedback_answers_human_request_once(client, feedback, backlog_feedback, conn, db_path, auth):
+    from betonning import triage_worker
+
+    _, triage_id = backlog_feedback
+    _, reporter_headers = feedback
+    _feedback_comment(client, conn, auth, "I also saw this issue.")
+    _feedback_comment(client, conn, auth, "Should we ask @triage-bot?")
+    _feedback_comment(client, conn, reporter_headers, "@triage Can we filter by label?")
+    request_id = _feedback_comment(client, conn, auth, "@TRIAGE Can we filter by label?")
+    calls = []
+
+    class Model:
+        def complete(self, messages):
+            calls.append(messages)
+            return json.dumps({"action": "answer", "comment": "The report says that filter is missing."})
+
+    for _ in range(2):
+        triage_worker._run_batch(db_path, Model(), None, triage_id, 0, 10)
+
+    assert len(calls) == 1
+    assert "productfeedback" in calls[0][0]["content"]
+    item = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert item["state"] == "backlog" and not item["assignee"]
+    assert set(item["labels"]) == {"agent-feedback", "usability"}
+    replies = [row for row in item["comments"] if row["author"] == "triage"]
+    assert [(row["kind"], row["body_md"]) for row in replies] == [
+        ("comment", "The report says that filter is missing.")
+    ]
+    assert conn.execute("SELECT evaluated_at FROM comments WHERE id=?", (request_id,)).fetchone()[0]
+    assert conn.execute("SELECT count(*) FROM execution_requests").fetchone()[0] == 0
+
+
+def test_backlog_feedback_concurrent_evaluations_publish_once(
+    client, backlog_feedback, conn, db_path, auth,
+):
+    from contextlib import closing
+
+    from betonning import db, triage_worker
+    from betonning.repo import comments
+
+    item, triage_id = backlog_feedback
+    request_id = _feedback_comment(client, conn, auth, "@triage What is missing?")
+    concurrent_calls = Barrier(2, timeout=5)
+
+    class Model:
+        def complete(self, messages):
+            concurrent_calls.wait()
+            return json.dumps({"action": "answer", "comment": "The label filter."})
+
+    def evaluate(_):
+        with closing(db.connect(db_path)) as worker_conn:
+            triage_worker.evaluate_comment_once(worker_conn, request_id, Model(), triage_user_id=triage_id)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(evaluate, range(2)))
+    replies = [row for row in comments.list_for_item(conn, item["id"]) if row["author_id"] == triage_id]
+    assert len(replies) == 1
+
+
+def test_backlog_feedback_retries_a_rolled_back_reply(
+    client, backlog_feedback, conn, db_path, auth, monkeypatch,
+):
+    from betonning import triage_worker, webhooks
+    from betonning.repo import comments
+
+    item, triage_id = backlog_feedback
+    request_id = _feedback_comment(client, conn, auth, "@triage What is missing?")
+
+    class Model:
+        def complete(self, messages):
+            return json.dumps({"action": "answer", "comment": "The label filter."})
+
+    def fail_fanout(*args, **kwargs):
+        raise RuntimeError("Simulated write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(webhooks, "fanout", fail_fanout)
+        triage_worker._run_batch(db_path, Model(), None, triage_id, 0, 10)
+    assert comments.get(conn, request_id)["evaluated_at"] is None
+    assert comments.get(conn, request_id)["eval_attempts"] == 1
+    assert len(comments.list_for_item(conn, item["id"])) == 1
+
+    triage_worker._run_batch(db_path, Model(), None, triage_id, 0, 10)
+    assert comments.get(conn, request_id)["evaluated_at"] is not None
+    replies = [row for row in comments.list_for_item(conn, item["id"]) if row["author_id"] == triage_id]
+    assert len(replies) == 1
+
+
+@pytest.mark.parametrize("action", ["assign_claude", "clarify"])
+def test_backlog_feedback_discards_other_actions(client, backlog_feedback, conn, db_path, auth, action):
+    from betonning import triage_worker
+
+    _, triage_id = backlog_feedback
+    _feedback_comment(client, conn, auth, "@triage What is missing?")
+
+    class Model:
+        def complete(self, messages):
+            return json.dumps({"action": action, "comment": "Fixture response."})
+
+    triage_worker._run_batch(db_path, Model(), None, triage_id, 0, 10)
+    item = client.get("/api/v1/items/SOS-1", headers=auth).json()
+    assert item["state"] == "backlog" and not item["assignee"]
+    assert [row["author"] for row in item["comments"]] == ["person"]
+
+
+@pytest.mark.parametrize("guard", [
+    "lock", "open_question", "opt_out", "project_archive", "permission", "state",
+])
+def test_backlog_feedback_rechecks_before_posting(
+    client, backlog_feedback, conn, db_path, auth, guard,
+):
+    from betonning import triage_worker
+    from betonning.repo import comments, items, projects, states
+
+    item, triage_id = backlog_feedback
+    comment_id = _feedback_comment(client, conn, auth, "@triage Can we filter by label?")
+    person = users.get_by_handle(conn, "person")
+    calls = []
+
+    class Model:
+        def complete(self, messages):
+            calls.append(messages)
+            if guard == "lock":
+                items.lock(conn, item["id"])
+            elif guard == "open_question":
+                comments.create(conn, item_id=item["id"], author_id=person["id"],
+                                kind="question", body_md="What worked before?")
+            elif guard == "opt_out":
+                projects.set_triage_enabled(conn, item["project_id"], False)
+            elif guard == "project_archive":
+                projects.archive(conn, item["project_id"])
+            elif guard == "state":
+                todo = states.get_by_name(conn, item["project_id"], "todo")
+                items.update(conn, item["id"], {"state_id": todo["id"]})
+            else:
+                users.admin_update(conn, person["id"], {"api_key_projects": ["DEMO"]})
+            return json.dumps({"action": "answer", "comment": "Fixture response."})
+
+    triage_worker._run_batch(db_path, Model(), None, triage_id, 0, 10)
+    assert len(calls) == 1
+    assert not any(row["author_id"] == triage_id for row in comments.list_for_item(conn, item["id"]))
+    if guard != "open_question":
+        assert comments.get(conn, comment_id)["evaluated_at"] is None
 
 
 def test_reports_count_unique_agents_and_projects_without_names(client, feedback, conn, auth):

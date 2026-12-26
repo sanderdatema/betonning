@@ -2,10 +2,14 @@
 import asyncio
 import json
 
-from betonning import mcp_server
+import httpx
+from fastapi.testclient import TestClient
+
+from betonning import db, mcp_server
 from betonning.repo import guardrails, model_classes, users
+from betonning.server import create_app
 from conftest import _create
-from test_mcp_server import agent_env as agent_env
+from test_mcp_server import INITIALIZE, MCP_HEADERS, agent_env as agent_env
 
 
 def test_queue_recomputes_fan_in_without_loading_all_ticket_text(agent_env):
@@ -27,6 +31,7 @@ def test_queue_recomputes_fan_in_without_loading_all_ticket_text(agent_env):
     result = run(mcp_server.get_next_item("SOS"))
     assert result["item"]["ref"] == refs[6] and result["reason"]
     assert result["item"]["plan_md"] == "Combine findings."
+    assert result["item"]["freshness"]["last_content_change_at"]
     assert all(r["state"] == "done" for r in result["item"]["relations_detail"]["blocked_by"])
     assert run(mcp_server.get_item(refs[6]))["state"] == "todo"
     run(mcp_server.set_state(refs[6], "done"))
@@ -95,3 +100,173 @@ def test_mcp_queue_limit_and_open_question(agent_env):
     assert run(mcp_server.get_work_queue("SOS"))["waiting_for_human"] == [
         {"ref": first, "reason": "question"}
     ]
+
+
+def _apply_queue_changes(previous, delta):
+    ready = {item["ref"]: item for item in previous["ready"]}
+    for ref in delta["removed"]:
+        del ready[ref]
+    for item in delta["added"] + delta["changed"]:
+        ready[item["ref"]] = item
+    assert set(ready) == set(delta["order"])
+    metadata = {k: v for k, v in delta.items() if k not in {"added", "changed", "removed", "order"}}
+    return {**metadata, "status": "full", "ready": [ready[ref] for ref in delta["order"]]}
+
+
+def test_queue_revisions_reconstruct_order_and_selection_boundary(client, auth, project):
+    url = f"/api/v1/projects/{project}/work-queue"
+    first, second, third = [
+        _create(client, auth, project, title=title, state="todo", priority="high",
+                plan_md="## Sample plan").raise_for_status().json()["ref"]
+        for title in ("First", "Second", "Third")
+    ]
+
+    def read(**params):
+        return client.get(url, headers=auth, params={"detail": "compact", "limit": 2, **params}).raise_for_status().json()
+
+    baseline = read()
+    assert baseline["status"] == "full"
+    assert [r["ref"] for r in baseline["ready"]] == [first, second]
+    assert baseline["ready"][0] == {"ref": first, "title": "First", "priority": "high"}
+    assert read(detail="execution")["ready"][0]["has_plan"]
+    assert read(detail="full")["ready"][0]["plan_md"] == "## Sample plan"
+    assert read(limit=1, previous_revision=baseline["revision"])["status"] == "full"
+    assert read(detail="execution", previous_revision=baseline["revision"])["status"] == "full"
+    assert read(previous_revision="unknown")["status"] == "full"
+
+    unchanged = read(previous_revision=baseline["revision"])
+    assert unchanged["status"] == "unchanged"
+    assert unchanged["added"] == unchanged["changed"] == unchanged["removed"] == []
+    assert _apply_queue_changes(baseline, unchanged) == baseline
+
+    client.post(f"/api/v1/items/{first}/relations", headers=auth,
+                json={"type": "prefer_after", "target": second, "reason": "Shared component"}).raise_for_status()
+    reordered = read(previous_revision=baseline["revision"])
+    assert reordered["status"] == "changed"
+    assert reordered["added"] == reordered["changed"] == reordered["removed"] == []
+    assert reordered["order"] == [second, first]
+    reordered_full = read()
+    assert _apply_queue_changes(baseline, reordered) == reordered_full
+
+    client.patch(f"/api/v1/items/{first}", headers=auth, json={"title": "Edited"}).raise_for_status()
+    client.patch(f"/api/v1/items/{second}", headers=auth, json={"state": "done"}).raise_for_status()
+    delta = read(previous_revision=reordered["revision"])
+    assert [r["ref"] for r in delta["added"]] == [third]
+    assert [r["ref"] for r in delta["changed"]] == [first]
+    assert delta["removed"] == [second]
+    assert delta["ready_count"] == 2
+    assert _apply_queue_changes(reordered_full, delta) == read()
+
+
+def test_queue_deltas_keep_current_stop_conditions(client, auth, conn, project):
+    base = f"/api/v1/projects/{project}"
+    client.post(f"{base}/labels", headers=auth, json={"name": "Interface"}).raise_for_status()
+    paused = _create(client, auth, project, title="Pause", state="todo", labels=["Interface"]).json()["ref"]
+    tester = _create(client, auth, project, title="Review", state="todo", human_test_by="person").json()["ref"]
+    blocked = _create(client, auth, project, title="Blocked", state="todo").json()["ref"]
+    _, key = users.create(conn, handle="worker", display_name="Worker", agent_type="coding")
+    worker = {"Authorization": f"Bearer {key}"}
+
+    def read(**params):
+        return client.get(f"{base}/work-queue", headers=worker,
+                          params={"detail": "compact", **params}).raise_for_status().json()
+
+    baseline = read()
+    assert baseline["human_test_required"] == [tester]
+    client.post(f"{base}/decisions", headers=auth, json={
+        "kind": "pause", "source": "Planning review", "reason": "Wait for review",
+        "scope": {"kind": "label", "label": "Interface"}, "resume_condition": "Proposal approved",
+    }).raise_for_status()
+    client.patch(f"/api/v1/items/{tester}", headers=worker,
+                 json={"state": "done", "handover_md": "Review the output."}).raise_for_status()
+    client.post(f"/api/v1/items/{blocked}/relations", headers=auth,
+                json={"type": "blocked_by", "target": paused}).raise_for_status()
+
+    changed = read(previous_revision=baseline["revision"])
+    current = read()
+    assert changed["status"] == "changed"
+    assert _apply_queue_changes(baseline, changed) == current
+    unchanged = read(previous_revision=changed["revision"])
+    assert unchanged["status"] == "unchanged"
+    assert unchanged["paused"][0]["ref"] == paused
+    assert unchanged["waiting_for_human"] == [{"ref": tester, "reason": "human_test"}]
+    assert unchanged["blocked"] == [{"ref": blocked, "waiting_for": [paused]}]
+    assert unchanged["paused_count"] == unchanged["waiting_for_human_count"] == unchanged["blocked_count"] == 1
+    assert unchanged["reason"] and unchanged["order"] == []
+    assert _apply_queue_changes(current, unchanged) == current
+
+
+def test_queue_revisions_fall_back_after_access_changes(client, auth, conn, project):
+    client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).raise_for_status()
+    blocker = _create(client, auth, "OTHER", state="todo").json()["ref"]
+    own = _create(client, auth, project, state="todo").json()["ref"]
+    client.post(f"/api/v1/items/{own}/relations", headers=auth,
+                json={"type": "blocked_by", "target": blocker}).raise_for_status()
+    actor, key = users.create(conn, handle="worker", display_name="Worker", agent_type="coding")
+    headers = {"Authorization": f"Bearer {key}"}
+    url = f"/api/v1/projects/{project}/work-queue"
+
+    def read(who=headers, **params):
+        return client.get(url, headers=who, params={"detail": "execution", **params}).raise_for_status().json()
+
+    before = read()
+    assert before["blocked"] == [{"ref": own, "waiting_for": [blocker]}]
+    assert read(auth, previous_revision=before["revision"])["status"] == "full"
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    after = read(previous_revision=before["revision"])
+    assert after["status"] == "full"
+    assert after["blocked"] == [{"ref": own, "waiting_for": [], "restricted_blocker": True}]
+    delta = read(previous_revision=after["revision"])
+    assert delta["status"] == "unchanged" and blocker not in json.dumps(delta)
+    users.admin_update(conn, actor["id"], {"api_key_scopes": ["read"]})
+    assert read(previous_revision=after["revision"])["status"] == "full"
+    users.admin_update(conn, actor["id"], {"api_key_projects": ["OTHER"]})
+    assert client.get(url, headers=headers, params={"previous_revision": after["revision"]}).status_code == 403
+
+
+def test_http_mcp_queue_unchanged_response_is_smaller_and_scoped(tmp_path, monkeypatch):
+    path = tmp_path / "queue.db"
+    conn = db.init_db(path)
+    _, human_key = users.create(conn, handle="person", display_name="Person", kind="human")
+    agent, agent_key = users.create(conn, handle="worker", display_name="Worker")
+    users.admin_update(conn, agent["id"], {"api_key_projects": ["SOS"]})
+    conn.close()
+    app = create_app(path, enable_dispatcher=False, enable_mcp=True, enable_api_limits=False)
+    monkeypatch.setattr(mcp_server, "_client", lambda key: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test",
+        headers={"Authorization": f"Bearer {key}"},
+    ))
+    auth = {"Authorization": f"Bearer {human_key}"}
+    headers = {**MCP_HEADERS, "Authorization": f"Bearer {agent_key}"}
+    with TestClient(app) as client:
+        for key in ("SOS", "OTHER"):
+            client.post("/api/v1/projects", headers=auth, json={"key": key, "name": key}).raise_for_status()
+        blocker = _create(client, auth, "OTHER", state="todo").json()["ref"]
+        blocked = _create(client, auth, "SOS", state="todo").json()["ref"]
+        client.post(f"/api/v1/items/{blocked}/relations", headers=auth,
+                    json={"type": "blocked_by", "target": blocker}).raise_for_status()
+        for number in range(4):
+            _create(client, auth, "SOS", title=f"Task with descriptive title {number}", state="todo").raise_for_status()
+        handshake = client.post("/mcp/", json=INITIALIZE, headers=headers).raise_for_status()
+        headers["Mcp-Session-Id"] = handshake.headers["mcp-session-id"]
+        client.post("/mcp/", headers=headers,
+                    json={"jsonrpc": "2.0", "method": "notifications/initialized"}).raise_for_status()
+
+        def read(request_id, **params):
+            response = client.post("/mcp/", headers=headers, json={
+                "jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+                "params": {"name": "get_work_queue", "arguments": {
+                    "project": "SOS", "detail": "execution", **params,
+                }},
+            }).raise_for_status()
+            result = json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
+            assert not result["result"].get("isError")
+            return response.content, json.loads(result["result"]["content"][0]["text"])
+
+        full_response, baseline = read(2)
+        delta_response, delta = read(3, previous_revision=baseline["revision"])
+        assert len(delta_response) < len(full_response)
+        assert blocker.encode() not in full_response and blocker.encode() not in delta_response
+        assert delta["status"] == "unchanged"
+        assert delta["blocked"] == [{"ref": blocked, "waiting_for": [], "restricted_blocker": True}]
+        assert _apply_queue_changes(baseline, delta) == baseline

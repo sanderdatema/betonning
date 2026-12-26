@@ -11,6 +11,15 @@ def latest(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def latest_verified(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT * FROM work_completions c WHERE c.item_id=?
+           AND EXISTS (SELECT 1 FROM json_each(c.request_json, '$.checks') AS check_entry
+                       WHERE json_extract(check_entry.value, '$.outcome')='passed')
+           ORDER BY c.id DESC LIMIT 1""", (item_id,),
+    ).fetchone()
+
+
 def by_key(
     conn: sqlite3.Connection, item_id: int, actor_id: int, key: str
 ) -> sqlite3.Row | None:

@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from ..api_error_codes import CATALOG
 from ..deps import current_human, current_user, get_db, require_item, require_project
@@ -480,8 +480,11 @@ def delete_milestone(
 @router.get("/projects/{key}/work-queue")
 def project_work_queue(
     key: str,
+    request: Request,
     limit: int = Query(default=20, ge=1, le=100),
     next_only: bool = False,
+    detail: work_queue.QueueDetail | None = None,
+    previous_revision: str | None = None,
     conn: sqlite3.Connection = Depends(get_db),
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
@@ -489,7 +492,10 @@ def project_work_queue(
     conn.execute("SAVEPOINT queue_read")
     try:
         project = require_project(conn, key)
-        return work_queue.work_queue(conn, project, user, limit=limit, next_only=next_only)
+        return work_queue.work_queue(
+            conn, project, user, limit=limit, next_only=next_only, detail=detail,
+            previous_revision=previous_revision, installation=request.app.state.db_path,
+        )
     finally:
         conn.execute("RELEASE queue_read")
 

@@ -783,6 +783,14 @@
     "en": "Completion evidence cannot be changed after completion",
     "nl": "Opleverbewijs kan na afronding niet worden gewijzigd"
   },
+  "model_usage_outcome_source": {
+    "en": "Use a completed run and a later human event on the same ticket",
+    "nl": "Gebruik een afgeronde uitvoering en een latere menselijke gebeurtenis op hetzelfde ticket"
+  },
+  "model_usage_outcome_conflict": {
+    "en": "This event already has a recorded attribution",
+    "nl": "Voor deze gebeurtenis is al een toeschrijving vastgelegd"
+  },
   "execution_completion_required": {
     "en": "Only a live running execution can declare completion with evidence",
     "nl": "Alleen een actieve lopende uitvoering kan met bewijs worden afgerond"

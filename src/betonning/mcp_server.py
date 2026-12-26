@@ -514,10 +514,18 @@ async def _set_state(ref: str, state: str, ctx: Context | None = None) -> dict:
         )
 
 
-async def set_state(ref: str, state: str, ctx: Context | None = None) -> dict:
+async def set_state(
+    ref: str, state: str, ctx: Context | None = None, *, compact: bool = False,
+) -> dict:
     """Wissel naar een bestaande kolom. Gebruik voor verplichte menselijke tests update_item met
     handover_md en wacht op goedkeuring."""
-    return await _set_state(ref, state, ctx)
+    item = await _set_state(ref, state, ctx)
+    if compact:
+        return _test_instructions({key: item[key] for key in (
+            "ref", "state", "content_revision", "updated_at", "assignee", "human_test_by",
+            "human_test_pending", "has_open_question", "locked_at", "deferred_until",
+        )})
+    return item
 
 
 async def move_item(ref: str, state: str, ctx: Context | None = None) -> dict:
@@ -911,20 +919,33 @@ async def backfill_triage(project: str, ctx: Context | None = None) -> dict:
 
 async def get_work_queue(
     project: str, limit: Annotated[int, Field(ge=1, le=100)] = 20, ctx: Context | None = None,
+    *, detail: Literal["compact", "execution", "full"] | None = None,
+    previous_revision: str | None = None,
 ) -> dict:
-    """Lees de werkvolgorde, voorwaarden, cycli en menselijke overdrachten. parallel_possible betreft
-    alleen harde afhankelijkheden. Controleer ook bestandsoverlap."""
+    """Lees werkvolgorde en stopvoorwaarden. Kies detail voor een revisie. Pas added, changed,
+    removed en order toe op de vorige ready-lijst. Vervang bij full de hele selectie.
+    parallel_possible betreft alleen harde afhankelijkheden."""
+    params = {"limit": limit}
+    if detail is not None:
+        params["detail"] = detail
+    if previous_revision is not None:
+        params["previous_revision"] = previous_revision
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "GET", f"/api/v1/projects/{project}/work-queue",
-                           params={"limit": limit})
+                           params=params)
 
 
-async def get_next_item(project: str, ctx: Context | None = None) -> dict:
-    """Lees één kandidaat met plan en regels. Controleer toewijzing en discussie vóór starten. Stop
-    bij null of menselijke overdracht."""
+async def get_next_item(
+    project: str, ctx: Context | None = None, *, detail: Literal["compact", "execution", "full"] | None = None,
+) -> dict:
+    """Lees één kandidaat. Controleer actualiteit, toewijzing, regels en discussie vóór starten.
+    Stop bij null of menselijke overdracht."""
+    params = {"next_only": True}
+    if detail is not None:
+        params["detail"] = detail
     async with _client(_resolve_key(ctx)) as client:
         result = await _call(client, "GET", f"/api/v1/projects/{project}/work-queue",
-                             params={"next_only": True})
+                             params=params)
         if result.get("item"):
             item = result["item"]
             if "guardrails_warning" in item:
@@ -1163,13 +1184,32 @@ def _independent_reason(value: str | None) -> str | None:
     return value.strip()
 
 
+_IMPACT_FIELDS = {
+    "title", "description_md", "plan_md", "labels", "key", "parent", "blocked_by",
+    "prefer_after", "relates_to", "files", "interface_version", "scope",
+}
+
+
+async def _preview_impact(client, project, items):
+    drafts = [{k: v for k, v in spec.items() if k in _IMPACT_FIELDS} for spec in items]
+    return await _call(client, "POST", f"/api/v1/projects/{project}/items/impact-preview",
+                       json={"items": drafts})
+
+
+async def preview_impact(project: str, items: list[dict], ctx: Context | None = None) -> dict:
+    """Preview create_items drafts, optional files, scope and interface_version. Review earlier
+    fixes, rules and overlap before confirming any relations. Creates nothing."""
+    async with _client(_resolve_key(ctx)) as client:
+        return await _preview_impact(client, project, items)
+
+
 async def create_items(
     project: str, items: list[dict], ctx: Context | None = None,
     *, independent_reason: str | None = None,
 ) -> list[dict]:
     """Maak maximaal 50 tickets met create_item-velden en tijdelijke key. Gebruik blocked_by en
     relates_to als lijsten, parent als ref of key en prefer_after als lijst van target en reason.
-    Controleer opgeslagen relaties en next_step."""
+    Bekijk vooraf preview_impact. Alleen expliciete relaties worden opgeslagen. Controleer next_step."""
     if len(items) > CREATE_ITEMS_MAX:
         raise RuntimeError(f"Maximaal {CREATE_ITEMS_MAX} items per call")
     reason = _independent_reason(independent_reason)
@@ -1179,6 +1219,13 @@ async def create_items(
     linked = any({"key", "blocked_by", "relates_to", "prefer_after"} & spec.keys() for spec in items)
     async with _client(_resolve_key(ctx)) as client:
         agent = not await _is_human(client)
+        # A draft error must not suppress valid rows in a non-atomic legacy batch.
+        try:
+            impact = await _preview_impact(client, project, items)
+        except (RuntimeError, httpx.RequestError):
+            impact = None
+        items = [{k: v for k, v in spec.items() if k not in {"files", "scope", "interface_version"}}
+                 for spec in items]
         if linked:
             created = await _call(client, "POST", f"/api/v1/projects/{project}/items/batch", json=items)
             for index, item in enumerate(created):
@@ -1199,6 +1246,12 @@ async def create_items(
                     result = {"index": index, "ok": False, "error": str(exc)}
                 results.append(result)
     successful = [r for r in results if r["ok"]]
+    for row in successful:
+        if impact is None:
+            row["impact_unavailable"] = True
+        else:
+            row["impact"] = impact["items"][row["index"]]
+            row["impact"]["history_truncated"] = impact["history_truncated"]
     if len(successful) > 1:
         review = _dependency_review(successful, reason)
         first = successful[0]
@@ -1206,6 +1259,47 @@ async def create_items(
             first["next_step"] = "\n\n".join(filter(None, (first.get("next_step"), review["next_step"])))
         first.update({k: v for k, v in review.items() if k != "next_step"})
     return results
+
+
+async def record_finding(
+    ref: str, category: Literal["bug", "suspicion", "improvement", "design_question",
+                                "preference", "performance", "limitation"],
+    title: str, request_id: str, notes_md: str | None = None,
+    evidence_md: str | None = None, origin: str | None = None, ctx: Context | None = None,
+) -> dict:
+    """Record an evaluation observation on a ticket. Reuse request_id for retries.
+    A human decides the follow-up."""
+    body = {"category": category, "title": title, "request_id": request_id, "notes_md": notes_md,
+            "evidence_md": evidence_md, "origin": origin}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "POST", f"/api/v1/items/{quote(ref, safe='')}/evaluations", json=body)
+
+
+async def list_evaluations(
+    ref: str, status: Literal["open", "rejected", "linked", "converted"] | None = None,
+    offset: int = 0, ctx: Context | None = None,
+) -> dict:
+    """Read ticket findings and decision history. Follow next_offset to the end."""
+    params = {"offset": offset}
+    if status:
+        params["status"] = status
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/evaluations", params=params)
+
+
+async def resume_project(
+    project: str, package_id: int | None = None, since_revision: str | None = None,
+    limit: int = 25, ctx: Context | None = None,
+) -> dict:
+    """Read current recovery points, checks, scope and next action for a project or work package.
+    Verify discrepancies before continuing. This does not start work."""
+    params = {"limit": limit}
+    if package_id is not None:
+        params["package_id"] = package_id
+    if since_revision:
+        params["since_revision"] = since_revision
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(client, "GET", f"/api/v1/projects/{quote(project, safe='')}/resume", params=params)
 
 
 async def complete_work(
@@ -1292,7 +1386,8 @@ async def get_work_package(project: str, package_id: int, ctx: Context | None = 
 
 
 async def get_model_usage(ref: str, ctx: Context | None = None) -> dict:
-    """Compare current model advice with recorded execution evidence. Missing usage is unknown."""
+    """Compare original and current advice with reported usage and outcomes. Only explicit
+    attribution associates a correction with a run. Missing usage is unknown."""
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/model-usage")
 
@@ -1318,6 +1413,7 @@ SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") en relevante
 Volg recommended_skill en herlaad updated_skills. Ook bij uitval gelden deze regels.
 Begin met load_memory en get_work_context of get_item. Lees discussie, toewijzing en actieve guardrails.
 Stop als verplichte regels ontbreken.
+Controleer bij freshness.review_recommended de actualiteit vóór de start.
 Bij has_plan: gebruik plan_md als plan_complete waar is en plan_content_revision gelijk
 is aan content_revision; anders get_plan. Lees bij afwijkende revisies het ticket opnieuw.
 Respecteer model_for_you, scope, rechten, stand_down en menselijke bevestigingen.
@@ -1376,6 +1472,10 @@ def build_server():
         start_work,
         pause_work,
         get_work_package,
+        resume_project,
+        record_finding,
+        list_evaluations,
+        preview_impact,
         list_project_decisions,
         get_model_usage,
         get_coordination,

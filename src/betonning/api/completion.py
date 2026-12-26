@@ -11,7 +11,7 @@ from .. import db
 from ..deps import current_user, get_db, require_item
 from ..models import CommentCreate, ItemUpdate
 from ..outbound import outbound
-from ..repo import comments, completion, items, states
+from ..repo import comments, completion, evaluation, items, states
 from .items import (
     _require_task_mutation,
     apply_comment,
@@ -69,6 +69,7 @@ def complete_work(
         item = require_item(conn, ref)
         _require_task_mutation(item)
         current = items.serialize(conn, item, viewer_id=user["id"])
+        current["open_findings"] = evaluation.outstanding(conn, item["id"])
         previous = None
         if body.idempotency_key:
             previous = completion.by_key(conn, item["id"], user["id"], body.idempotency_key)
@@ -106,6 +107,7 @@ def complete_work(
         if updated["locked_at"] is None:
             check_comment_auto_lock(conn, updated)
         saved = items.serialize(conn, items.get_required(conn, item["id"]), viewer_id=user["id"])
+        saved["open_findings"] = current["open_findings"]
         result = completion.record(
             conn, item_id=item["id"], actor_id=user["id"], comment_id=note["id"],
             idempotency_key=body.idempotency_key, request_json=request_json,
