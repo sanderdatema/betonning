@@ -131,6 +131,18 @@ class SessionUpdatesMCP(FastMCP):
         self._watches: weakref.WeakKeyDictionary[Any, tuple[bytes, _Watch]] = weakref.WeakKeyDictionary()
         super().__init__(*args, **kwargs)
 
+    async def list_tools(self):
+        """Omit generated display titles while preserving every argument and constraint."""
+        tools = await super().list_tools()
+        for tool in tools:
+            schema = tool.inputSchema
+            properties = {}
+            for name, field in schema.get("properties", {}).items():
+                properties[name] = {k: v for k, v in field.items() if k != "title"}
+            tool.inputSchema = {k: v for k, v in schema.items() if k != "title"}
+            tool.inputSchema["properties"] = properties
+        return tools
+
     async def list_resources(self):
         return [
             Resource(uri=AnyUrl(SKILL_URI + entry["name"]), name=entry["name"],

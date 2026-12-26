@@ -19,17 +19,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# MCP-server (memory-provider voor MCP-native agents zoals Claude Code).
-# Installeer met: uv tool install '.[mcp]'  of  uv sync --extra mcp
+# Streamable HTTP MCP-endpoint. Installeer met: uv sync --extra mcp
 mcp = [
     "mcp>=1.30,<2",
 ]
 
 [project.urls]
 Repository = "https://github.com/sanderdatema/hegemone"
-
-[project.scripts]
-betonning-mcp = "betonning.mcp_server:main"
 
 [dependency-groups]
 dev = [

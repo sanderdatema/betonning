@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from betonning import mcp_server
-from test_mcp_server import agent_env as agent_env, isolated_mcp_configuration as isolated_mcp_configuration
+from test_mcp_server import _ctx_with_auth, agent_env as agent_env
 
 
 def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
@@ -25,9 +25,8 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
 
     keys = []
     monkeypatch.setattr(mcp_server, "_client", lambda key: keys.append(key) or Client())
-    monkeypatch.setattr(mcp_server, "_resolve_key", lambda ctx=None: "test-agent")
     server = mcp_server.build_server()
-    ctx = SimpleNamespace(session=Session())
+    ctx = _ctx_with_auth("Bearer test-agent", session=Session())
     monkeypatch.setattr(server, "get_context", lambda: ctx)
     args = {"category": "bug", "title": "Queue view fails", "description": "The queue returns a server error."}
 
@@ -40,7 +39,7 @@ def test_feedback_uses_session_identity_and_authenticated_http(monkeypatch):
         })
         ctx.session = Session()
         await server.call_tool("submit_feedback", args)
-        await mcp_server.submit_feedback(**args)
+        await mcp_server.submit_feedback(**args, ctx=_ctx_with_auth("Bearer test-agent"))
 
     asyncio.run(scenario())
     assert keys == ["test-agent"] * 4
@@ -80,7 +79,6 @@ def test_mcp_feedback_reaches_the_backlog_once(client, auth, conn, project, monk
 
     _, token = users.create(conn, handle="observer", display_name="Observer")
     monkeypatch.setenv("HEGEMONE_FEEDBACK_PROJECT", project)
-    monkeypatch.setenv("BETONNING_API_KEY", token)
     monkeypatch.setattr(mcp_server, "_client", lambda key: httpx.AsyncClient(
         transport=httpx.ASGITransport(app=client.app), base_url="http://test",
         headers={"Authorization": f"Bearer {key}"}))
@@ -89,7 +87,7 @@ def test_mcp_feedback_reaches_the_backlog_once(client, auth, conn, project, monk
     class Session:
         pass
 
-    ctx = SimpleNamespace(session=Session())
+    ctx = _ctx_with_auth(f"Bearer {token}", session=Session())
     monkeypatch.setattr(server, "get_context", lambda: ctx)
 
     async def scenario():

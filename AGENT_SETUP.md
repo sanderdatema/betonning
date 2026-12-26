@@ -30,8 +30,8 @@ Authorization: Bearer <the agent's own key>
 
 The trailing slash matters. Use the same external HTTPS origin as the API; the
 container's internal MCP-to-API connection is configured independently. The
-incoming agent key supplies the identity; no shared service key is required.
-For a source/development server, set `BETONNING_BASE_URL` to its own API listener
+incoming agent key identifies the caller.
+For a source/development server, set `HEGEMONE_BASE_URL` to its own API listener
 (for example `http://127.0.0.1:8000`) before starting it. This internal adapter
 route is separate from the public URL.
 
@@ -74,7 +74,7 @@ Each route reads the installed server's authenticated catalogue. No local
 skill installation is required. Guides describe product procedures. Hindsight
 holds project knowledge and active guardrails remain mandatory.
 
-Upgrade older adapters once and reconnect for new tools or schema changes.
+Reconnect for new tools or schema changes.
 For text changes, reload the names in `updated_skills` with `get_skill`.
 An active session checks previously read guides on relevant calls. After a
 server restart, reconnect if needed and read the introduction again. Failure
@@ -83,8 +83,8 @@ to fetch a guide never grants permission to bypass a safeguard.
 Before reporting a product issue, read `get_skill(name="feedback")` and check
 `list_feedback()` for matching symptoms across all pages. Pass the matching
 `existing_ref` to `submit_feedback` even if the wording differs. A restricted
-agent can still submit a sanitized report without a ref. Feedback is voluntary
-and never submitted automatically. Server-side duplicate checks still apply.
+agent can still submit a sanitized report without a ref. Follow the feedback guide for local consent and central reporting.
+Server-side duplicate checks apply in both modes.
 
 ## Guardrails
 
@@ -96,27 +96,18 @@ ticket before work. Stop if that read fails. Only humans can activate or lift a
 rule. Agents can use `propose_guardrail` and keep the returned rule ref.
 A source task's workflow and the review date do not end a rule.
 
-## Local stdio adapter
+## Migrate a local MCP registration
 
-The separate stdio entry point retains its historical configuration names:
+Replace the client command and its environment block with the installation's
+HTTPS URL ending in `/mcp/`. Keep the agent identity and existing tool permissions.
+Supply the agent's bearer header through the client's credential mechanism.
+Reconnect and check `tools/list`, then read an authorized ticket with
+`get_work_context`. Remove the old local adapter once the connection works.
 
-```text
-Command: uv run betonning-mcp
-Environment:
-  BETONNING_BASE_URL=https://tickets.example.org
-  BETONNING_API_KEY=<the agent's own key from secret storage>
-```
+Application releases supply the tool definitions. Reconnect after a release
+if the client still shows an older tool list.
 
-Run it from the source checkout after `uv sync --locked --extra mcp`, or install
-the Python package with its `mcp` extra in the environment that launches it.
-Do not expose a standalone adapter on a public listening address without the
-corresponding transport/authentication setup. The built-in HTTP endpoint above
-is the container integration path.
-
-When updating a separately installed stdio adapter, reinstall it from this
-checkout with its `mcp` extra. A native application deployment does not update an
-older `uv tool` installation. Existing MCP processes and clients may retain their
-previous tool schema; reconnect the MCP server after upgrading the adapter.
+## Human handoff
 
 For an agent-to-human handoff, use `update_item` with both `assignee` and a
 concrete, single-paragraph `handover_md` of at most 300 characters. You can then
@@ -305,5 +296,3 @@ by another ticket in `todo` with a `blocked_by` relation. Do not create a waitin
 column or mark unfinished work done to tidy the board.
 
 This is an agent instruction, not a server-side approval verification mechanism.
-Reconnect MCP clients after updating; separately installed stdio adapters need
-updating too.

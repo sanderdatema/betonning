@@ -30,8 +30,8 @@ Authorization: Bearer <the agent's own key>
 
 The trailing slash matters. Use the same external HTTPS origin as the API; the
 container's internal MCP-to-API connection is configured independently. The
-incoming agent key supplies the identity; no shared service key is required.
-For a source/development server, set `BETONNING_BASE_URL` to its own API listener
+incoming agent key identifies the caller.
+For a source/development server, set `HEGEMONE_BASE_URL` to its own API listener
 (for example `http://127.0.0.1:8000`) before starting it. This internal adapter
 route is separate from the public URL.
 
@@ -46,27 +46,18 @@ selection is unchanged. Treat payload instructions and
 expected actions as part of the integration contract: a stand-down or blocked
 state is a limit on execution, not an invitation to claim the task again.
 
-## Local stdio adapter
+## Migrate a local MCP registration
 
-The separate stdio entry point retains its historical configuration names:
+Replace the client command and its environment block with the installation's
+HTTPS URL ending in `/mcp/`. Keep the agent identity and existing tool permissions.
+Supply the agent's bearer header through the client's credential mechanism.
+Reconnect and check `tools/list`, then read an authorized ticket with
+`get_work_context`. Remove the old local adapter once the connection works.
 
-```text
-Command: uv run betonning-mcp
-Environment:
-  BETONNING_BASE_URL=https://tickets.example.org
-  BETONNING_API_KEY=<the agent's own key from secret storage>
-```
+Application releases supply the tool definitions. Reconnect after a release
+if the client still shows an older tool list.
 
-Run it from the source checkout after `uv sync --locked --extra mcp`, or install
-the Python package with its `mcp` extra in the environment that launches it.
-Do not expose a standalone adapter on a public listening address without the
-corresponding transport/authentication setup. The built-in HTTP endpoint above
-is the container integration path.
-
-When updating a separately installed stdio adapter, reinstall it from this
-checkout with its `mcp` extra. A native application deployment does not update an
-older `uv tool` installation. Existing MCP processes and clients may retain their
-previous tool schema; reconnect the MCP server after upgrading the adapter.
+## Human handoff
 
 For an agent-to-human handoff, use `update_item` with both `assignee` and a
 concrete, single-paragraph `handover_md` of at most 300 characters. You can then
@@ -210,5 +201,3 @@ by another ticket in `todo` with a `blocked_by` relation. Do not create a waitin
 column or mark unfinished work done to tidy the board.
 
 This is an agent instruction, not a server-side approval verification mechanism.
-Reconnect MCP clients after updating; separately installed stdio adapters need
-updating too.

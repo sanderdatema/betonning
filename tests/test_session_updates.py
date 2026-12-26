@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import httpx
 
 from betonning import mcp_server
-from test_mcp_server import isolated_mcp_configuration as isolated_mcp_configuration
+from test_mcp_server import _ctx_with_auth
 
 
 class Session:
@@ -17,14 +16,14 @@ class Session:
 
 def test_mcp_notices_are_session_local_and_do_not_repeat(client,auth,project,monkeypatch):
     agent=client.post('/api/v1/users',headers=auth,json={'handle':'worker','display_name':'Worker'}).json()
-    headers={'Authorization':f"Bearer {agent['api_key']}"}
-    monkeypatch.setenv('BETONNING_API_KEY',agent['api_key'])
+    bearer = f"Bearer {agent['api_key']}"
     monkeypatch.setattr(mcp_server,'_client',lambda key:httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=client.app),base_url='http://test',headers=headers))
+        transport=httpx.ASGITransport(app=client.app),base_url='http://test',
+        headers={'Authorization': f'Bearer {key}'}))
     first=client.post('/api/v1/projects/SOS/items',headers=auth,json={'title':'First'}).json()['ref']
     second=client.post('/api/v1/projects/SOS/items',headers=auth,json={'title':'Second'}).json()['ref']
     server=mcp_server.build_server()
-    contexts=[SimpleNamespace(session=Session()),SimpleNamespace(session=Session())]
+    contexts=[_ctx_with_auth(bearer, session=Session()) for _ in range(2)]
     current=contexts[0]
     monkeypatch.setattr(server,'get_context',lambda:current)
 
@@ -59,14 +58,14 @@ def test_standalone_creation_review_tracks_pending_refs_by_session_and_project(c
     worker = client.post('/api/v1/users', headers=auth, json={'handle': 'worker', 'display_name': 'Worker'}).json()
     peer = client.post('/api/v1/users', headers=auth, json={'handle': 'peer', 'display_name': 'Peer'}).json()
     client.post('/api/v1/projects', headers=auth, json={'key': 'OTHER', 'name': 'Other'})
-    monkeypatch.setenv('BETONNING_API_KEY', worker['api_key'])
+    worker_bearer = f"Bearer {worker['api_key']}"
     monkeypatch.setattr(mcp_server, '_client', lambda key: httpx.AsyncClient(
         transport=httpx.ASGITransport(app=client.app),
         base_url='http://test',
         headers={'Authorization': f'Bearer {key}'},
     ))
     server = mcp_server.build_server()
-    primary = SimpleNamespace(session=Session())
+    primary = _ctx_with_auth(worker_bearer, session=Session())
     current = primary
     monkeypatch.setattr(server, 'get_context', lambda: current)
 
@@ -78,7 +77,7 @@ def test_standalone_creation_review_tracks_pending_refs_by_session_and_project(c
         first = json.loads((await create('First'))[0].text)
         assert 'dependency_review_required' not in first
 
-        current = SimpleNamespace(session=Session())
+        current = _ctx_with_auth(worker_bearer, session=Session())
         separate = json.loads((await create('Separate session'))[0].text)
         assert 'dependency_review_required' not in separate
         current = primary
@@ -116,7 +115,7 @@ def test_standalone_creation_review_tracks_pending_refs_by_session_and_project(c
         fifth = json.loads((await create('Fifth'))[0].text)
         assert 'dependency_review_required' not in fifth
 
-        monkeypatch.setenv('BETONNING_API_KEY', peer['api_key'])
+        current = _ctx_with_auth(f"Bearer {peer['api_key']}", session=primary.session)
         peer_item = json.loads((await create('Separate user'))[0].text)
         assert 'dependency_review_required' not in peer_item
 
@@ -147,13 +146,13 @@ def test_reply_api_enforces_scope_ignores_agents_and_does_not_use_inbox_watermar
 
 def test_answer_to_a_session_question_is_noticed_on_a_later_tool(client,auth,project,monkeypatch):
     agent=client.post('/api/v1/users',headers=auth,json={'handle':'worker','display_name':'Worker'}).json()
-    headers={'Authorization':f"Bearer {agent['api_key']}"}
-    monkeypatch.setenv('BETONNING_API_KEY',agent['api_key'])
+    bearer = f"Bearer {agent['api_key']}"
     monkeypatch.setattr(mcp_server,'_client',lambda key:httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=client.app),base_url='http://test',headers=headers))
+        transport=httpx.ASGITransport(app=client.app),base_url='http://test',
+        headers={'Authorization': f'Bearer {key}'}))
     ref=client.post('/api/v1/projects/SOS/items',headers=auth,json={'title':'Question','assignee':'worker'}).json()['ref']
     server=mcp_server.build_server()
-    ctx=SimpleNamespace(session=Session())
+    ctx=_ctx_with_auth(bearer, session=Session())
     monkeypatch.setattr(server,'get_context',lambda:ctx)
 
     async def scenario():

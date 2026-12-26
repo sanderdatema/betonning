@@ -21,12 +21,20 @@ from betonning.repo import users as users_repo
 from betonning.server import create_app
 
 
-@pytest.fixture(autouse=True)
-def isolated_mcp_configuration(tmp_path, monkeypatch):
-    """Nooit een echte gebruikersconfiguratie of impliciete key in tooltests lezen."""
-    monkeypatch.setenv("BETONNING_CONFIG", str(tmp_path / "mcp-unconfigured.json"))
-    monkeypatch.delenv("BETONNING_API_KEY", raising=False)
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://test")
+def _direct_mcp_auth(monkeypatch, get_key):
+    """Supply a synthetic caller for in-process calls without an HTTP request."""
+    resolve_key = mcp_server._resolve_key
+
+    def resolve(ctx=None):
+        try:
+            request = ctx.request_context.request if ctx is not None else None
+        except ValueError:
+            request = None
+        if request is None:
+            ctx = _ctx_with_auth(f"Bearer {get_key()}")
+        return resolve_key(ctx)
+
+    monkeypatch.setattr(mcp_server, "_resolve_key", resolve)
 
 
 @pytest.fixture
@@ -40,19 +48,13 @@ def mcp_env(tmp_path, monkeypatch):
     projects_repo.create(conn, key="SOS", name="SOS")
     conn.close()
 
-    # _resolve_key leest BETONNING_API_KEY uit de env (alternatief: bt-config).
-    # Zet die hier expliciet, zodat de tests niet afhangen van een toevallig
-    # aanwezige lokale bt-config (BETON-146: die kan afwezig zijn).
-    monkeypatch.setenv("BETONNING_API_KEY", key)
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://test")
-
+    _direct_mcp_auth(monkeypatch, lambda: key)
     app = create_app(db_path, enable_dispatcher=False)
-    # _client(key) → een AsyncClient tegen de app; de tool-tests toetsen de logica,
-    # niet de per-request auth, dus de baked-in key volstaat hier.
+    app.state.mcp_test_key = key
     monkeypatch.setattr(
         mcp_server,
         "_client",
-        lambda k=None: httpx.AsyncClient(
+        lambda key: httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
             headers={"Authorization": f"Bearer {key}"},
@@ -111,62 +113,57 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
     _run(scenario())
 
 
-def _ctx_with_auth(value):
-    """Fake FastMCP-Context met een inkomende Authorization-header."""
-    request = SimpleNamespace(headers={"authorization": value})
-    return SimpleNamespace(request_context=SimpleNamespace(request=request))
-
-
-def _ctx_without_auth():
-    """Fake FastMCP-Context op het http-transport, zónder Authorization-header."""
-    return SimpleNamespace(
-        request_context=SimpleNamespace(request=SimpleNamespace(headers={}))
-    )
-
-
-def _ctx_stdio():
-    """Fake FastMCP-Context zonder request (stdio-transport)."""
-    return SimpleNamespace(request_context=SimpleNamespace(request=None))
+def _ctx_with_auth(value, **context):
+    """Fake FastMCP-context met een inkomende Authorization-header."""
+    request = SimpleNamespace(headers={"authorization": value} if value is not None else {})
+    return SimpleNamespace(request_context=SimpleNamespace(request=request), **context)
 
 
 # --- Key-resolutie (per-request passthrough) -------------------------------
 
 
-def test_resolve_key_prefers_incoming_bearer():
-    assert (
-        mcp_server._resolve_key(_ctx_with_auth("Bearer bt_agent_key")) == "bt_agent_key"
-    )
+def test_resolve_key_reads_incoming_bearer():
+    assert mcp_server._resolve_key(_ctx_with_auth("bEaReR bt_agent_key")) == "bt_agent_key"
 
 
-def test_resolve_key_falls_back_to_configured(monkeypatch):
-    monkeypatch.setenv("BETONNING_API_KEY", "bt_configured")
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://x")
-    assert mcp_server._resolve_key(None) == "bt_configured"
+@pytest.mark.parametrize("ctx", [
+    None,
+    SimpleNamespace(request_context=SimpleNamespace(request=None)),
+    _ctx_with_auth(None),
+    _ctx_with_auth("Basic bt_agent_key"),
+    _ctx_with_auth("Bearer "),
+])
+def test_resolve_key_requires_bearer_even_with_legacy_configuration(ctx, tmp_path, monkeypatch):
+    legacy_config = tmp_path / "legacy.json"
+    legacy_config.write_text(json.dumps({"api_key": "bt_configured"}))
+    monkeypatch.setenv("BETONNING_CONFIG", str(legacy_config))
+    monkeypatch.setenv("BETONNING_API_KEY", "bt_service")
+    with pytest.raises(RuntimeError, match="Bearer"):
+        mcp_server._resolve_key(ctx)
 
 
-def test_resolve_key_raises_without_any_key(monkeypatch):
-    monkeypatch.delenv("BETONNING_API_KEY", raising=False)
-    monkeypatch.setenv("BETONNING_CONFIG", "/nonexistent/config.json")
-    with pytest.raises(RuntimeError):
-        mcp_server._resolve_key(_ctx_with_auth("nonsense"))  # geen geldige Bearer
+@pytest.mark.parametrize(("public_url", "legacy_url", "expected"), [
+    ("http://example.test:9000", "http://legacy.test", "http://example.test:9000"),
+    (None, "http://legacy.test", "http://legacy.test"),
+    (None, None, "http://127.0.0.1"),
+])
+def test_client_uses_passed_key_and_server_base_url(public_url, legacy_url, expected, tmp_path, monkeypatch):
+    for name, value in (("HEGEMONE_BASE_URL", public_url), ("BETONNING_BASE_URL", legacy_url)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    legacy_config = tmp_path / "legacy.json"
+    legacy_config.write_text(json.dumps({"base_url": "http://ignored.test", "api_key": "bt_ignored"}))
+    monkeypatch.setenv("BETONNING_CONFIG", str(legacy_config))
 
-
-def test_config_tolerates_unreadable_file(monkeypatch):
-    # Bij de HTTP-service staat er geen (leesbaar) configbestand; base_url komt uit
-    # de env en de key per request. Een lees-/permissiefout mag niet crashen.
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://127.0.0.1")
-    monkeypatch.delenv("BETONNING_API_KEY", raising=False)
-    monkeypatch.setenv("BETONNING_CONFIG", "/unreadable/config.json")
-    cfg = mcp_server._config()
-    assert cfg["base_url"] == "http://127.0.0.1"
-    assert cfg["api_key"] is None
-
-
-def test_client_uses_passed_key(monkeypatch):
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://host")
     client = mcp_server._client("bt_specific")
-    assert client.headers["authorization"] == "Bearer bt_specific"
-    _run(client.aclose())
+    try:
+        request = client.build_request("GET", "/api/v1/me")
+        assert request.headers["authorization"] == "Bearer bt_specific"
+        assert str(request.url) == f"{expected}/api/v1/me"
+    finally:
+        _run(client.aclose())
 
 
 # --- Tools -----------------------------------------------------------------
@@ -239,11 +236,12 @@ def test_set_memory_pending_proposal_is_not_read_as_active(monkeypatch, mcp_env)
     async def record(request):
         methods.append(request.method)
 
-    monkeypatch.setattr(mcp_server, "_client", lambda _: httpx.AsyncClient(
+    monkeypatch.setattr(mcp_server, "_client", lambda key: httpx.AsyncClient(
         transport=httpx.ASGITransport(app=mcp_env), base_url="http://test",
         headers={"Authorization": f"Bearer {key}"}, event_hooks={"request": [record]},
     ))
-    result = _run(mcp_server.set_memory("guide", "Guide", "Proposed knowledge"))
+    ctx = _ctx_with_auth(f"Bearer {key}")
+    result = _run(mcp_server.set_memory("guide", "Guide", "Proposed knowledge", ctx=ctx))
     assert result["status"] == "pending"
     assert result["proposal_id"]
     assert methods == ["GET", "POST"]
@@ -386,17 +384,16 @@ def agent_env(tmp_path, monkeypatch):
     conn.close()
     app = create_app(db_path, enable_dispatcher=False)
     current = {"key": agent_key}
+    _direct_mcp_auth(monkeypatch, lambda: current["key"])
     monkeypatch.setattr(
         mcp_server,
         "_client",
-        lambda k=None: httpx.AsyncClient(
+        lambda key: httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"Authorization": f"Bearer {current['key']}"},
+            headers={"Authorization": f"Bearer {key}"},
         ),
     )
-    monkeypatch.setenv("BETONNING_API_KEY", agent_key)
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://test")
     app.state.as_human = lambda: current.update(key=human_key)
     app.state.as_agent = lambda: current.update(key=agent_key)
     return app
@@ -517,9 +514,7 @@ def test_update_item_sets_deferred_until_and_due_date(mcp_env):
 def test_get_attachment_returns_image(mcp_env):
     """BETON-202: de get_attachment-tool haalt de afgeschermde serve-route op met
     de agent-Bearer en geeft de afbeelding als MCP-Image terug."""
-    import os
-
-    key = os.environ["BETONNING_API_KEY"]
+    key = mcp_env.state.mcp_test_key
     auth = {"Authorization": f"Bearer {key}"}
     tc = TestClient(mcp_env)
     tc.post(
@@ -543,9 +538,7 @@ def test_get_attachment_returns_text_for_a_log(mcp_env):
 
     De oude tak maakte er `Image(format="plain")` van met tekstbytes erin.
     """
-    import os
-
-    key = os.environ["BETONNING_API_KEY"]
+    key = mcp_env.state.mcp_test_key
     auth = {"Authorization": f"Bearer {key}"}
     tc = TestClient(mcp_env)
     tc.post("/api/v1/projects/SOS/items", json={"title": "Met log"}, headers=auth)
@@ -562,10 +555,8 @@ def test_get_attachment_returns_text_for_a_log(mcp_env):
 
 def test_get_attachment_truncates_long_text(mcp_env, monkeypatch):
     """Een logbestand mag 5 MB zijn; dat hoort niet ongevraagd in de context."""
-    import os
-
     monkeypatch.setattr(mcp_server, "ATTACHMENT_TEXT_LIMIT", 10)
-    key = os.environ["BETONNING_API_KEY"]
+    key = mcp_env.state.mcp_test_key
     auth = {"Authorization": f"Bearer {key}"}
     tc = TestClient(mcp_env)
     tc.post("/api/v1/projects/SOS/items", json={"title": "Lang log"}, headers=auth)
@@ -581,9 +572,7 @@ def test_get_attachment_truncates_long_text(mcp_env, monkeypatch):
 
 def test_get_attachment_pdf_points_at_the_rest_api(mcp_env):
     """Een PDF is hier niet te lezen — zeg dat, in plaats van een kapotte Image."""
-    import os
-
-    key = os.environ["BETONNING_API_KEY"]
+    key = mcp_env.state.mcp_test_key
     auth = {"Authorization": f"Bearer {key}"}
     tc = TestClient(mcp_env)
     tc.post("/api/v1/projects/SOS/items", json={"title": "Met pdf"}, headers=auth)
@@ -1158,29 +1147,6 @@ def test_mcp_mounted_in_app(tmp_path):
         assert c.get("/mcp/").status_code != 404  # gemount
 
 
-# --- Key-resolutie op het http-transport (BETON-381) -----------------------
-
-
-def test_resolve_key_no_config_fallback_over_http(monkeypatch):
-    """Over http telt alleen de header van de agent zelf.
-
-    Zou de service-key hier invallen, dan handelt een header-loze request
-    stilletjes als de service-user: verkeerde attributie en een gat in de auth.
-    """
-    monkeypatch.setenv("BETONNING_API_KEY", "bt_service")
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://x")
-    with pytest.raises(RuntimeError, match="Bearer"):
-        mcp_server._resolve_key(_ctx_without_auth())
-
-
-def test_resolve_key_still_uses_config_over_stdio(monkeypatch):
-    """Stdio (lokale Claude Code) heeft per definitie geen header."""
-    monkeypatch.setenv("BETONNING_API_KEY", "bt_service")
-    monkeypatch.setenv("BETONNING_BASE_URL", "http://x")
-    assert mcp_server._resolve_key(None) == "bt_service"
-    assert mcp_server._resolve_key(_ctx_stdio()) == "bt_service"
-
-
 # --- Bearer-poort op de mount (BETON-381) ----------------------------------
 
 
@@ -1338,24 +1304,24 @@ def test_update_item_geeft_handover_door(agent_env, monkeypatch):
 # --- BETON-466: mute_item / unmute_item -----------------------------------
 
 
-async def _subscribers(ref):
-    async with mcp_server._client("x") as client:
+async def _subscribers(ref, key):
+    async with mcp_server._client(key) as client:
         return await mcp_server._call(
             client, "GET", f"/api/v1/items/{ref}/subscribers"
         )
 
 
-def _muted_handles(ref):
-    return {s["handle"] for s in _run(_subscribers(ref))["subscribers"] if s["muted"]}
+def _muted_handles(ref, key):
+    return {s["handle"] for s in _run(_subscribers(ref, key))["subscribers"] if s["muted"]}
 
 
 def test_mute_and_unmute_item_for_caller(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Lawaai"))["ref"]
     out = _run(mcp_server.mute_item(ref))
     assert out == {"ref": ref, "handle": "person", "muted": True}
-    assert _muted_handles(ref) == {"person"}
+    assert _muted_handles(ref, mcp_env.state.mcp_test_key) == {"person"}
     assert _run(mcp_server.unmute_item(ref))["muted"] is False
-    assert _muted_handles(ref) == set()
+    assert _muted_handles(ref, mcp_env.state.mcp_test_key) == set()
 
 
 def test_mute_item_unknown_ref_raises(mcp_env):
@@ -1532,6 +1498,8 @@ def test_me_is_cached_per_key_with_ttl(mcp_env, monkeypatch):
 @pytest.fixture
 def mcp_as_agent(tmp_path, monkeypatch):
     """Zelfde als mcp_env, maar de MCP-aanroeper is een agent met gegeven handle."""
+    current = {}
+    _direct_mcp_auth(monkeypatch, lambda: current["key"])
 
     def make(handle: str, agent_type: str = "coding"):
         db_path = str(tmp_path / f"{handle}.db")
@@ -1542,13 +1510,12 @@ def mcp_as_agent(tmp_path, monkeypatch):
         )
         projects_repo.create(conn, key="SOS", name="SOS")
         conn.close()
-        monkeypatch.setenv("BETONNING_API_KEY", key)
-        monkeypatch.setenv("BETONNING_BASE_URL", "http://test")
+        current["key"] = key
         app = create_app(db_path, enable_dispatcher=False)
         monkeypatch.setattr(
             mcp_server,
             "_client",
-            lambda k=None: httpx.AsyncClient(
+            lambda key: httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
                 headers={"Authorization": f"Bearer {key}"},
@@ -1598,17 +1565,6 @@ def test_agent_mag_geen_modellabel_aanmaken(agent_env):
         _run(mcp_server.create_label("SOS", "sonnet"))
 
 
-def test_tool_configuration_is_isolated_from_user_files(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    def only_synthetic_configuration(path, *args, **kwargs):
-        assert path == tmp_path / "mcp-unconfigured.json"
-        raise FileNotFoundError
-
-    monkeypatch.setattr(Path, "read_text", only_synthetic_configuration)
-    assert mcp_server._config() == {"base_url": "http://test", "api_key": None}
-
-
 def test_update_item_progress_via_mcp(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Progress"))["ref"]
     server = mcp_server.build_server()
@@ -1621,13 +1577,13 @@ def test_update_item_progress_via_mcp(mcp_env):
     assert _run(mcp_server.get_item(ref))["progress_percent"] is None
 
 
-def test_request_session_handoff_roundtrip(mcp_env, monkeypatch):
+def test_request_session_handoff_roundtrip(mcp_env):
     ref = _run(mcp_server.create_item("SOS", "Session handoff"))["ref"]
     conn = db_module.connect(mcp_env.state.db_path)
     _, key = users_repo.create(conn, handle="worker", display_name="Worker", kind="agent")
     conn.close()
-    monkeypatch.setattr(mcp_server, "_client", lambda k=None: httpx.AsyncClient(transport=httpx.ASGITransport(app=mcp_env), base_url="http://test", headers={"Authorization": f"Bearer {key}"}))
-    q = _run(mcp_server.request_session_handoff(ref, "Please copy this prompt.", "Capability unavailable", "Other session", "Read current context and check permissions."))
+    ctx = _ctx_with_auth(f"Bearer {key}")
+    q = _run(mcp_server.request_session_handoff(ref, "Please copy this prompt.", "Capability unavailable", "Other session", "Read current context and check permissions.", ctx=ctx))
     assert q["session_handoff"]["target"] == "Other session"
     assert _run(mcp_server.get_item(ref))["comments"][0]["session_handoff"]["prompt"] == "Read current context and check permissions."
 

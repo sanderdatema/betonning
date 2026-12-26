@@ -117,9 +117,9 @@ Application runtime settings accept `HEGEMONE_*` names. Existing `BETONNING_*`
 settings remain a compatibility fallback; an explicitly set new name takes
 precedence. An empty new provider key disables that provider rather than silently
 using an old key. Compose and `.env.example` use the public names throughout.
-The Python import package, separate MCP CLI configuration and out-of-band Plane
-migration tooling retain their historical names for compatibility; their broader
-rename remains planned.
+The Python import package and out-of-band Plane migration tooling retain their
+historical names for compatibility. Connect agents to the built-in HTTP MCP
+endpoint as described in [Agent setup](AGENT_SETUP.md).
 
 ## Health and operation
 

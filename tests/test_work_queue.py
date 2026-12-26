@@ -5,7 +5,7 @@ import json
 from betonning import mcp_server
 from betonning.repo import guardrails, model_classes, users
 from conftest import _create
-from test_mcp_server import agent_env as agent_env, isolated_mcp_configuration as isolated_mcp_configuration
+from test_mcp_server import agent_env as agent_env
 
 
 def test_queue_recomputes_fan_in_without_loading_all_ticket_text(agent_env):

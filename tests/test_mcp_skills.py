@@ -5,8 +5,7 @@ import pytest
 
 from betonning import mcp_server
 from test_mcp_server import (
-    _ctx_without_auth,
-    isolated_mcp_configuration as isolated_mcp_configuration,
+    _ctx_with_auth,
     mcp_env as mcp_env,
 )
 
@@ -35,9 +34,9 @@ def test_same_guides_across_routes(mcp_env):
     asyncio.run(scenario())
 
 
-def test_no_stdio_credentials_for_http(mcp_env, monkeypatch):
+def test_skill_calls_require_bearer(mcp_env, monkeypatch):
     server = mcp_server.build_server()
-    monkeypatch.setattr(server, "get_context", _ctx_without_auth)
+    monkeypatch.setattr(server, "get_context", lambda: _ctx_with_auth(None))
     for operation in (server.list_prompts(), server.read_resource("hegemone://skills/delivery")):
         with pytest.raises(RuntimeError, match="Bearer"):
             asyncio.run(operation)
@@ -80,14 +79,13 @@ def test_http_skills_use_the_callers_credentials(tmp_path, monkeypatch):
 
 
 def test_skill_hints_preserve_results(mcp_env, monkeypatch):
-    from types import SimpleNamespace
     from test_webhooks import _instr
 
     class Session:
         pass
 
     server = mcp_server.build_server()
-    ctx = SimpleNamespace(session=Session())
+    ctx = _ctx_with_auth(f"Bearer {mcp_env.state.mcp_test_key}", session=Session())
     monkeypatch.setattr(server, "get_context", lambda: ctx)
 
     async def scenario():
@@ -110,14 +108,13 @@ def test_skill_hints_preserve_results(mcp_env, monkeypatch):
 
 
 def test_changed_skills_are_session_local(mcp_env, monkeypatch):
-    from types import SimpleNamespace
     from betonning import agent_skills
 
     class Session:
         pass
 
     server = mcp_server.build_server()
-    ctx = SimpleNamespace(session=Session())
+    ctx = _ctx_with_auth(f"Bearer {mcp_env.state.mcp_test_key}", session=Session())
     monkeypatch.setattr(server, "get_context", lambda: ctx)
     guide = agent_skills.guide
     revision = "A"
