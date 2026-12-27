@@ -836,6 +836,9 @@ def _substring_conditions(q: str) -> tuple[list[str], list[str]] | None:
 # Als constante zodat een volgende cross-project query hem niet stil vergeet;
 # de alias `p` is in al die query's al de `projects`-join.
 LIVE_PROJECT = "p.archived_at IS NULL"
+DEFERRED_LIVE_PROJECT = (
+    f"EXISTS (SELECT 1 FROM projects p WHERE p.id = items.project_id AND {LIVE_PROJECT})"
+)
 
 # Een guardrail (BETON-420) is ACTIEF zolang er tekst staat, hij niet opgeheven
 # is en het ticket niet gearchiveerd. Die derde term is bewust: archiveren geeft
@@ -1532,12 +1535,14 @@ def reactivate_deferred(conn: sqlite3.Connection, now: str | None = None) -> lis
         rows = conn.execute(
             "SELECT id, project_id, state_id, deferred_until, deferred_from_state_id "
             f"FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL AND {task_sql()} "
+            f"AND {DEFERRED_LIVE_PROJECT} "
             "AND deferred_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
         ).fetchall()
     else:
         rows = conn.execute(
             "SELECT id, project_id, state_id, deferred_until, deferred_from_state_id "
             f"FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL AND {task_sql()} "
+            f"AND {DEFERRED_LIVE_PROJECT} "
             "AND deferred_until <= ?",
             (now,),
         ).fetchall()

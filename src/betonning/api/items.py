@@ -1586,6 +1586,7 @@ def _reactivate_due(conn: sqlite3.Connection) -> None:
     haakt de sweep opportunistisch aan de item-detail-read."""
     due = conn.execute(
         "SELECT 1 FROM items WHERE deferred_until IS NOT NULL AND archived_at IS NULL "
+        f"AND {items_repo.DEFERRED_LIVE_PROJECT} "
         "AND deferred_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') LIMIT 1"
     ).fetchone()
     if due is None:
