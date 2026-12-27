@@ -551,42 +551,60 @@
   // via stateCounts).
   const CLOSED_LIMIT = 25;
   let boardRevision = 0;
+  let boardDataProject = null;
 
   async function loadBoard() {
     if (!current) return;
-    boardRevision += 1;
+    const revision = ++boardRevision;
+    const project = current;
+    if (boardDataProject !== project) {
+      states = [];
+      projectLabels = [];
+      milestones = [];
+      items = [];
+      stateCounts = {};
+      boardDataProject = project;
+    }
+    const serverFilters = Object.fromEntries(SERVER_FILTER_KEYS.map((key) => [key, filters[key]]));
+    const archived = showArchived;
+    const isCurrent = () => revision === boardRevision && current === project
+      && archived === showArchived && SERVER_FILTER_KEYS.every((key) => filters[key] === serverFilters[key]);
     error = "";
     loading = true;
     try {
-      states = await api.states(current);
-      projectLabels = await api.labels(current);
-      setLabelPalette(projectLabels, current);
-      milestones = await api.milestones(current);
-      const { assignee, label, workload, milestone, q } = filters;
+      const fetchedStates = await api.states(project);
+      const fetchedLabels = await api.labels(project);
+      const fetchedMilestones = await api.milestones(project);
+      const { assignee, label, workload, milestone, q } = serverFilters;
       // BETON-397: state-counts kennen geen server-filters, dus zodra er één
       // actief is (SERVER_FILTER_KEYS) bestaat er geen venster — geen
       // closed_limit en geen counts (anders klopt hasMore niet meer).
-      const { closedLimit, wantCounts } = boardWindow(filters, SERVER_FILTER_KEYS, CLOSED_LIMIT);
+      const { closedLimit, wantCounts } = boardWindow(serverFilters, SERVER_FILTER_KEYS, CLOSED_LIMIT);
       const [fetchedItems, counts] = await Promise.all([
-        api.items(current, {
+        api.items(project, {
           assignee,
           label,
           workload,
           milestone,
           q,
-          archived: showArchived ? "true" : "",
+          archived: archived ? "true" : "",
           closed_limit: closedLimit,
         }),
         // Niet kritiek voor het bord zelf — bij een fout blijft hasMore
         // overal false (exact het oude gedrag).
-        wantCounts ? api.stateCounts(current).catch(() => ({})) : {},
+        wantCounts ? api.stateCounts(project).catch(() => ({})) : {},
       ]);
+      if (!isCurrent()) return;
+      states = fetchedStates;
+      projectLabels = fetchedLabels;
+      setLabelPalette(projectLabels, project);
+      milestones = fetchedMilestones;
       items = fetchedItems;
       stateCounts = counts;
     } catch (e) {
-      error = e.message;
+      if (isCurrent()) error = e.message;
     } finally {
-      loading = false;
+      if (isCurrent()) loading = false;
     }
   }
 
@@ -836,6 +854,7 @@
     if (a.project) switchProject(a.project);
   }
   async function switchProject(k) {
+    invalidateSearch();
     current = k;
     rulesQuery = "";
     rulesStatus = "all";
@@ -859,7 +878,7 @@
   let panelFilterCount = $derived(countPanelFilters(filters, { archived: showArchived }));
   async function clearFilters() {
     filters = { ...DEFAULT_FILTERS };
-    if (searchScope === "all") searchResults = [];
+    if (searchScope === "all") invalidateSearch();
     await loadBoard();
   }
   // Eén filter-chip wegklikken: wis dat veld. Alleen server-side velden
@@ -867,7 +886,7 @@
   // de snelfilters herrekenen client-side via `filteredItems`.
   async function clearOneFilter(fieldKey) {
     filters[fieldKey] = typeof filters[fieldKey] === "boolean" ? false : "";
-    if (fieldKey === "q" && searchScope === "all") searchResults = [];
+    if (fieldKey === "q" && searchScope === "all") invalidateSearch();
     if (SERVER_FILTER_KEYS.includes(fieldKey)) await loadBoard();
   }
   // Snelfilter-chip togglen (BETON-357): booleans om, "due" cyclisch tussen
@@ -888,6 +907,12 @@
   // --- Zoek-scope: dit project ↔ alle projecten (BETON-7) ------------------
   function onSearchInput(e) {
     filters.q = e.currentTarget.value;
+    if (searchScope === "all") {
+      invalidateSearch();
+      searching = !!filters.q.trim();
+    } else if (current) {
+      loading = true;
+    }
     // BETON-210: filter instant terwijl je typt (gedebounced), voor beide scopes —
     // niet pas op enter/blur. Board-scope draait loadBoard (server-side q-filter),
     // global-scope de cross-project /search.
@@ -904,22 +929,32 @@
       loadBoard();
     }
   }
+  function invalidateSearch() {
+    clearTimeout(searchTimer);
+    searchSeq += 1;
+    searchResults = [];
+    searching = false;
+  }
   async function runGlobalSearch() {
     const q = filters.q.trim();
+    const seq = ++searchSeq;
     if (!q) {
       searchResults = [];
+      searching = false;
       return;
     }
-    const seq = ++searchSeq;
+    const isCurrent = () => seq === searchSeq && searchScope === "all" && filters.q.trim() === q;
+    searchResults = [];
+    error = "";
     searching = true;
     try {
       const rows = await api.search(q, 50);
-      if (seq !== searchSeq) return; // ouder antwoord: negeren
+      if (!isCurrent()) return;
       searchResults = annotateSearchResults(rows, projects);
     } catch (e) {
-      error = e.message;
+      if (isCurrent()) error = e.message;
     } finally {
-      if (seq === searchSeq) searching = false;
+      if (isCurrent()) searching = false;
     }
   }
   // "Recent gewijzigd" over alle projecten (BETON-225): vult de lege staat van
@@ -945,6 +980,7 @@
   }
   async function setScope(s) {
     if (s === searchScope) return;
+    invalidateSearch();
     searchScope = s;
     if (s === "all") {
       focusSearch();
@@ -961,6 +997,7 @@
   // de drawer scrollt dan naar die reactie. Altijd (her)zetten — een oude target
   // zou anders bij de volgende gewone treffer blijven hangen.
   async function openResult(refStr, commentId = null) {
+    invalidateSearch();
     const key = projectKeyOf(refStr);
     const proj = key && projects.find((p) => p.key.toUpperCase() === key);
     searchScope = "project";
@@ -1067,6 +1104,7 @@
   // view/filters/scope/sort herstellen naar wat ze waren toen die entry werd
   // gepusht (ontbrekend veld = de default van dat moment, BETON-358).
   async function onPopState() {
+    invalidateSearch();
     const r = readRoute();
     selectedCommentTarget = r.commentId ?? null;
     const next = resolveProject(projects, r.project);
@@ -1075,13 +1113,10 @@
     listScope = r.query.listScope === "open" ? "open" : "all";
     searchScope = r.query.scope === "all" ? "all" : "project";
     sortBy = SORT_OPTIONS.some((o) => o.key === r.query.sort) ? r.query.sort : DEFAULT_SORT;
-    if (next !== current) {
-      current = next;
-      selectedRef = r.ref;
-      await loadBoard();
-    } else {
-      selectedRef = r.ref;
-    }
+    current = next;
+    selectedRef = r.ref;
+    if (searchScope === "all" && filters.q.trim()) runGlobalSearch();
+    await loadBoard();
   }
 
   // --- Globale sneltoetsen (BETON-56/64/361) -------------------------------
