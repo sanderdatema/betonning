@@ -53,7 +53,6 @@
   let questionsError = $state("");
   let questionsLoaded = $state(false);
   let panel = $state("notifications");
-  let knowledgeProject = $state(null);
   let error = $state("");
   let filter = $state("all"); // 'all' | 'unread'
   let expanded = $state(new Set()); // uitgeklapte groepen, gekeyd op ref
@@ -258,6 +257,7 @@
         options={[
           { value: "notifications", label: $t("inbox.notificationsCount", { count: unreadTotal }) },
           { value: "questions", label: $t("inbox.questionsCount", { count: questionsError ? "!" : !questionsLoaded ? "…" : openTotal }) },
+          ...(knowledgeScopes.length || panel === "knowledge" ? [{ value: "knowledge", label: `${$t("wiki.review")} · ${knowledgeScopes.reduce((sum, scope) => sum + scope.count, 0)}` }] : []),
         ]}
         value={panel}
         onchange={(value) => (panel = value)}
@@ -267,9 +267,14 @@
     </div>
 
     {#if panel === "knowledge"}
-      <button class="link" onclick={() => (panel = "notifications")}>{$t("common.back")}</button>
-      <h2>{knowledgeProject || $t("wiki.global")}</h2>
-      <WikiReview project={knowledgeProject} {liveTick} onchanged={onseen} />
+      {#each knowledgeScopes as scope (scope.project)}
+        <section class="knowledge-scope">
+          <h2>{scope.project || $t("wiki.global")}</h2>
+          <WikiReview project={scope.project} {liveTick} onchanged={onseen} />
+        </section>
+      {:else}
+        <div class="inbox-fill"><EmptyState icon={Bell} title={$t("wiki.noProposals")} /></div>
+      {/each}
     {:else if panel === "notifications"}
     <div class="inbox-filter">
       <SegmentedControl
@@ -284,15 +289,6 @@
       </button>
     </div>
 
-    {#if knowledgeScopes.length}
-      <section class="agent-alerts" aria-label={$t("wiki.review")}>
-        {#each knowledgeScopes as scope (scope.project)}
-          <button class="link" onclick={() => { knowledgeProject = scope.project; panel = "knowledge"; }}>
-            {$t(scope.count === 1 ? "wiki.reviewOne" : "wiki.reviewMany", {count: scope.count})} — {scope.project || $t("wiki.global")}
-          </button>
-        {/each}
-      </section>
-    {/if}
     {#if alerts.length}
       <section class="agent-alerts" aria-label={$t("inbox.unreachable")}>
         <ul class="oq-list">
@@ -314,7 +310,7 @@
 
     {#if loading && !entries.length}
       <div class="inbox-loading"><Skeleton preset="rows" count={5} /></div>
-    {:else if !error && !filteredGroups.length && !knowledgeScopes.length}
+    {:else if !error && !filteredGroups.length}
       <div class="inbox-fill">
         <EmptyState
           icon={Bell}
@@ -454,6 +450,8 @@
 </DrawerDialog>
 
 <style>
+  .knowledge-scope { padding: var(--space-4) var(--space-5) 0; }
+  .knowledge-scope h2 { font-size: var(--text-sm); margin: 0 0 var(--space-2); color: var(--text-secondary); }
   .inbox-panel {
     display: flex;
     flex-direction: column;

@@ -3,6 +3,7 @@
   import { api } from './api.js';
   import DiffView from './DiffView.svelte';
   import { lineDiff } from './lib/diff.js';
+  import { renderMarkdown } from './lib/markdown.js';
   let { readOnly = false, project = null, liveTick = 0, onchanged = () => {} } = $props();
   let proposals = $state([]), error = $state(''), busy = $state(false);
   let seq = 0;
@@ -26,9 +27,17 @@
     <strong>{$tr(proposals.length === 1 ? "wiki.reviewOne" : "wiki.reviewMany", {count: proposals.length})}</strong>
     {#each proposals as proposal (proposal.id)}
       <details>
-        <summary>{proposal.title} — {$tr("wiki.by")} @{proposal.author}</summary>
-        <p>{$tr("wiki.reviewNote", {slug: proposal.slug})}</p>
-        <DiffView segments={lineDiff(proposal.current_body, proposal.body_md)} variant="bordered" ariaLabel={$tr("wiki.reviewChange")} />
+        <summary><strong>{proposal.title}</strong><span>{$tr("wiki.by")} @{proposal.author}</span></summary>
+        <div class="proposal-content">
+          <p class="proposal-note">{$tr("wiki.reviewNote", {slug: proposal.slug})}</p>
+          {#if proposal.current_body}
+            <h3>{$tr("wiki.reviewChange")}</h3>
+            <DiffView segments={lineDiff(proposal.current_body, proposal.body_md)} variant="bordered" ariaLabel={$tr("wiki.reviewChange")} />
+          {:else}
+            <h3>{$tr("wiki.proposedContent")}</h3>
+            <div class="proposal-body md">{@html renderMarkdown(proposal.body_md)}</div>
+          {/if}
+        </div>
         <button class="primary" disabled={readOnly || busy} onclick={() => review(proposal.id, true)}>{$tr("wiki.approve")}</button>
         <button disabled={readOnly || busy} onclick={() => review(proposal.id, false)}>{$tr("wiki.reject")}</button>
       </details>
@@ -37,7 +46,12 @@
 {/if}
 <style>
   .wiki-review { padding: var(--space-3); margin-bottom: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-  details { padding: var(--space-2) 0; }
+  details { border-top: 1px solid var(--border); padding: var(--space-3) 0; margin-top: var(--space-2); }
   summary { cursor: pointer; }
+  summary span { color: var(--text-secondary); font-size: var(--text-sm); margin-left: var(--space-2); }
+  .proposal-content { padding: 0 var(--space-2); }
+  .proposal-note { color: var(--text-secondary); font-size: var(--text-sm); }
+  h3 { font-size: var(--text-sm); margin: var(--space-3) 0 var(--space-2); }
+  .proposal-body { overflow-wrap: anywhere; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
   button { margin-top: var(--space-2); }
 </style>
