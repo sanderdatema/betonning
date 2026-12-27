@@ -124,6 +124,7 @@
   </article>
 {/snippet}
 
+{#if error || findings.length > 0}
 <section aria-label={$t("evaluation.title")}>
   <strong>{$t("evaluation.title")}</strong>
   {#if loading}<p role="status">{$t("evaluation.loading")}</p>
@@ -135,6 +136,7 @@
     {#if openFindings.length && me?.kind !== "human"}<p>{$t("evaluation.humanOnly")}</p>{/if}
   {/if}
 </section>
+{/if}
 
 <style>
   section { margin-bottom: var(--space-4); padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; }

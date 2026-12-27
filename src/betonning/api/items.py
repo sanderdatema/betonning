@@ -56,6 +56,7 @@ from ..repo import mutes as mutes_repo
 from ..repo import projects as projects_repo
 from ..repo import execution as execution_repo
 from ..repo import relations as relations_repo
+from ..repo import rollouts as rollouts_repo
 from ..repo import states as states_repo
 from ..repo import users as users_repo
 from .. import db as db_module
@@ -1445,13 +1446,15 @@ def check_comment_auto_lock(conn: sqlite3.Connection, item: sqlite3.Row) -> None
 def item_activity(
     ref: str,
     conn: sqlite3.Connection = Depends(get_db),
-    _: sqlite3.Row = Depends(current_user),
+    user: sqlite3.Row = Depends(current_user),
 ) -> list[dict]:
-    item = _require_item(conn, ref)
-    return [
-        events_repo.serialize(conn, e)
-        for e in events_repo.list_for_item(conn, item["id"])
-    ]
+    with db_module.transaction(conn, immediate=False):
+        item = _require_item(conn, ref)
+        activity = [
+            events_repo.serialize(conn, e)
+            for e in events_repo.list_for_item(conn, item["id"])
+        ]
+        return rollouts_repo.local_activity(conn, item, user, activity)
 
 
 # Verzoekveld → sleutel in de geserialiseerde item-representatie.

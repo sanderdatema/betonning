@@ -24,7 +24,7 @@ def _project_selection(conn, project_id, key, limit):
                              AND {comments.question_open_sql('c')}) THEN 0
                 WHEN EXISTS (SELECT 1 FROM evaluation_findings f
                              WHERE f.item_id=i.id AND f.status='open')
-                  OR EXISTS (SELECT 1 FROM rollout_items ri WHERE ri.item_id=i.id) THEN 1
+                  OR EXISTS (SELECT 1 FROM rollout_items ri WHERE ri.item_id=i.id AND ri.active=1) THEN 1
                 WHEN s.grp='unstarted' THEN 2
                 WHEN s.grp='completed' THEN 3
                 ELSE 4 END,

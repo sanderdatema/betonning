@@ -160,7 +160,7 @@ export function collapseEvents(timeline) {
   }
 
   for (const entry of entries) {
-    if (entry.kind === "event") {
+    if (entry.kind === "event" && !entry.event?.type?.startsWith("delivery.")) {
       run.push(entry);
     } else {
       flushRun();

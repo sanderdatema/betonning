@@ -269,6 +269,8 @@ export const api = {
   follow: (ref) => req("POST", `/items/${ref}/follow`),
   unfollow: (ref) => req("DELETE", `/items/${ref}/follow`),
   activity: (ref) => req("GET", `/items/${ref}/activity`),
+  correctDeliveryLink: (ref, rolloutId, body) =>
+    req("POST", `/items/${encodeURIComponent(ref)}/rollouts/${rolloutId}/correct-link`, body),
   // Per-item read-state (BETON-294/286): "ik heb dit ticket geopend/gezien",
   // los van de globale inbox-watermark (inboxSeen).
   markItemRead: (ref, eventId) => req("POST", `/items/${ref}/read${eventId == null ? "" : `?event_id=${eventId}`}`),

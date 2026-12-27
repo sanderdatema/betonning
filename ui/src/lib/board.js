@@ -1,3 +1,4 @@
+import { translate } from "./i18n.js";
 import { describeEventEnglish } from "./eventEnglish.js";
 // Pure board-logica — geen DOM, geen fetch. Hier zit de state-berekening die
 // via vitest getest wordt; de Svelte-componenten blijven dun eromheen.
@@ -600,6 +601,12 @@ function summarizeUpdate(p) {
  * @returns {string}
  */
 export function describeEvent(event, locale = "nl") {
+  if (event.type.startsWith("delivery.")) {
+    const local = translate(locale, "delivery.local_recorded");
+    return event.type === "delivery.local_recorded"
+      ? local
+      : `${local} · ${translate(locale, event.type)}`;
+  }
   if (locale === "en") return describeEventEnglish(event);
   const p = event.payload || {};
   switch (event.type) {

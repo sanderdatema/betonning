@@ -136,6 +136,36 @@
   const detailLabels = $derived(splitModelLabels(item?.labels));
   let projectReadOnly = $derived(Boolean(item?.project_archived_at));
   let activity = $state([]);
+  let deliveryCorrection = $state(null);
+
+  async function correctDeliveryLink() {
+    const correction = deliveryCorrection;
+    if (projectReadOnly || !correction || correction.busy) return;
+    const target = correction.target.trim().toUpperCase();
+    if (!target || target === ref) return;
+    if (target !== correction.requestTarget) {
+      correction.requestTarget = target;
+      correction.requestId = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    }
+    const source = ref;
+    correction.busy = true;
+    correction.error = "";
+    try {
+      await api.correctDeliveryLink(source, correction.id, {
+        target_ref: target,
+        request_id: correction.requestId,
+      });
+      if (ref === source) {
+        deliveryCorrection = null;
+        await load();
+        onchanged?.();
+      }
+    } catch (e) {
+      correction.error = e.message;
+    } finally {
+      correction.busy = false;
+    }
+  }
   let attachments = $state([]);
   // Lightbox (BETON-474): afbeelding uit markdown of bijlage groot tonen.
   let lightboxImage = $state(null);
@@ -272,6 +302,7 @@
     labelQuery = "";
     relAddOpen = false;
     confirmRelation = null;
+    deliveryCorrection = null;
     movePickerOpen = false;
     pendingOption = null;
     answerDrafts = {};
@@ -1610,6 +1641,7 @@
         confirmMove ||
         confirmDeleteId != null ||
         confirmRelation != null ||
+        deliveryCorrection != null ||
         pendingOption != null ||
         dismissQuestionId != null,
       unsavedComment: hasUnsavedComment,
@@ -1666,6 +1698,7 @@
         confirmMove = false;
         confirmDeleteId = null;
         confirmRelation = null;
+        if (!deliveryCorrection?.busy) deliveryCorrection = null;
         moveTarget = "";
         pendingOption = null;
         dismissQuestionId = null;
@@ -3288,6 +3321,41 @@
 
           {#snippet eventLine(e)}
             {@const questionCmt = e.type === "question.answered" ? e.payload?.comment_id : null}
+            {#if e.type.startsWith("delivery.")}
+              <li class="tl-event">
+                <div class="tl-line delivery-line">
+                  <div>
+                    {describeEvent(e, $locale)}
+                    <code>{e.payload.commit}</code>
+                    <time class="tl-time" datetime={e.created_at}>· {absoluteTime(e.created_at, $locale)}</time>
+                    {#if e.can_correct_delivery && !projectReadOnly && deliveryCorrection?.id !== e.payload.rollout_id}
+                      <button class="tl-linkish" disabled={deliveryCorrection?.busy} onclick={() => (deliveryCorrection = {
+                        id: e.payload.rollout_id, target: "", error: "", busy: false,
+                      })}>{$t("delivery.correct")}</button>
+                    {/if}
+                  </div>
+                  {#if e.can_correct_delivery && !projectReadOnly && deliveryCorrection?.id === e.payload.rollout_id}
+                    {@const correction = deliveryCorrection}
+                    <ConfirmBar
+                      inline
+                      confirmLabel={$t("delivery.confirm")}
+                      confirmDisabled={correction.busy || !correction.target.trim() || correction.target.trim().toUpperCase() === ref}
+                      onconfirm={correctDeliveryLink}
+                      oncancel={() => { if (!correction.busy) deliveryCorrection = null; }}
+                    >
+                      <input
+                        aria-label={$t("delivery.target")}
+                        placeholder={$t("delivery.target")}
+                        maxlength="50"
+                        bind:value={correction.target}
+                        disabled={correction.busy}
+                      />
+                    </ConfirmBar>
+                    {#if correction.error}<ErrorNote message={correction.error} />{/if}
+                  {/if}
+                </div>
+              </li>
+            {:else}
             <li class="tl-event">
               <Avatar handle={e.actor ?? "?"} avatarUrl={avatarMap.get(e.actor)} size={20} />
               {#if questionCmt != null}
@@ -3326,6 +3394,7 @@
                 </span>
               {/if}
             </li>
+            {/if}
           {/snippet}
 
           <!-- Composer (BETON-237): staat buiten de tijdlijn-sectie, als laatste
@@ -3333,7 +3402,7 @@
                kolom i.p.v. de (korte) tijdlijn-sectie onderaan — daardoor blijft
                de composer altijd in beeld zonder naar beneden te scrollen. -->
           {#if !projectReadOnly}
-          <div class="composer" class:compact={composerCompact} onfocusin={() => (composerFocused = true)} onfocusout={onComposerFocusOut}>
+          <div class="composer" class:compact={composerCompact} hidden={editingCommentId != null} onfocusin={() => (composerFocused = true)} onfocusout={onComposerFocusOut}>
               <MarkdownEditor
                 bind:textareaRef={textarea}
                 ariaLabel={$uiText("ui.newComment")}
@@ -4534,6 +4603,12 @@
   .tl-line {
     min-width: 0;
   }
+  .delivery-line code {
+    overflow-wrap: anywhere;
+  }
+  .delivery-line .tl-linkish {
+    text-decoration: underline;
+  }
   /* Klikbare activiteitsregel (BETON-274): oogt als tekst, cursor + hover-onderstreping. */
   .tl-linkish {
     display: inline;
@@ -4640,6 +4715,9 @@
   }
   .composer.compact .btn-row {
     margin: 0;
+  }
+  .composer[hidden] {
+    display: none;
   }
 
   /* BETON-302: het slot is een waarschuwing, geen neutrale mededeling — vandaar
