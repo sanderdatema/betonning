@@ -20,7 +20,7 @@ const deferred = () => {
 function boardContext() {
   const requests = [];
   const context = {
-    current: "A", boardRevision: 0, boardDataProject: null, filters: { q: "" }, showArchived: false,
+    current: "A", boardRevision: 0, boardDataProject: null, moreOffsets: {}, filters: { q: "" }, showArchived: false,
     SERVER_FILTER_KEYS: ["q"], CLOSED_LIMIT: 25, error: "", loading: false,
     states: [], projectLabels: [], milestones: [], items: [], stateCounts: {},
     boardWindow: () => ({ closedLimit: 25, wantCounts: false }),

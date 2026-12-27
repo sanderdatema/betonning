@@ -552,10 +552,12 @@
   const CLOSED_LIMIT = 25;
   let boardRevision = 0;
   let boardDataProject = null;
+  let moreOffsets = {};
 
   async function loadBoard() {
     if (!current) return;
     const revision = ++boardRevision;
+    moreOffsets = {};
     const project = current;
     if (boardDataProject !== project) {
       states = [];
@@ -609,9 +611,8 @@
   }
 
   // "Toon meer" op een begrensde kolom (BETON-359): haalt de volgende 50 op,
-  // voorbij wat er al lokaal geladen is voor déze state (niet col.items.length
-  // — dat is de CLIENT-gefilterde subset; snelfilters mogen de offset niet
-  // laten verschuiven).
+  // De eerste selectie gebruikt activiteitstijd, vervolgpagina's gebruiken
+  // ticketnummer. Scan daarom vanaf offset 0 en sla dubbele refs over.
   async function loadMoreColumn(stateName) {
     if (colBusy.has(stateName)) return;
     colBusy = new Set(colBusy).add(stateName);
@@ -619,13 +620,14 @@
     const revision = boardRevision;
     const pageSize = 50;
     try {
-      const alreadyLoaded = items.filter((i) => i.state === stateName && !i.archived_at).length;
+      const offset = moreOffsets[stateName] || 0;
       const more = await api.items(project, {
         state: stateName,
-        offset: alreadyLoaded,
+        offset,
         limit: pageSize,
       });
       if (current !== project || revision !== boardRevision) return;
+      moreOffsets[stateName] = offset + more.length;
       const next = appendColumnPage(items, stateCounts, stateName, more, pageSize);
       items = next.items;
       stateCounts = next.counts;
@@ -2182,6 +2184,9 @@
       items={listItems}
       {listScope}
       onscopechange={setListScope}
+      moreColumns={listScope === "all" ? columns.filter((col) => col.hasMore && (!filters.state || filters.state === col.name)) : []}
+      {colBusy}
+      onloadmore={loadMoreColumn}
       preferenceKey={`betonning-list-columns:${me?.handle ?? ""}`}
       stateOptions={states.map((s) => ({ value: s.name, label: s.name }))}
       onstatechange={projectReadOnly ? undefined : move}

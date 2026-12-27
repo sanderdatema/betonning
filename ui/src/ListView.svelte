@@ -23,6 +23,9 @@
     items = [],
     listScope = "all",
     onscopechange = null,
+    moreColumns = [],
+    colBusy = new Set(),
+    onloadmore = () => {},
     preferenceKey = "betonning-list-columns",
     selectMode = false,
     selectedRefs = [],
@@ -286,6 +289,15 @@
       {/if}
     </tbody>
   </table>
+  {#if moreColumns.length}
+    <div class="list-pager">
+      {#each moreColumns as col (col.name)}
+        <button disabled={colBusy.has(col.name)} onclick={() => onloadmore(col.name)}>
+          {col.name} — {colBusy.has(col.name) ? $t("ui.loading") : $t("board.more", {count: col.remaining})}
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if paginated}
     <!-- BETON-359: alleen zichtbaar boven de 200-rijen-drempel. -->
     <div class="list-pager">
