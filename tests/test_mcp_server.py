@@ -314,6 +314,30 @@ def test_create_and_get_item(mcp_env):
     assert fetched["relations"]["blocks"] == []
 
 
+@pytest.mark.parametrize(("status", "header", "suffix"), [
+    (429, "60", " (Retry-After: 60)"),
+    (429, "Wed, 21 Oct 2015 07:28:00 GMT", " (Retry-After: Wed, 21 Oct 2015 07:28:00 GMT)"),
+    (429, "Sunday, 06-Nov-94 08:49:37 GMT", " (Retry-After: Sunday, 06-Nov-94 08:49:37 GMT)"),
+    (429, "Sun Nov  6 08:49:37 1994", " (Retry-After: Sun Nov  6 08:49:37 1994)"),
+    (429, None, ""),
+    (429, "-1", ""),
+    (429, "tomorrow", ""),
+    (403, "60", ""),
+])
+def test_mcp_error_preserves_valid_retry_after_only_for_429(status, header, suffix):
+    async def scenario():
+        def handler(request):
+            headers = {"Retry-After": header} if header is not None else {}
+            return httpx.Response(status, json={"detail": "Synthetic detail"}, headers=headers)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://test") as client:
+            with pytest.raises(RuntimeError) as error:
+                await mcp_server._call(client, "GET", "/api/v1/items/TEST-1")
+        assert str(error.value) == f"Betonning API {status}: Synthetic detail{suffix}"
+
+    _run(scenario())
+
+
 def test_get_item_unknown_ref_raises_clean_error(mcp_env):
     with pytest.raises(RuntimeError) as exc:
         _run(mcp_server.get_item("SOS-999"))

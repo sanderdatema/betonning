@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import re
 import time
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import uuid4
@@ -72,7 +73,22 @@ def _nice_http_error(exc: httpx.HTTPStatusError) -> RuntimeError:
         detail = exc.response.json().get("detail")
     except Exception:  # noqa: BLE001 — geen JSON-body → val terug op de ruwe tekst
         detail = exc.response.text
-    return RuntimeError(f"Betonning API {exc.response.status_code}: {detail}")
+    message = f"Betonning API {exc.response.status_code}: {detail}"
+    if exc.response.status_code == 429:
+        retry_after = exc.response.headers.get("Retry-After", "").strip()
+        valid = retry_after.isascii() and retry_after.isdecimal()
+        if retry_after and not valid:
+            # HTTP-date permits the current format and two obsolete forms.
+            for date_format in ("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %d %H:%M:%S %Y"):
+                try:
+                    datetime.strptime(retry_after, date_format)
+                    valid = True
+                    break
+                except ValueError:
+                    pass
+        if valid:
+            message += f" (Retry-After: {retry_after})"
+    return RuntimeError(message)
 
 
 async def _api(client: httpx.AsyncClient, method: str, path: str, **kwargs):
