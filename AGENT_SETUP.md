@@ -38,6 +38,13 @@ route is separate from the public URL.
 Client-specific configuration syntax varies, so use your client's supported secret
 mechanism rather than committing a copied configuration file.
 
+`list_items(project)` keeps its existing behavior: without `limit` it returns all
+matching non-archived tickets. To page through a stable project, set `limit` to
+1–500 and increase `offset` by the number returned until a page is shorter than
+the limit. Set `archived=true` to include archived tickets. Concurrent changes
+can shift offset-based pages; repeat the listing if a complete snapshot matters.
+For an exact ticket ref, use `get_item` rather than paginating a ref search.
+
 Use `load_memory` with the project and a matching `ticket_ref` or a specific
 `query`. Hindsight returns relevant sources from the global and authorized
 project banks. Project guardrails remain mandatory. Read the ticket and its plan when `has_plan` is true. Use inline `plan_md` only

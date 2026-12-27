@@ -38,6 +38,13 @@ route is separate from the public URL.
 Client-specific configuration syntax varies, so use your client's supported secret
 mechanism rather than committing a copied configuration file.
 
+`list_items(project)` keeps its existing behavior: without `limit` it returns all
+matching non-archived tickets. To page through a stable project, set `limit` to
+1–500 and increase `offset` by the number returned until a page is shorter than
+the limit. Set `archived=true` to include archived tickets. Concurrent changes
+can shift offset-based pages; repeat the listing if a complete snapshot matters.
+For an exact ticket ref, use `get_item` rather than paginating a ref search.
+
 Start work by loading project memory (`load_memory`) and reading the requested
 item. Fetch its plan when `has_plan` is true. Optionally pass `ticket_ref` with an
 explicit matching `project` to prioritize linked or related wiki pages within the
