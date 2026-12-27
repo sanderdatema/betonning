@@ -271,9 +271,13 @@ async def list_items(
     query: str | None = None,
     limit: int | None = None,
     ctx: Context | None = None,
+    offset: int | None = None,
+    archived: bool = False,
 ) -> list[dict]:
-    """Filter projecttickets. Lees bij has_plan het plan via get_item en zo nodig get_plan. Wacht bij
-    human_test_pending."""
+    """Filter projecttickets. Zonder limit worden alle matches teruggegeven; archief is standaard uit.
+    Voor pagina's: kies limit 1–500 en verhoog offset met het aantal resultaten tot een pagina
+    korter dan limit is. archived=true neemt ook gearchiveerde tickets mee. Gebruik get_item
+    voor een exacte ref. Lees bij has_plan zo nodig get_plan; wacht bij human_test_pending."""
     params: dict = {}
     if state is not None:
         params["state"] = state
@@ -285,6 +289,10 @@ async def list_items(
         params["q"] = query
     if limit is not None:
         params["limit"] = limit
+    if offset is not None:
+        params["offset"] = offset
+    if archived:
+        params["archived"] = True
     async with _client(_resolve_key(ctx)) as client:
         return await _call(
             client, "GET", f"/api/v1/projects/{project}/items", params=params

@@ -480,6 +480,62 @@ def test_list_items_filters_by_state(mcp_env):
     assert [i["title"] for i in todos] == ["todo-taak"]
 
 
+def test_list_items_pagination_and_archive_match_rest(mcp_env, monkeypatch):
+    from betonning.repo import items as items_repo
+
+    conn = db_module.connect(mcp_env.state.db_path)
+    project_id = projects_repo.get_by_key(conn, 'SOS')['id']
+    for n in range(507):
+        item = items_repo.create(conn, project_id=project_id, title=f'Task {n}')
+        if n < 3:
+            items_repo.archive(conn, item['id'])
+    projects_repo.create(conn, key='OTHER', name='Other')
+    conn.commit()
+    conn.close()
+    server = mcp_server.build_server()
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=mcp_env)
+        async with httpx.AsyncClient(transport=transport, base_url='http://test',
+                                     headers={'Authorization': f'Bearer {mcp_env.state.mcp_test_key}'}) as client:
+            created = await client.post('/api/v1/users', json={'handle': 'scoped', 'display_name': 'Scoped'})
+            assert created.status_code == 201
+            scoped_key = created.json()['api_key']
+            assert (await client.patch('/api/v1/users/scoped', json={'api_key_projects': ['SOS']})).status_code == 200
+            rest = await client.get('/api/v1/projects/SOS/items')
+            assert rest.status_code == 200
+            assert len(rest.json()) == 504
+            monkeypatch.setattr(mcp_server, '_resolve_key', lambda ctx=None: scoped_key)
+
+            async def call(**kwargs):
+                result = await server.call_tool('list_items', {'project': 'SOS', **kwargs})
+                return result[1]['result']
+
+            legacy = await call()
+            assert legacy == rest.json()
+            assert len(await call(state='backlog', limit=10)) == 10
+            for include_archived, expected in [(False, 504), (True, 507)]:
+                pages = []
+                while True:
+                    page = await call(limit=200, offset=len(pages), archived=include_archived)
+                    pages.extend(page)
+                    if len(page) < 200:
+                        break
+                rest_all = await client.get('/api/v1/projects/SOS/items', params={'archived': str(include_archived).lower()})
+                refs = [row['ref'] for row in pages]
+                assert len(refs) == len(set(refs)) == expected
+                assert refs == [row['ref'] for row in rest_all.json()]
+            assert (await client.get('/api/v1/projects/SOS/items', params={'limit': 501})).status_code == 422
+            with pytest.raises(RuntimeError, match='422'):
+                await mcp_server.list_items('SOS', limit=501)
+            with pytest.raises(RuntimeError, match='422'):
+                await mcp_server.list_items('SOS', limit=10, offset=-1)
+            with pytest.raises(RuntimeError, match='403'):
+                await mcp_server.list_items('OTHER', limit=10, offset=0, archived=True)
+
+    _run(scenario())
+
+
 def test_list_items_unknown_project_raises(mcp_env):
     with pytest.raises(RuntimeError) as exc:
         _run(mcp_server.list_items("NOPE"))
