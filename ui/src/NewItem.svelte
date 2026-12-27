@@ -66,7 +66,7 @@
   // volledig ge-unmount na sluiten, dus deze init-waarde volstaat.
   const defaults = newItemDefaults(project);
   let moreOpen = $state(defaults.moreOpen);
-  let itemType = $state(initial.originRef || initial.guardrail ? "guardrail" : "task");
+  const itemType = initial.originRef || initial.guardrail ? "guardrail" : "task";
   let scopeKind = $state("project");
   let reviewBy = $state("");
   let title = $state(initial.title ?? "");
@@ -521,9 +521,6 @@
       </div>
       {#if error}<p class="error">{error}</p>{/if}
       <form onsubmit={submit}>
-        {#if me?.kind === "human"}
-          <label class="field"><span>{$t("rules.type")}</span><select aria-label={$t("rules.type")} bind:value={itemType}><option value="task">{$t("rules.task")}</option><option value="guardrail">{$t("rules.rule")}</option></select></label>
-        {/if}
         <label class="field">
           <span>{$t("ticket.title")}</span>
           <!-- svelte-ignore a11y_autofocus -->

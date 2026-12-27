@@ -397,7 +397,6 @@
   let newColumn = $state("");
   // Voorinvulling voor NewItem (BETON-373: "Dupliceer" vanuit de Drawer).
   let newItemInitial = $state({});
-  const newRule = $derived(showRules && me?.kind === "human");
   let error = $state("");
   let loading = $state(false);
   let dragRef = $state(null);
@@ -1785,8 +1784,8 @@
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew("", { guardrail: newRule })} aria-label={$t(newRule ? "rules.new" : "nav.newTicket")} title={$t(newRule ? "rules.new" : "nav.newTicket")}>
-        <Plus size={16} /> <span class="tb-label">{$t(newRule ? "rules.new" : "nav.newTicket")}</span>
+      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
+        <Plus size={16} /> <span class="tb-label">{$t("nav.newTicket")}</span>
       </button>
 
       <!-- Avatar-menu: eigen instellingen, mijn tickets, thema, live, uitloggen. -->
@@ -2060,6 +2059,11 @@
     <section class="rule-list" aria-label={$t("rules.title")}>
       <div class="rule-toolbar">
         <h1>{$t("rules.title")}</h1>
+        {#if me?.kind === "human"}
+          <button class="primary" disabled={projectReadOnly} onclick={() => openNew("", { guardrail: true })}>
+            <Plus size={16} /> {$t("rules.new")}
+          </button>
+        {/if}
         <div class="rule-filters">
           <input type="search" bind:value={rulesQuery} aria-label={$t("rules.searchRules")} placeholder={$t("rules.searchRules")} />
           <select aria-label={$t("rules.status")} bind:value={rulesStatus}>
