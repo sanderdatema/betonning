@@ -3402,7 +3402,7 @@
                kolom i.p.v. de (korte) tijdlijn-sectie onderaan — daardoor blijft
                de composer altijd in beeld zonder naar beneden te scrollen. -->
           {#if !projectReadOnly}
-          <div class="composer" class:compact={composerCompact} onfocusin={() => (composerFocused = true)} onfocusout={onComposerFocusOut}>
+          <div class="composer" class:compact={composerCompact} hidden={editingCommentId != null} onfocusin={() => (composerFocused = true)} onfocusout={onComposerFocusOut}>
               <MarkdownEditor
                 bind:textareaRef={textarea}
                 ariaLabel={$uiText("ui.newComment")}
@@ -4715,6 +4715,9 @@
   }
   .composer.compact .btn-row {
     margin: 0;
+  }
+  .composer[hidden] {
+    display: none;
   }
 
   /* BETON-302: het slot is een waarschuwing, geen neutrale mededeling — vandaar
