@@ -83,6 +83,41 @@
   let milestone = $state(initial.milestone ?? "");
   let error = $state("");
   let busy = $state(false);
+  let createdPending = $state(null);
+  let uploadConflict = $state(null);
+  let uploadBase = $state(null);
+
+  async function reloadUploadConflict() {
+    try {
+      const latest = await api.item(createdPending.ref);
+      uploadConflict = { latest, saved: latest.description_md || "" };
+      error = "";
+    } catch (e) { error = e.message; }
+  }
+  function resolveUploadConflict(choice) {
+    if (!uploadConflict?.latest) return;
+    if (choice === "saved") description = uploadConflict.saved;
+    uploadBase = uploadConflict.latest;
+    uploadConflict = choice === "merge" ? { ...uploadConflict, choice } : null;
+  }
+  async function saveUploadedDescription() {
+    if (busy || (uploadConflict && uploadConflict.choice !== "merge") || uploadBase?.content_revision == null) return;
+    if (description === (uploadBase.description_md || "")) {
+      oncreated?.(createdPending);
+      return;
+    }
+    busy = true;
+    try {
+      await api.updateItem(createdPending.ref, { description_md: description, expected_content_revision: uploadBase.content_revision });
+      oncreated?.(createdPending);
+    } catch (e) {
+      if (e.status === 409 && e.detail?.item) {
+        uploadConflict = {};
+        await reloadUploadConflict();
+      } else error = e.message;
+    } finally { busy = false; }
+  }
+
 
   // Subtaak van (BETON-363): ref-autocomplete, mirror van het bestaande
   // relTarget-patroon hieronder (api.search + pijltjes/Enter). `initial.parent`
@@ -350,6 +385,7 @@
 
   async function submit(e) {
     e.preventDefault();
+    if (createdPending) { await saveUploadedDescription(); return; }
     if (!title.trim() || busy) return;
     if (itemType === "guardrail" && pendingImages.length) {
       error = $t("rules.noImages");
@@ -401,9 +437,16 @@
         }
         if (nextDescription !== createdDescription) {
           try {
-            await api.updateItem(created.ref, { description_md: nextDescription });
+            await api.updateItem(created.ref, { description_md: nextDescription, expected_content_revision: created.content_revision });
           } catch (err) {
-            failed.push($t("ticket.updateFailed", {error: err.message}));
+            if (err.status === 409 && err.detail?.item) {
+              createdPending = created;
+              description = nextDescription;
+              uploadConflict = {};
+              await reloadUploadConflict();
+            } else {
+              failed.push($t("ticket.updateFailed", {error: err.message}));
+            }
           }
         }
         uploading = false;
@@ -431,6 +474,7 @@
           );
         }
       }
+      if (createdPending) { busy = false; return; }
       oncreated?.(created);
     } catch (err) {
       error = err.message;
@@ -493,6 +537,24 @@
             }}
           />
         </label>
+          {#if uploadConflict}
+            <div role="alert">
+              <p>{$t("detail.createdConflict", {ref: createdPending.ref})}</p>
+              <p>{$t("detail.conflictChoice")}</p>
+              {#if uploadConflict.latest}
+                <strong>{$t("detail.savedVersion")}</strong>
+                <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{uploadConflict.saved || "—"}</pre>
+                <p>{$t(uploadConflict.choice === "merge" ? "detail.merging" : "detail.draftBelow")}</p>
+                <div class="btn-row">
+                  <button type="button" class="sm" onclick={() => resolveUploadConflict("draft")}>{$t("detail.keepDraft")}</button>
+                  <button type="button" class="sm" onclick={() => resolveUploadConflict("saved")}>{$t("detail.useSaved")}</button>
+                  <button type="button" class="sm" onclick={() => resolveUploadConflict("merge")}>{$t("detail.merge")}</button>
+                </div>
+              {:else}
+                <button type="button" onclick={reloadUploadConflict}>{$t("detail.reloadConflict")}</button>
+              {/if}
+            </div>
+          {/if}
         <label class="field">
           <span>{$t(itemType === "guardrail" ? "rules.text" : "ticket.description")}</span>
           <MarkdownEditor
@@ -568,8 +630,8 @@
         {/if}
         <div class="modal-foot">
           <Dialog.Close type="button" class="ghost">{$t("common.cancel")}</Dialog.Close>
-          <button class="primary" type="submit" disabled={busy || !title.trim() || (itemType === "guardrail" && !description.trim())}>
-            {$t("ticket.create")}
+          <button class="primary" type="submit" disabled={busy || !title.trim() || (uploadConflict && uploadConflict.choice !== "merge") || (itemType === "guardrail" && !description.trim())}>
+            {createdPending ? $t("ui.save") : $t("ticket.create")}
           </button>
         </div>
 
