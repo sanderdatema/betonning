@@ -129,6 +129,13 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
         assert detail["freshness"]["review_recommended"] is False
         brief = await call("resume_project", project="SOS")
         assert brief["next_action"] == {"kind": "review_findings", "ref": ref}
+        destination = await call("create_item", project="SOS", title="Delivery follow-up", state="done")
+        correction = {"ref": ref, "rollout_id": local["id"], "target_ref": destination["ref"],
+                      "request_id": "fix-link"}
+        assert await call("correct_delivery_link", **correction) == {"replayed": False}
+        assert await call("correct_delivery_link", **correction) == {"replayed": True}
+        assert [r["id"] for r in (await call("list_deliveries", ref=ref))["rollouts"]] == [rollout["id"]]
+        assert (await call("list_deliveries", ref=destination["ref"]))["rollouts"][0]["id"] == local["id"]
 
     _run(scenario())
 

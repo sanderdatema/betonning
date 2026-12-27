@@ -1,4 +1,24 @@
 {
+  "delivery_same_ticket": {
+    "en": "Choose a different ticket for this commit.",
+    "nl": "Kies een ander ticket voor deze commit."
+  },
+  "delivery_link_missing": {
+    "en": "This local commit is no longer linked to this ticket.",
+    "nl": "Deze lokale commit is niet meer aan dit ticket gekoppeld."
+  },
+  "delivery_correction_forbidden": {
+    "en": "Only a person or the original recorder can correct this link.",
+    "nl": "Alleen een mens of de oorspronkelijke registrerende agent kan deze koppeling corrigeren."
+  },
+  "delivery_ticket_archived": {
+    "en": "Restore the archived ticket before correcting its commit link.",
+    "nl": "Herstel het gearchiveerde ticket voordat je de commitkoppeling corrigeert."
+  },
+  "delivery_correction_request_used": {
+    "en": "This request ID was already used for a different correction.",
+    "nl": "Dit request-ID is al gebruikt voor een andere correctie."
+  },
   "assessment_author": {
     "en": "Only the assigned agent can set up the blind assessment.",
     "nl": "Alleen de toegewezen agent kan de blinde beoordeling voorbereiden."

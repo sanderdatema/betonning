@@ -166,6 +166,7 @@
 !src/betonning/migrations/080_work_packages.sql
 !src/betonning/migrations/081_ticket_evaluations.sql
 !src/betonning/migrations/082_model_usage_evidence.sql
+!src/betonning/migrations/083_rollout_links.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json

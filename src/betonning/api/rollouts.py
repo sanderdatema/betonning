@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .. import credential_policy, db
+from ..api_error_codes import CATALOG
 from ..deps import current_user, get_db, require_item
 from ..repo import items, projects, rollouts
 from .completion import CompletionCheck
@@ -17,6 +18,9 @@ from .items import _require_task_mutation, _require_unlocked
 router = APIRouter(tags=["rollouts"])
 
 _MAX_SQLITE_INT = (1 << 63) - 1
+_RequestId = Annotated[
+    str, StringConstraints(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
+]
 _Ref = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)]
 _Commit = Annotated[
     str, StringConstraints(pattern=r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$", to_lower=True)
@@ -43,7 +47,7 @@ class RolloutEnvironment(BaseModel):
 class RolloutIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
+    request_id: _RequestId
     refs: list[_Ref] = Field(min_length=1, max_length=50)
     commit: _Commit = Field(description="Git commit recorded or rolled out.")
     environments: list[RolloutEnvironment] = Field(
@@ -98,7 +102,7 @@ def register_rollout(
             if (
                 existing["commit"] != body.commit
                 or existing["environments"] != environments
-                or rollouts.item_ids(conn, existing["id"]) != item_ids
+                or rollouts.original_item_ids(conn, existing["id"]) != item_ids
             ):
                 raise HTTPException(409, "Request ID already used for different rollout evidence")
             return {**existing, "refs": body.refs, "replayed": True}
@@ -139,3 +143,57 @@ def list_rollouts(
         "ref": ref,
         "rollouts": rollouts.list_for_item(conn, item["id"], limit=limit, before_id=before_id),
     }
+
+
+class RolloutLinkCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: _RequestId
+    target_ref: _Ref
+
+    @field_validator("target_ref")
+    @classmethod
+    def normalize_target(cls, ref: str) -> str:
+        return _normalize_ref(ref)
+
+
+@router.post("/items/{ref}/rollouts/{rollout_id}/correct-link")
+def correct_rollout_link(
+    ref: str,
+    rollout_id: Annotated[int, Field(ge=1, le=_MAX_SQLITE_INT)],
+    body: RolloutLinkCorrection,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_user),
+) -> dict:
+    """Move one local commit link. People and the original recorder may correct it."""
+    try:
+        ref = _normalize_ref(ref)
+    except ValueError as exc:
+        raise HTTPException(404, f"Ongeldige ref: {ref}") from exc
+    if ref == body.target_ref:
+        raise HTTPException(422, CATALOG["delivery_same_ticket"]["nl"])
+
+    with db.transaction(conn):
+        source = require_item(conn, ref)
+        link = rollouts.item_link(conn, source["id"], rollout_id)
+        if link is None:
+            raise HTTPException(404, CATALOG["delivery_link_missing"]["nl"])
+        if not rollouts.may_correct(user, link["actor_id"]):
+            raise HTTPException(403, CATALOG["delivery_correction_forbidden"]["nl"])
+        target = require_item(conn, body.target_ref)
+        for item in (source, target):
+            _require_task_mutation(item)
+            _require_unlocked(item, user)
+            projects.require_writable(conn, item["project_id"])
+            if item["archived_at"] is not None:
+                raise HTTPException(409, CATALOG["delivery_ticket_archived"]["nl"])
+
+        existing = rollouts.correction_by_request(conn, user["id"], body.request_id)
+        if existing is not None:
+            if existing != (rollout_id, source["id"], target["id"]):
+                raise HTTPException(409, CATALOG["delivery_correction_request_used"]["nl"])
+            return {"replayed": True}
+        if not link["active"]:
+            raise HTTPException(409, CATALOG["delivery_link_missing"]["nl"])
+        rollouts.correct_link(conn, link, source["id"], target["id"], user["id"], body.request_id)
+    return {"replayed": False}

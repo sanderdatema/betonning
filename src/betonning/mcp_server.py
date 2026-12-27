@@ -1367,6 +1367,19 @@ async def list_deliveries(
         return await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/rollouts", params=params)
 
 
+async def correct_delivery_link(
+    ref: str, rollout_id: int, target_ref: str, request_id: str, ctx: Context | None = None,
+) -> dict:
+    """Move a local commit link from ref to target_ref. Get rollout_id from list_deliveries.
+    People or the original recorder can correct it within their project scopes.
+    Reuse request_id when retrying the same correction."""
+    body = {"target_ref": target_ref, "request_id": request_id}
+    async with _client(_resolve_key(ctx)) as client:
+        return await _call(
+            client, "POST", f"/api/v1/items/{quote(ref, safe='')}/rollouts/{rollout_id}/correct-link", json=body,
+        )
+
+
 async def get_coordination(
     ref: str, files: list[str] | None = None, interface_version: str | None = None,
     ctx: Context | None = None,
@@ -1510,6 +1523,7 @@ def build_server():
         complete_work,
         record_delivery,
         list_deliveries,
+        correct_delivery_link,
         create_item,
         update_item,
         set_state,
