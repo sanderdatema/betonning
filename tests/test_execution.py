@@ -145,6 +145,23 @@ def test_ordering_advice_preserves_prepared_and_running_execution(client, auth, 
     assert rejected.json()['error_code'] == 'execution_relation_blocked'
 
 
+def test_archived_blocker_is_visible_and_still_prevents_claim(client, auth, configured):
+    work = configured
+    blocker = client.post('/api/v1/projects/SOS/items', headers=auth, json={'title': 'Prerequisite'}).json()
+    response = client.post(f"/api/v1/items/{work['ref']}/relations", headers=auth,
+                           json={'type': 'blocked_by', 'target': blocker['ref']})
+    assert response.status_code == 201
+    assert client.patch(f"/api/v1/items/{blocker['ref']}", headers=auth, json={'state': 'done'}).status_code == 200
+    card = next(item for item in client.get('/api/v1/projects/SOS/items', headers=auth).json() if item['ref'] == work['ref'])
+    assert card['work_signals']['blocked_by'] == []
+    assert client.patch(f"/api/v1/items/{blocker['ref']}", headers=auth, json={'state': 'todo'}).status_code == 200
+    assert client.delete(f"/api/v1/items/{blocker['ref']}", headers=auth).status_code == 204
+    listing = client.get('/api/v1/projects/SOS/items', headers=auth).json()
+    card = next(item for item in listing if item['ref'] == work['ref'])
+    assert card['work_signals']['blocked_by'] == [blocker['ref']]
+    assert claim(client, work).json()['error_code'] == 'execution_relation_blocked'
+
+
 def blocked(client,work,kind='capability',**extra):
     return client.post(path(work,'block'),headers=work['headers'],json={
         'kind':kind,'reason':'Terminal access is unavailable.','missing_requirements':['terminal'],

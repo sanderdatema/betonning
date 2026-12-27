@@ -510,7 +510,6 @@ def work_signals_bulk(
             "LEFT JOIN states s ON s.id=b.state_id "
             f"WHERE r.related_item_id IN ({marks}) AND r.type='blocks' "
             f"AND {task_sql('b')} "
-            "AND b.archived_at IS NULL AND p.archived_at IS NULL "
             "AND (s.grp IS NULL OR s.grp NOT IN ('completed','cancelled')) ORDER BY b.id", ids,
         ):
             signals[row['related_item_id']]['blocked_by'].append(row['ref'])
