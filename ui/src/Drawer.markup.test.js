@@ -182,3 +182,15 @@ describe("Drawer.svelte — guardrail-sectie", () => {
     expect(section).not.toContain("”");
   });
 });
+
+it("reconnect refresh keeps content editors and their plan revision intact", () => {
+  const appSource = readFileSync(new URL("./App.svelte", import.meta.url), "utf-8");
+  const resync = appSource.slice(appSource.indexOf("onResync: () => {"), appSource.indexOf("},", appSource.indexOf("onResync: () => {")));
+  expect(resync).toContain("liveTick += 1");
+  const liveEffect = drawerSource.slice(drawerSource.indexOf("  let lastLive = liveTick;"), drawerSource.indexOf("  let quickHandoffs"));
+  expect(liveEffect).toContain("load()");
+  expect(liveEffect).not.toContain("!editingDesc");
+  expect(liveEffect).not.toContain("!editingPlan");
+  const planLoad = drawerSource.slice(drawerSource.indexOf("  async function loadPlan()"), drawerSource.indexOf("  async function togglePlan()"));
+  expect(planLoad).toContain("if (ref !== target || editingPlan) return false");
+});

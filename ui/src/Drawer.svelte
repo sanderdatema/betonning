@@ -320,13 +320,13 @@
     }
   });
 
-  // Live update binnengekomen → stil herladen, maar niet terwijl er bewerkt
-  // wordt (anders overschrijven we een half getypte comment/omschrijving).
+  // Teksteditors voor omschrijving en plan bewaren hun concept en revisie
+  // apart, zodat de overige details ook tijdens het bewerken kunnen verversen.
   let lastLive = liveTick;
   $effect(() => {
     if (liveTick !== lastLive) {
       lastLive = liveTick;
-      if (item && !editingTitle && !editingDesc && !editingPlan && !editingGuardrail && !confirmRejectGuardrail && editingCommentId == null) load();
+      if (item && !editingTitle && !editingGuardrail && !confirmRejectGuardrail && editingCommentId == null) load();
     }
   });
 
@@ -479,7 +479,7 @@
     try {
       const target = ref;
       const plan = await api.getPlan(target);
-      if (ref !== target) return false;
+      if (ref !== target || editingPlan) return false;
       planMd = plan.plan_md;
       planRevision = plan.content_revision;
       return true;

@@ -722,6 +722,7 @@
       // herladen is het vangnet — via de bestaande 200ms-debounce, zodat een
       // herverbinding tijdens een burst één reload oplevert.
       onResync: () => {
+        liveTick += 1;
         fullReloadSoon();
         refreshSideEffectsSoon();
       },
