@@ -1,6 +1,13 @@
 // Wikiteksten; pagina-inhoud, slugs en verwijzingen blijven gebruikersdata.
 export const wikiMessages = {
   "en": {
+    "knowledge.title": "Knowledge",
+    "knowledge.sections": "Knowledge sections",
+    "knowledge.items": "Knowledge items",
+    "knowledge.new": "New knowledge item",
+    "knowledge.empty": "No knowledge items in this scope.",
+    "knowledge.selectItem": "Choose a knowledge item to read or edit.",
+    "knowledge.selectProposal": "Choose a proposal to review.",
     "wiki.knowledge": "Knowledge base",
     "wiki.overview": "Overview",
     "wiki.clearSearch": "Clear search",
@@ -95,6 +102,13 @@ export const wikiMessages = {
     "wiki.newTab": "Open in a new tab"
   },
   "nl": {
+    "knowledge.title": "Kennis",
+    "knowledge.sections": "Kennisonderdelen",
+    "knowledge.items": "Kennisitems",
+    "knowledge.new": "Nieuw kennisitem",
+    "knowledge.empty": "Geen kennisitems in deze scope.",
+    "knowledge.selectItem": "Kies een kennisitem om te lezen of te bewerken.",
+    "knowledge.selectProposal": "Kies een voorstel om te beoordelen.",
     "wiki.knowledge": "Kennisbank",
     "wiki.overview": "Overzicht",
     "wiki.clearSearch": "Zoekopdracht wissen",

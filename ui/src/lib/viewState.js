@@ -35,7 +35,7 @@ export function writePersisted(key, value) {
 // waarde valt terug op het bord.
 // BETON-372: "activity" is de vierde basis-view (de activiteitenfeed).
 // BETON-371: "overview" is de vijfde — de stand over ÁLLE projecten.
-export const VIEWS = ["board", "list", "activity", "overview"];
+export const VIEWS = ["board", "list", "knowledge", "activity", "overview"];
 export const DEFAULT_VIEW = "board";
 export const VIEW_KEY = "betonning-view";
 
@@ -53,7 +53,7 @@ export function readView(raw) {
 // predicaat i.p.v. drie losse `activeView !== …`-ketens in App.svelte — die
 // liepen bij elke nieuwe view uit de pas.
 export function hidesProjectFilters(view) {
-  return view === "activity" || view === "overview";
+  return view === "knowledge" || view === "activity" || view === "overview";
 }
 
 // --- Overlay-stack ----------------------------------------------------------

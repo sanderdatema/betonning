@@ -67,6 +67,7 @@
   import ListView from "./ListView.svelte";
   import ItemAction from "./ItemAction.svelte";
   import Inbox from "./Inbox.svelte";
+  import Knowledge from "./Knowledge.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import NewItem from "./NewItem.svelte";
   import NewProject from "./NewProject.svelte";
@@ -121,6 +122,7 @@
     Monitor,
     Flag,
     LayoutGrid,
+    BookOpen,
     Globe,
     FolderOpen,
     List,
@@ -319,7 +321,12 @@
     filters.state = "";
     writePersisted(LIST_SCOPE_KEY, value);
   }
-  function setActiveView(v) {
+  let knowledgeGuard = $state(null);
+  let knowledgeScope = $state("project");
+  let knowledgeReview = $state(false);
+  let knowledgeEntry = $state(0);
+  function setActiveView(v, confirmed = false) {
+    if (!confirmed && activeView === "knowledge" && v !== "knowledge" && knowledgeGuard) { knowledgeGuard(() => setActiveView(v, true)); return; }
     if (!isView(v)) return;
     showRules = false;
     activeView = v;
@@ -869,7 +876,10 @@
     if (a.view) setActiveView(a.view);
     if (a.project) switchProject(a.project);
   }
-  async function switchProject(k) {
+  async function switchProject(k, confirmed = false) {
+    if (!confirmed && activeView === "knowledge" && knowledgeGuard) {
+      return new Promise(resolve => { if (!knowledgeGuard(() => resolve(switchProject(k, true)))) resolve(); });
+    }
     invalidateSearch();
     current = k;
     rulesQuery = "";
@@ -1119,7 +1129,13 @@
   // Back/forward: route opnieuw uit het pad + querystring afleiden en de
   // view/filters/scope/sort herstellen naar wat ze waren toen die entry werd
   // gepusht (ontbrekend veld = de default van dat moment, BETON-358).
-  async function onPopState() {
+  async function onPopState(confirmed = false) {
+    if (confirmed !== true && activeView === "knowledge" && knowledgeGuard) {
+      const destination = location.pathname + location.search;
+      const allowed = knowledgeGuard(() => { history.replaceState({}, "", destination); onPopState(true); });
+      if (!allowed) history.pushState({}, "", buildPath(current, selectedRef, currentQuery()));
+      return;
+    }
     invalidateSearch();
     const r = readRoute();
     selectedCommentTarget = r.commentId ?? null;
@@ -1720,7 +1736,10 @@
         >
           <List size={16} /> <span class="nav-label">{$t("nav.list")}</span>
         </button>
-        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { exitSelectMode(); showRules = true; }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
+        {#if me?.kind === "human"}
+          <button class="nav-tab" class:active={!showRules && activeView === "knowledge"} aria-pressed={!showRules && activeView === "knowledge"} title={$t("knowledge.title")} aria-label={$t("knowledge.title")} onclick={() => setActiveView("knowledge")}><BookOpen size={16} /><span class="nav-label">{$t("knowledge.title")}</span></button>
+        {/if}
+        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { const open = () => { exitSelectMode(); showRules = true; }; if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open); else open(); }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
         <button
           class="nav-tab"
           class:active={!showRules && activeView === "activity"}
@@ -2122,6 +2141,8 @@
         {/each}
       {/if}
     </section>
+  {:else if activeView === "knowledge" && me?.kind === "human"}
+    {#key `${knowledgeEntry}:${current}`}<Knowledge {liveTick} project={current} projectName={currentName} projectArchived={projectReadOnly} initialScope={knowledgeScope} initialProposals={knowledgeReview} onchanged={refreshInbox} onleaveguard={(guard) => knowledgeGuard = guard} />{/key}
   {:else if activeView === "overview"}
     <Overview
       {liveTick}
@@ -2637,6 +2658,11 @@
       {avatarMap}
       onopen={(r, cmtId) => { closeOverlayNamed("inbox"); navigateRef(r, cmtId); }}
       onseen={refreshInbox}
+      onknowledge={(project) => {
+        const open = async () => { closeOverlayNamed("inbox"); if (project && project !== current) await switchProject(project, true); knowledgeScope = project ? "project" : "global"; knowledgeReview = true; knowledgeEntry++; setActiveView("knowledge", true); };
+        closeOverlayNamed("inbox");
+        if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open); else open();
+      }}
       ondeliveries={() => { closeOverlayNamed("inbox"); openOverlaySoon("deliveries"); }}
       onclose={() => { closeOverlayNamed("inbox"); refreshInbox(); }}
     />

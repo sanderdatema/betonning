@@ -282,6 +282,7 @@
 !ui/src/Inbox.svelte
 !ui/src/InstallationSettings.svelte
 !ui/src/ItemAction.svelte
+!ui/src/Knowledge.svelte
 !ui/src/LanguagePicker.svelte
 !ui/src/ListView.svelte
 !ui/src/MarkdownEditor.svelte

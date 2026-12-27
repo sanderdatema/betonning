@@ -23,12 +23,13 @@ import {
 
 describe("basis-content-view", () => {
   it("kent precies bord/lijst/wiki/activiteit/overzicht", () => {
-    expect(VIEWS).toEqual(["board", "list", "activity", "overview"]);
+    expect(VIEWS).toEqual(["board", "list", "knowledge", "activity", "overview"]);
   });
 
   it("isView herkent alleen geldige views", () => {
     expect(isView("board")).toBe(true);
     expect(isView("wiki")).toBe(false);
+    expect(isView("knowledge")).toBe(true);
     expect(isView("activity")).toBe(true);
     expect(isView("overview")).toBe(true);
     expect(isView("inbox")).toBe(false); // inbox is een overlay, geen view
@@ -48,6 +49,7 @@ describe("basis-content-view", () => {
     // De board-zoekbalk en de filter-pills horen alleen bij bord/lijst; de
     // andere views hebben hun eigen navigatie of gaan over álle projecten.
     expect(hidesProjectFilters("wiki")).toBe(false);
+    expect(hidesProjectFilters("knowledge")).toBe(true);
     expect(hidesProjectFilters("activity")).toBe(true);
     expect(hidesProjectFilters("overview")).toBe(true);
     expect(hidesProjectFilters("board")).toBe(false);

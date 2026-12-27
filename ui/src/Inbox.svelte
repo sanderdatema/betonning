@@ -29,7 +29,6 @@
   import ErrorNote from "./ErrorNote.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
-  import WikiReview from "./WikiReview.svelte";
   import {
     X, AtSign, UserCheck, MessageSquare, Bell, CheckCheck, ChevronRight, Check,
     MessageCircleQuestion, CalendarClock, ShieldQuestionMark, ServerOff,
@@ -41,6 +40,7 @@
     avatarMap = new Map(),
     onopen = () => {},
     onseen = () => {},
+    onknowledge = () => {},
     ondeliveries = () => {},
     onclose = () => {},
   } = $props();
@@ -257,7 +257,6 @@
         options={[
           { value: "notifications", label: $t("inbox.notificationsCount", { count: unreadTotal }) },
           { value: "questions", label: $t("inbox.questionsCount", { count: questionsError ? "!" : !questionsLoaded ? "…" : openTotal }) },
-          ...(knowledgeScopes.length || panel === "knowledge" ? [{ value: "knowledge", label: `${$t("wiki.review")} · ${knowledgeScopes.reduce((sum, scope) => sum + scope.count, 0)}` }] : []),
         ]}
         value={panel}
         onchange={(value) => (panel = value)}
@@ -266,16 +265,7 @@
       />
     </div>
 
-    {#if panel === "knowledge"}
-      {#each knowledgeScopes as scope (scope.project)}
-        <section class="knowledge-scope">
-          <h2>{scope.project || $t("wiki.global")}</h2>
-          <WikiReview project={scope.project} {liveTick} onchanged={onseen} />
-        </section>
-      {:else}
-        <div class="inbox-fill"><EmptyState icon={Bell} title={$t("wiki.noProposals")} /></div>
-      {/each}
-    {:else if panel === "notifications"}
+    {#if panel === "notifications"}
     <div class="inbox-filter">
       <SegmentedControl
         options={FILTER_OPTIONS}
@@ -289,6 +279,13 @@
       </button>
     </div>
 
+    {#if knowledgeScopes.length}
+      <section class="agent-alerts" aria-label={$t("wiki.review")}>
+        {#each knowledgeScopes as scope (scope.project)}
+          <button class="link" onclick={() => onknowledge(scope.project)}>{$t(scope.count === 1 ? "wiki.reviewOne" : "wiki.reviewMany", {count: scope.count})} — {scope.project || $t("wiki.global")}</button>
+        {/each}
+      </section>
+    {/if}
     {#if alerts.length}
       <section class="agent-alerts" aria-label={$t("inbox.unreachable")}>
         <ul class="oq-list">
@@ -450,8 +447,6 @@
 </DrawerDialog>
 
 <style>
-  .knowledge-scope { padding: var(--space-4) var(--space-5) 0; }
-  .knowledge-scope h2 { font-size: var(--text-sm); margin: 0 0 var(--space-2); color: var(--text-secondary); }
   .inbox-panel {
     display: flex;
     flex-direction: column;
