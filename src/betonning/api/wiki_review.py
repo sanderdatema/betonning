@@ -19,6 +19,11 @@ class ProtectionIn(BaseModel):
     slug: str = Field(max_length=100)
     protected: bool
 
+@router.get('/wiki-proposals/scopes')
+def proposal_scopes(conn: sqlite3.Connection = Depends(get_db),
+                    user: sqlite3.Row = Depends(current_human)):
+    return wiki_review.pending_scopes(conn, user)
+
 @router.get('/wiki-proposals')
 def proposals(project: str | None = None, conn: sqlite3.Connection = Depends(get_db),
               _: sqlite3.Row = Depends(current_human)):

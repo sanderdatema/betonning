@@ -195,6 +195,8 @@ def _enforce_policy(request, user, conn):
     # Rollout registration enforces the project scope for every ref in its body.
     if method == "POST" and path == "/api/v1/rollouts":
         return
+    if read and path == "/api/v1/wiki-proposals/scopes":
+        return  # The endpoint filters each scope before returning counts.
     if path.startswith("/api/v1/wiki-proposals"):
         raise HTTPException(403, "Review valt buiten de projectscopes")
     if read and (path == "/api/v1/skills" or (params.get("name") and path == f"/api/v1/skills/{params['name']}")):

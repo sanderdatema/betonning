@@ -3,8 +3,48 @@ import pytest
 
 from betonning.outbound import outbound
 from betonning.repo import llm_usage
+from betonning.repo import users
 
 pytestmark = pytest.mark.usefixtures("memory_bank")
+
+
+def test_pending_review_scopes_preserve_human_review_permissions(client, auth, conn, project):
+    _, key = users.create(conn, handle="writer", display_name="Writer", kind="agent")
+    agent = {"Authorization": f"Bearer {key}"}
+    global_proposal = client.post('/api/v1/wiki', headers=agent, json={
+        'slug': 'global-guide', 'title': 'Global guide', 'body_md': 'Global suggestion',
+    }).json()
+    path = f'/api/v1/projects/{project}/wiki'
+    assert client.post(path, headers=auth, json={
+        'slug': 'project-guide', 'title': 'Project guide', 'body_md': 'Original',
+    }).status_code == 201
+    assert client.put('/api/v1/wiki-protection', headers=auth, json={
+        'project': project, 'slug': 'project-guide', 'protected': True,
+    }).status_code == 200
+    proposal = client.patch(f'{path}/project-guide', headers=agent, json={'body_md': 'Suggested'}).json()
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=auth).json() == [
+        {'project': None, 'count': 1}, {'project': project, 'count': 1},
+    ]
+    assert client.delete(f'/api/v1/projects/{project}', headers=auth).status_code == 204
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=auth).json() == [{'project': None, 'count': 1}]
+    assert client.post(f"/api/v1/wiki-proposals/{proposal['proposal_id']}/review", headers=auth, json={'approve': True}).status_code == 409
+    assert client.post(f'/api/v1/projects/{project}/restore', headers=auth).status_code == 200
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=agent).status_code == 403
+    reviewer, reviewer_key = users.create(conn, handle='reviewer', display_name='Reviewer', kind='human')
+    limited = {'Authorization': f'Bearer {reviewer_key}'}
+    users.admin_update(conn, reviewer['id'], {'api_key_projects': [project]})
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=limited).json() == []
+    assert client.get('/api/v1/wiki-proposals', headers=limited).status_code == 403
+    assert client.post(f"/api/v1/wiki-proposals/{global_proposal['proposal_id']}/review", headers=limited, json={'approve': True}).status_code == 403
+    users.admin_update(conn, reviewer['id'], {'api_key_scopes': ['read']})
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=limited).json() == []
+    assert client.post(f"/api/v1/wiki-proposals/{proposal['proposal_id']}/review", headers=limited, json={'approve': True}).status_code == 403
+    users.admin_update(conn, reviewer['id'], {'api_key_scopes': None})
+    assert client.post(f"/api/v1/wiki-proposals/{proposal['proposal_id']}/review", headers=limited, json={'approve': True}).status_code == 403
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=limited).json() == []
+    assert client.post(f"/api/v1/wiki-proposals/{proposal['proposal_id']}/review", headers=auth, json={'approve': True}).status_code == 200
+    assert client.post(f"/api/v1/wiki-proposals/{global_proposal['proposal_id']}/review", headers=auth, json={'approve': False}).status_code == 200
+    assert client.get('/api/v1/wiki-proposals/scopes', headers=auth).json() == []
 
 
 def test_global_agent_proposal_and_human_review(client, auth):

@@ -331,6 +331,7 @@ export const api = {
     req("DELETE", `/items/${ref}/relations`, { type, target }),
   // Wiki / memory-provider (BETON-24). project=null → globale wiki.
   wikiProposals: (project) => req("GET", `/wiki-proposals${project ? `?project=${encodeURIComponent(project)}` : ""}`),
+  wikiProposalScopes: () => req("GET", "/wiki-proposals/scopes"),
   wikiReview: (id, approve) => req("POST", `/wiki-proposals/${id}/review`, { approve }),
   wikiProtect: (project, slug, protectedValue) => req("PUT", "/wiki-protection", {project, slug, protected: protectedValue}),
   wikiList: (project) => req("GET", project ? `/projects/${project}/wiki` : "/wiki"),

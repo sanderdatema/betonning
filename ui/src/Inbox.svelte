@@ -29,6 +29,7 @@
   import ErrorNote from "./ErrorNote.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
+  import WikiReview from "./WikiReview.svelte";
   import {
     X, AtSign, UserCheck, MessageSquare, Bell, CheckCheck, ChevronRight, Check,
     MessageCircleQuestion, CalendarClock, ShieldQuestionMark, ServerOff,
@@ -36,6 +37,7 @@
 
   let {
     liveTick = 0,
+    knowledgeScopes = [],
     avatarMap = new Map(),
     onopen = () => {},
     onseen = () => {},
@@ -51,6 +53,7 @@
   let questionsError = $state("");
   let questionsLoaded = $state(false);
   let panel = $state("notifications");
+  let knowledgeProject = $state(null);
   let error = $state("");
   let filter = $state("all"); // 'all' | 'unread'
   let expanded = $state(new Set()); // uitgeklapte groepen, gekeyd op ref
@@ -263,7 +266,11 @@
       />
     </div>
 
-    {#if panel === "notifications"}
+    {#if panel === "knowledge"}
+      <button class="link" onclick={() => (panel = "notifications")}>{$t("common.back")}</button>
+      <h2>{knowledgeProject || $t("wiki.global")}</h2>
+      <WikiReview project={knowledgeProject} {liveTick} onchanged={onseen} />
+    {:else if panel === "notifications"}
     <div class="inbox-filter">
       <SegmentedControl
         options={FILTER_OPTIONS}
@@ -277,6 +284,15 @@
       </button>
     </div>
 
+    {#if knowledgeScopes.length}
+      <section class="agent-alerts" aria-label={$t("wiki.review")}>
+        {#each knowledgeScopes as scope (scope.project)}
+          <button class="link" onclick={() => { knowledgeProject = scope.project; panel = "knowledge"; }}>
+            {$t(scope.count === 1 ? "wiki.reviewOne" : "wiki.reviewMany", {count: scope.count})} — {scope.project || $t("wiki.global")}
+          </button>
+        {/each}
+      </section>
+    {/if}
     {#if alerts.length}
       <section class="agent-alerts" aria-label={$t("inbox.unreachable")}>
         <ul class="oq-list">
@@ -298,7 +314,7 @@
 
     {#if loading && !entries.length}
       <div class="inbox-loading"><Skeleton preset="rows" count={5} /></div>
-    {:else if !error && !filteredGroups.length}
+    {:else if !error && !filteredGroups.length && !knowledgeScopes.length}
       <div class="inbox-fill">
         <EmptyState
           icon={Bell}

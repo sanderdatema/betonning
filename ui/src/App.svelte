@@ -349,6 +349,8 @@
   let mineGroup = $state("project"); // 'project' | 'state'
   // Inbox (BETON-55): events die jou raken + ongelezen-badge.
   let inboxUnread = $state(0);
+  let knowledgeScopes = $state([]);
+  let inboxRefreshSeq = 0;
   // Browser-notificaties (BETON-368): welke inbox-event-ids (per ref, want
   // due-entries dragen allemaal event_id 0) we al zagen — alleen ná de eerste
   // poll ("seeded") melden we nieuwe, anders zou elke page-load de héle
@@ -663,8 +665,18 @@
   // (INBOX_FETCH_LIMIT) en groeperen met de gedeelde helper, zodat de badge en
   // de kop-teller in het paneel per constructie hetzelfde getal tonen.
   async function refreshInbox() {
+    const request = ++inboxRefreshSeq;
+    const session = me;
+    let scopes = [];
+    if (me?.kind === "human") {
+      try { scopes = await api.wikiProposalScopes(); }
+      catch { /* inbox remains available if review lookup fails */ }
+    }
+    if (request !== inboxRefreshSeq || me !== session) return;
+    knowledgeScopes = scopes;
     try {
       const data = await api.inbox(INBOX_FETCH_LIMIT);
+      if (request !== inboxRefreshSeq || me !== session) return;
       const items = data.items ?? [];
       inboxUnread = unreadGroupCount(items);
       notifyNewInboxItems(items);
@@ -775,6 +787,8 @@
   }
   function sideEffectRelevant(type) {
     return (
+      type === "wiki.proposed" ||
+      type === "wiki.reviewed" ||
       type === "item.created" ||
       type === "item.updated" ||
       type === "item.archived" ||
@@ -1725,11 +1739,12 @@
         class:active={hasOverlay(overlays, "inbox")}
         aria-pressed={hasOverlay(overlays, "inbox")}
         title="Inbox"
-        aria-label={"Inbox" + (inboxUnread ? " — " + $t("inbox.unread", {count: inboxUnread}) : "")}
-        onclick={() => openOverlay("inbox")}
+        aria-label={"Inbox" + (inboxUnread ? " — " + $t("inbox.unread", {count: inboxUnread}) : "") + (knowledgeScopes.length ? " — " + $t("wiki.review") : "")}
+        onclick={() => { refreshInbox(); openOverlay("inbox"); }}
       >
         <Bell size={18} />
         {#if inboxUnread}<span class="inbox-badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
+        {#if knowledgeScopes.length}<span class="inbox-knowledge-badge" title={$t("wiki.review")} aria-hidden="true"></span>{/if}
       </button>
 
       <!-- "Meer": laagfrequente project- en (mens-only) beheer-acties. -->
@@ -2618,6 +2633,7 @@
   {#if hasOverlay(overlays, "inbox")}
     <Inbox
       {liveTick}
+      {knowledgeScopes}
       {avatarMap}
       onopen={(r, cmtId) => { closeOverlayNamed("inbox"); navigateRef(r, cmtId); }}
       onseen={refreshInbox}
@@ -2906,6 +2922,15 @@
   /* Inbox-nav-tab + ongelezen-badge (BETON-55/222). */
   .tb-inbox {
     position: relative;
+  }
+  .inbox-knowledge-badge {
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
   }
   .inbox-badge {
     position: absolute;

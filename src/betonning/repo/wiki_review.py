@@ -4,7 +4,23 @@ from __future__ import annotations
 
 import hashlib
 
+from .. import credential_policy
 from . import wiki, events
+
+
+def pending_scopes(conn, user):
+    """Count reviewable proposals without disclosing their contents."""
+    if (user['kind'] != 'human'
+            or credential_policy.projects(user) is not None
+            or not {'read', 'write', 'memory:write', 'admin'} <= credential_policy.scopes(user)):
+        return []
+    rows = conn.execute(
+        "SELECT p.key AS project, count(*) AS count FROM wiki_proposals wp "
+        "LEFT JOIN projects p ON p.id=wp.project_id "
+        "WHERE wp.status='pending' AND (wp.project_id IS NULL OR (p.id IS NOT NULL AND p.archived_at IS NULL)) "
+        "GROUP BY wp.project_id ORDER BY p.key"
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def digest(page) -> str | None:
