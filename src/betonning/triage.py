@@ -542,6 +542,9 @@ def apply_comment_eval(
     if not items_repo.is_task(item):
         return
     with db_module.transaction(conn):
+        item = items_repo.get(conn, item["id"])
+        if not items_repo.is_task(item):
+            return
         if feedback.pending(conn, item["id"]):
             return
         # BETON-282: een reactie op één specifieke comment is gericht aan de
@@ -1278,8 +1281,11 @@ def apply_triage(
     relaties/comment) en markeer het als getriaged. Eén transactie."""
     if not items_repo.is_task(item):
         return
-    project_id = item["project_id"]
     with db_module.transaction(conn):
+        item = items_repo.get(conn, item["id"])
+        if not items_repo.is_task(item):
+            return
+        project_id = item["project_id"]
         if feedback.pending(conn, item["id"]):
             return
         # Veld-updates (priority/assignee/state) — alleen wat oplosbaar is én nog

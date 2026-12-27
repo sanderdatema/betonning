@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from betonning import db as db_module
 from betonning import embeddings as emb
 from betonning import llm as llm_mod
 from betonning import storage
@@ -1575,6 +1576,36 @@ def _person_id(conn):
         if users_repo.get_by_handle(conn, "person")
         else conn.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()["id"]
     )
+
+
+@pytest.mark.parametrize("phase", ["initial", "comment"])
+def test_assignment_changed_during_model_call_is_preserved(conn, db_path, seeded, phase):
+    project_id, triage_id = seeded
+    human, _ = users_repo.create(conn, handle="reviewer", display_name="Reviewer", kind="human")
+    item = _make_item(conn, project_id, "Assignment race")
+    comment = _comment(conn, item, human["id"], "@triage Please assess") if phase == "comment" else None
+    reply = (
+        {"type_label": "chore", "assignee": "claude"} if phase == "initial"
+        else {"action": "assign_claude", "comment": "Ready"}
+    )
+
+    class AssignDuringCall(FakeLLM):
+        def complete(self, messages):
+            other = db_module.connect(db_path)
+            try:
+                items_repo.update(other, item["id"], {"assignee_id": human["id"]})
+            finally:
+                other.close()
+            return super().complete(messages)
+
+    llm = AssignDuringCall(reply)
+    if phase == "initial":
+        triage_worker.triage_once(conn, item["id"], llm, None, triage_user_id=triage_id)
+    else:
+        triage_worker.evaluate_comment_once(conn, comment["id"], llm, triage_user_id=triage_id)
+        assert comments_repo.get(conn, comment["id"])["evaluated_at"] is not None
+    assert llm.last_messages is not None
+    assert items_repo.get(conn, item["id"])["assignee_id"] == human["id"]
 
 
 def test_build_comment_eval_messages_has_thread_and_new_comment():
