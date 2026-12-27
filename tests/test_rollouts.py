@@ -56,6 +56,34 @@ def _for_item(client, headers, ref):
     return client.get(f"/api/v1/items/{ref}/rollouts", headers=headers)
 
 
+def test_local_commit_on_closed_ticket_preserves_state_and_permissions(client, auth, conn, project):
+    ref = _create(client, auth, project, title="Completed work", state="done").json()["ref"]
+    actor, key = users.create(conn, handle="recorder", display_name="Recorder", kind="agent")
+    headers = {"Authorization": f"Bearer {key}"}
+    body = {"request_id": "local-1", "refs": [ref], "commit": _COMMIT, "environments": []}
+
+    denied_comment = client.post(f"/api/v1/items/{ref}/comments", headers=headers, json={"body_md": "Commit recorded"})
+    assert denied_comment.status_code == 409
+    assert "record_delivery" in denied_comment.json()["detail"]["message"]
+    assert denied_comment.json()["error_code"] == "closed_comment_forbidden"
+    users.admin_update(conn, actor["id"], {"api_key_scopes": ["read"]})
+    assert _record(client, headers, body).status_code == 403
+    users.admin_update(conn, actor["id"], {"api_key_scopes": ["read", "write"], "api_key_projects": ["OTHER"]})
+    assert _record(client, headers, body).status_code == 403
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    saved = _record(client, headers, body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["outcome"] == "skipped"
+    assert saved.json()["environments"] == []
+    assert _record(client, headers, body).json()["replayed"] is True
+    assert _for_item(client, headers, ref).json()["rollouts"][0]["commit"] == _COMMIT
+    assert conn.execute("SELECT actor_id FROM rollouts WHERE id=?", (saved.json()["id"],)).fetchone()[0] == actor["id"]
+    assert client.get(f"/api/v1/items/{ref}", headers=auth).json()["state"] == "done"
+    assert client.delete(f"/api/v1/projects/{project}", headers=auth).status_code == 204
+    assert _record(client, headers, {**body, "request_id": "local-2"}).status_code == 409
+    assert len(_for_item(client, auth, ref).json()["rollouts"]) == 1
+
+
 def test_mixed_delivery_is_shared_and_keeps_work_status(client, auth, rollout_body):
     closed, active = rollout_body["refs"]
     response = _record(client, auth, rollout_body)

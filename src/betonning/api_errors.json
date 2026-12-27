@@ -560,8 +560,8 @@
     "en": "This item has changed since it was loaded (updated_at does not match)"
   },
   "closed_comment_forbidden": {
-    "nl": "Dit ticket is gesloten; agents reageren er niet meer op. Ben je het er niet mee eens? Zet hem terug op `todo` en plaats dán een comment met de reden.",
-    "en": "This ticket is closed; agents can no longer comment on it. To dispute the closure, move it back to `todo` and then add a comment explaining why."
+    "nl": "Dit ticket is gesloten; agents reageren er niet meer op. Registreer een latere lokale commit met `record_delivery` en `environments=[]`; lees terug met `list_deliveries`. Ben je het niet eens met de afsluiting, zet het ticket dan terug op `todo` en licht dat toe.",
+    "en": "This ticket is closed; agents can no longer comment on it. Record a later local commit with `record_delivery` and `environments=[]`; verify it with `list_deliveries`. To dispute closure, move the ticket back to `todo` and explain why."
   },
   "closed_comment_edit_forbidden": {
     "nl": "Dit ticket is gesloten; agents wijzigen hun comments er niet meer op. Zet het ticket terug op `todo` als een correctie echt nodig is.",

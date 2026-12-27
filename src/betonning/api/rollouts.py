@@ -45,8 +45,10 @@ class RolloutIn(BaseModel):
 
     request_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
     refs: list[_Ref] = Field(min_length=1, max_length=50)
-    commit: _Commit = Field(description="Git commit being rolled out.")
-    environments: list[RolloutEnvironment] = Field(min_length=1, max_length=10)
+    commit: _Commit = Field(description="Git commit recorded or rolled out.")
+    environments: list[RolloutEnvironment] = Field(
+        max_length=10, description="Observed environments; use an empty list for a local commit without rollout."
+    )
 
     @field_validator("refs")
     @classmethod
@@ -87,7 +89,7 @@ def register_rollout(
         env.model_dump() for env in sorted(body.environments, key=lambda env: env.name)
     ]
     outcomes = {env.outcome for env in body.environments}
-    outcome = outcomes.pop() if len(outcomes) == 1 else "partial"
+    outcome = "skipped" if not outcomes else outcomes.pop() if len(outcomes) == 1 else "partial"
     with db.transaction(conn):
         targets = [require_item(conn, ref) for ref in body.refs]
         item_ids = {item["id"] for item in targets}

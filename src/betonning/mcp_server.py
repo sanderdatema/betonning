@@ -1322,7 +1322,8 @@ async def record_delivery(
     request_id: str, refs: list[str], commit: str, environments: list[dict],
     ctx: Context | None = None,
 ) -> dict:
-    """Record a rollout for up to 50 refs. Reuse request_id for retries. Each environment needs name,
+    """Record a commit or rollout for up to 50 refs without changing ticket state. Use environments=[]
+    for a local commit with no rollout; list_deliveries reads it back. Reuse request_id for retries. Each environment needs name,
     observed commit or null, outcome, restart and health_check. Use full commits and complete_work
     check objects."""
     body = {"request_id": request_id, "refs": refs, "commit": commit, "environments": environments}
@@ -1333,7 +1334,8 @@ async def record_delivery(
 async def list_deliveries(
     ref: str, limit: int = 10, before_id: int | None = None, ctx: Context | None = None,
 ) -> dict:
-    """Read rollout results per environment. Pass the last rollout ID to load older entries."""
+    """Read commit and rollout evidence. Empty environments and skipped outcome mean no rollout was recorded.
+    Pass the last rollout ID to load older entries."""
     params = {"limit": limit}
     if before_id is not None:
         params["before_id"] = before_id

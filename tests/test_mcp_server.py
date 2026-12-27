@@ -119,6 +119,10 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
                                             "restart": check, "health_check": check}])
         history = await call("list_deliveries", ref=ref)
         assert history["rollouts"][0]["id"] == rollout["id"]
+        local = await call("record_delivery", refs=[ref], request_id="local-1", commit=commit,
+                           environments=[])
+        assert local["outcome"] == "skipped" and local["environments"] == []
+        assert (await call("list_deliveries", ref=ref))["rollouts"][0]["id"] == local["id"]
         detail = await call("get_item", ref=ref)
         assert detail["state"] == "done"
         assert detail["open_findings"] == result["item"]["open_findings"]

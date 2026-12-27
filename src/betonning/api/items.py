@@ -1332,11 +1332,7 @@ def apply_comment(
         raise HTTPException(
             status_code=409,
             detail={
-                "message": (
-                    "Dit ticket is gesloten; agents reageren er niet meer op. "
-                    "Ben je het er niet mee eens? Zet hem terug op `todo` en "
-                    "plaats dán een comment met de reden."
-                ),
+                "message": CATALOG["closed_comment_forbidden"]["nl"],
             },
         )
     # BETON-302: noodstop — op een gelockt item zwijgen agents volledig. Ná de
