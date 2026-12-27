@@ -22,6 +22,15 @@ const state = (items, extra = {}) => ({
 });
 
 describe("applyEvent", () => {
+  it("reloads dependents on blocker changes, including cross-project events", () => {
+    const dependent = base({ relations: { blocked_by: ["OTHER-2"] }, work_signals: { blocked_by: [] } });
+    for (const type of ["item.updated", "item.archived", "item.restored"]) {
+      expect(applyEvent(state([dependent]), { type, project: "OTHER", item: base({ ref: "OTHER-2" }) })).toBeNull();
+    }
+    expect(applyEvent(state([dependent]), {
+      type: "item.updated", project: "OTHER", ref: "OTHER-3", item: base({ ref: "OTHER-3" }),
+    })).toEqual([dependent]);
+  });
   it("null bij ongeldig event", () => {
     expect(applyEvent(state([]), null)).toBeNull();
     expect(applyEvent(state([]), {})).toBeNull();

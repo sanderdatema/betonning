@@ -152,6 +152,10 @@
   let titleDraft = $state("");
   let editingDesc = $state(false);
   let descDraft = $state("");
+  let descConflict = $state(null);
+  let planConflict = $state(null);
+  let descBaseText = $state("");
+  let planBaseText = $state("");
   // @mention/#ticket-autocomplete voor de omschrijving-edit (BETON-289): eigen
   // state, los van de comment-composer hierboven — anders beïnvloeden de twee
   // tekstvelden elkaar (open dropdown in het ene veld terwijl je in het andere
@@ -256,6 +260,8 @@
     descPicker.close(); commentPicker.close(); relPicker.close();
     editingTitle = false;
     editingDesc = false;
+    descConflict = null;
+    planConflict = null;
     editingCommentId = null;
     confirmArchive = false;
     confirmClose = false;
@@ -314,13 +320,13 @@
     }
   });
 
-  // Live update binnengekomen → stil herladen, maar niet terwijl er bewerkt
-  // wordt (anders overschrijven we een half getypte comment/omschrijving).
+  // Teksteditors voor omschrijving en plan bewaren hun concept en revisie
+  // apart, zodat de overige details ook tijdens het bewerken kunnen verversen.
   let lastLive = liveTick;
   $effect(() => {
     if (liveTick !== lastLive) {
       lastLive = liveTick;
-      if (item && !editingTitle && !editingDesc && !editingPlan && !editingGuardrail && !confirmRejectGuardrail && editingCommentId == null) load();
+      if (item && !editingTitle && !editingGuardrail && !confirmRejectGuardrail && editingCommentId == null) load();
     }
   });
 
@@ -349,8 +355,6 @@
       if (conflict) {
         // Iemand anders was ons voor; herlaad de verse versie en waarschuw.
         await load();
-        if ("description_md" in body) descRevision = item?.content_revision;
-        if ("plan_md" in body) await loadPlan();
         error = conflict;
         onchanged?.();
       } else {
@@ -400,18 +404,68 @@
   function startDesc() {
     if (projectReadOnly) return;
     descDraft = item.description_md || "";
+    descBaseText = descDraft;
     descRevision = item.content_revision;
+    descConflict = null;
     editingDesc = true;
     descMentionMatches = [];
     descHashMatches = [];
+  }
+  async function saveEditor(field) {
+    if (projectReadOnly || busy) return false;
+    const isDesc = field === "description_md";
+    const conflict = isDesc ? descConflict : planConflict;
+    if (conflict && conflict.choice !== "merge") return false;
+    const draft = isDesc ? descDraft : planDraft.trim();
+    const baseText = isDesc ? descBaseText : planBaseText;
+    if (draft === baseText) return true;
+    const revision = isDesc ? descRevision : planRevision;
+    if (revision == null) return false;
+    busy = true;
+    try {
+      await api.updateItem(ref, { [field]: draft, expected_content_revision: revision });
+      await load();
+      onchanged?.();
+      return true;
+    } catch (e) {
+      if (e.status === 409 && e.detail?.item) {
+        try {
+          if (isDesc) {
+            const latest = await api.item(ref);
+            item = latest;
+            descConflict = { revision: latest.content_revision, saved: latest.description_md || "" };
+          } else {
+            const latest = await api.getPlan(ref);
+            planConflict = { revision: latest.content_revision, saved: latest.plan_md || "" };
+          }
+        } catch (reloadError) {
+          error = reloadError.message;
+        }
+      } else error = e.message;
+      return false;
+    } finally { busy = false; }
+  }
+  function resolveEditor(field, choice) {
+    const isDesc = field === "description_md";
+    const conflict = isDesc ? descConflict : planConflict;
+    if (!conflict) return;
+    if (isDesc) {
+      if (choice === "saved") descDraft = conflict.saved;
+      descBaseText = conflict.saved;
+      descRevision = conflict.revision;
+      descConflict = choice === "merge" ? { ...conflict, choice } : null;
+    } else {
+      if (choice === "saved") planDraft = conflict.saved;
+      planBaseText = conflict.saved;
+      planRevision = conflict.revision;
+      planConflict = choice === "merge" ? { ...conflict, choice } : null;
+    }
   }
   async function saveDesc() {
     descPicker.closeHash();
     descMentionMatches = [];
     descHashMatches = [];
-    if (descDraft === (item.description_md || "") || await patch({ description_md: descDraft }, descRevision)) {
-      editingDesc = false;
-    }
+    if (await saveEditor("description_md")) editingDesc = false;
   }
   // --- Plan/handover (BETON-218): lazy geladen, standaard ingeklapt ---------
   let showPlan = $state(false);
@@ -425,7 +479,7 @@
     try {
       const target = ref;
       const plan = await api.getPlan(target);
-      if (ref !== target) return false;
+      if (ref !== target || editingPlan) return false;
       planMd = plan.plan_md;
       planRevision = plan.content_revision;
       return true;
@@ -445,13 +499,13 @@
     if (projectReadOnly) return;
     if (!(await loadPlan())) return;
     planDraft = planMd || "";
+    planBaseText = planDraft;
+    planConflict = null;
     editingPlan = true;
   }
   async function savePlan() {
-    if (projectReadOnly) return;
     const next = planDraft.trim();
-    if (next === (planMd || "")) { editingPlan = false; return; }
-    if (await patch({ plan_md: next }, planRevision)) {
+    if (await saveEditor("plan_md")) {
       editingPlan = false;
       planMd = next || null;
       showPlan = Boolean(next);
@@ -1697,6 +1751,20 @@
   onDestroy(() => { descPicker.close(); relPicker.close(); commentPicker.close(); });
 </script>
 
+{#snippet conflictChoices(conflict, field)}
+  <div role="alert">
+    <p>{$uiText("detail.conflictChoice")}</p>
+    <strong>{$uiText("detail.savedVersion")}</strong>
+    <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{conflict.saved || "—"}</pre>
+    <p>{$uiText(conflict.choice === "merge" ? "detail.merging" : "detail.draftBelow")}</p>
+    <div class="btn-row">
+      <button type="button" class="sm" onclick={() => resolveEditor(field, "draft")}>{$uiText("detail.keepDraft")}</button>
+      <button type="button" class="sm" onclick={() => resolveEditor(field, "saved")}>{$uiText("detail.useSaved")}</button>
+      <button type="button" class="sm" onclick={() => resolveEditor(field, "merge")}>{$uiText("detail.merge")}</button>
+    </div>
+  </div>
+{/snippet}
+
 <DrawerDialog
   label={item?.ref ?? "Ticket"}
   width="min(1440px, 94vw)"
@@ -2485,6 +2553,7 @@
               </div>
             {:else if editingDesc}
               <div class="desc-editor">
+                {#if descConflict}{@render conflictChoices(descConflict, "description_md")}{/if}
                 <MarkdownEditor
                   bind:textareaRef={descTextarea}
                   value={descDraft}
@@ -2533,7 +2602,7 @@
                       descHashMatches = [];
                     }}>{$t("drawer.cancel")}</button
                   >
-                  <button disabled={projectReadOnly} class="primary sm" onclick={saveDesc}>{$uiText("ui.save")}</button>
+                  <button disabled={projectReadOnly || busy || (descConflict && descConflict.choice !== "merge")} class="primary sm" onclick={saveDesc}>{$uiText("ui.save")}</button>
                 </div>
               </div>
             {:else if item.description_md}
@@ -2800,6 +2869,7 @@
             </SectionHead>
             {#if editingPlan}
               <div class="plan-editor">
+                {#if planConflict}{@render conflictChoices(planConflict, "plan_md")}{/if}
                 <MarkdownEditor
                   value={planDraft}
                   rows={12}
@@ -2810,7 +2880,7 @@
                 />
                 <div class="btn-row">
                   <button disabled={projectReadOnly} class="sm" onclick={() => (editingPlan = false)}>{$t("drawer.cancel")}</button>
-                  <button class="primary sm" onclick={savePlan} disabled={projectReadOnly || (busy)}>{$uiText("ui.save")}</button>
+                  <button class="primary sm" onclick={savePlan} disabled={projectReadOnly || busy || (planConflict && planConflict.choice !== "merge")}>{$uiText("ui.save")}</button>
                 </div>
               </div>
             {:else if showPlan && item.has_plan}

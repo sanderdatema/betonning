@@ -106,6 +106,41 @@ def test_archived_content_remains_readable(client, auth, frozen, path):
     assert client.get('/api/v1' + path, headers=auth).status_code == 200
 
 
+def test_expired_deferrals_skip_archived_projects(client, auth, conn, project, db_path, monkeypatch):
+    from betonning.api import items as items_api
+    from betonning import deferred_worker
+
+    assert client.post('/api/v1/projects/SOS/items', json={'title': 'Archived ticket'}, headers=auth).status_code == 201
+    assert client.patch('/api/v1/items/SOS-1', json={'deferred_until': '2000-01-01'}, headers=auth).status_code == 200
+    assert client.delete('/api/v1/projects/SOS', headers=auth).status_code == 204
+
+    # An archived due item alone must not trigger the write transaction.
+    with monkeypatch.context() as m:
+        def unexpected_transaction(conn):
+            raise AssertionError('Archived deferral started a write transaction')
+        m.setattr(items_api.db_module, 'transaction', unexpected_transaction)
+        archived = client.get('/api/v1/items/SOS-1', headers=auth)
+    assert archived.status_code == 200
+    assert archived.json()['state'] == 'deferred'
+    assert archived.json()['deferred_until'] == '2000-01-01'
+
+    assert client.post('/api/v1/projects', json={'key': 'LIVE', 'name': 'Active project'}, headers=auth).status_code == 201
+    assert client.post('/api/v1/projects/LIVE/items', json={'title': 'Active ticket'}, headers=auth).status_code == 201
+    assert client.patch('/api/v1/items/LIVE-1', json={'deferred_until': '2000-01-01'}, headers=auth).status_code == 200
+    archived = client.get('/api/v1/items/SOS-1', headers=auth)
+    active = client.get('/api/v1/items/LIVE-1', headers=auth)
+    assert archived.status_code == active.status_code == 200
+    assert archived.json()['state'] == 'deferred'
+    assert archived.json()['deferred_until'] == '2000-01-01'
+    assert active.json()['state'] == 'todo'
+    assert active.json()['deferred_until'] is None
+    assert items.reactivate_deferred(conn, now='2099-01-01') == []
+    assert deferred_worker._run_sweep(db_path) == []
+    for ref, count in [('SOS-1', 0), ('LIVE-1', 1)]:
+        events = client.get(f'/api/v1/items/{ref}/activity', headers=auth).json()
+        assert sum((event.get('payload') or {}).get('reason') == 'deferred_expired' for event in events) == count
+
+
 def test_reading_an_empty_archived_chat_does_not_create_a_session(client, auth, conn, project):
     assert client.delete('/api/v1/projects/SOS', headers=auth).status_code == 204
     result = client.get('/api/v1/projects/SOS/triage-chat', headers=auth)

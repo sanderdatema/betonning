@@ -111,6 +111,40 @@ def test_identical_bytes_dedupe_to_same_url(client, auth, item):
     assert u1 == u2
 
 
+def test_interrupted_storage_write_can_be_retried(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from betonning import storage
+
+    sha = storage.sha256_hex(PNG)
+    destination = storage.disk_path(tmp_path, sha)
+    original = storage.tempfile.NamedTemporaryFile
+
+    @contextmanager
+    def interrupted_file(*args, **kwargs):
+        with original(*args, **kwargs) as temp:
+            class InterruptedWrite:
+                name = temp.name
+
+                def write(self, data):
+                    temp.write(data[:4])
+                    temp.flush()
+                    raise OSError('Interrupted write')
+
+            yield InterruptedWrite()
+
+    with monkeypatch.context() as m:
+        m.setattr(storage.tempfile, 'NamedTemporaryFile', interrupted_file)
+        with pytest.raises(OSError, match='Interrupted write'):
+            storage.write_bytes(tmp_path, sha, PNG)
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []
+
+    storage.write_bytes(tmp_path, sha, PNG)
+    assert storage.read_bytes(tmp_path, sha) == PNG
+    storage.write_bytes(tmp_path, sha, PNG)
+    assert storage.read_bytes(tmp_path, sha) == PNG
+
+
 # --- Magic-bytes-sniff (BETON-380) ----------------------------------------
 
 

@@ -113,6 +113,21 @@ def test_stream_archived_snapshot_marks_archived(client, auth, conn, db_path, pr
     assert data["item"]["archived_at"] is not None
 
 
+def test_unfiltered_stream_delivers_cross_project_blocker_update(client, auth, conn, db_path, project):
+    client.post('/api/v1/projects', headers=auth, json={'key': 'OTHER', 'name': 'Other'})
+    dependent = client.post('/api/v1/projects/SOS/items', headers=auth, json={'title': 'Dependent'}).json()
+    blocker = client.post('/api/v1/projects/OTHER/items', headers=auth, json={'title': 'Blocker'}).json()
+    assert client.post(f"/api/v1/items/{dependent['ref']}/relations", headers=auth,
+                       json={'type': 'blocked_by', 'target': blocker['ref']}).status_code == 201
+    last = conn.execute('SELECT MAX(id) FROM events').fetchone()[0]
+    assert client.patch(f"/api/v1/items/{blocker['ref']}", headers=auth, json={'state': 'done'}).status_code == 200
+    global_batch = stream_mod._load_batch(db_path, last, None, None)
+    assert global_batch[0][1]['type'] == 'item.updated'
+    assert global_batch[0][1]['project'] == 'OTHER'
+    assert global_batch[0][1]['item']['ref'] == blocker['ref']
+    assert stream_mod._load_batch(db_path, last, 'SOS', None) == []
+
+
 def test_stream_from_latest_skips_backlog(client, auth, db_path, project):
     # Met from_latest begint de stream bij het laatste event; bestaande
     # backlog wordt niet opnieuw afgespeeld → eerste frame is een heartbeat.

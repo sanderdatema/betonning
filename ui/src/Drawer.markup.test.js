@@ -46,6 +46,24 @@ describe("Drawer.svelte — editors stay open until an explicit action", () => {
     expect(drawerSource).toContain('case "editingTitle":');
   });
 
+  it("compares unchanged drafts with their editing base before writing", () => {
+    const startDesc = drawerSource.slice(drawerSource.indexOf("  function startDesc()"), drawerSource.indexOf("  async function saveEditor("));
+    const save = drawerSource.slice(drawerSource.indexOf("  async function saveEditor("), drawerSource.indexOf("  function resolveEditor("));
+    const resolve = drawerSource.slice(drawerSource.indexOf("  function resolveEditor("), drawerSource.indexOf("  async function saveDesc()"));
+    const startPlan = drawerSource.slice(drawerSource.indexOf("  async function startPlanEdit()"), drawerSource.indexOf("  async function savePlan()"));
+    expect(startDesc).toContain("descBaseText = descDraft");
+    expect(startPlan).toContain("planBaseText = planDraft");
+    expect(resolve).toContain("descBaseText = conflict.saved");
+    expect(resolve).toContain("planBaseText = conflict.saved");
+    expect(save).toContain('const baseText = isDesc ? descBaseText : planBaseText');
+    const noOp = save.indexOf("if (draft === baseText) return true");
+    const conflictGate = save.indexOf('if (conflict && conflict.choice !== "merge") return false');
+    const update = save.indexOf("api.updateItem");
+    expect(conflictGate).toBeGreaterThan(-1);
+    expect(noOp).toBeGreaterThan(conflictGate);
+    expect(update).toBeGreaterThan(noOp);
+  });
+
   it("does not save the description or plan editor when focus leaves", () => {
     const description = drawerSource.slice(
       drawerSource.indexOf('{:else if editingDesc}'),
@@ -163,4 +181,16 @@ describe("Drawer.svelte — guardrail-sectie", () => {
     expect(section).not.toContain("“");
     expect(section).not.toContain("”");
   });
+});
+
+it("reconnect refresh keeps content editors and their plan revision intact", () => {
+  const appSource = readFileSync(new URL("./App.svelte", import.meta.url), "utf-8");
+  const resync = appSource.slice(appSource.indexOf("onResync: () => {"), appSource.indexOf("},", appSource.indexOf("onResync: () => {")));
+  expect(resync).toContain("liveTick += 1");
+  const liveEffect = drawerSource.slice(drawerSource.indexOf("  let lastLive = liveTick;"), drawerSource.indexOf("  let quickHandoffs"));
+  expect(liveEffect).toContain("load()");
+  expect(liveEffect).not.toContain("!editingDesc");
+  expect(liveEffect).not.toContain("!editingPlan");
+  const planLoad = drawerSource.slice(drawerSource.indexOf("  async function loadPlan()"), drawerSource.indexOf("  async function togglePlan()"));
+  expect(planLoad).toContain("if (ref !== target || editingPlan) return false");
 });

@@ -28,6 +28,13 @@ export function applyEvent(state, event) {
   const items = (state && state.items) || [];
   const type = event.type;
 
+  // A blocker changes the signals of every dependent, including across projects.
+  const ref = event.item?.ref || event.ref || event.payload?.ref || event.payload?.from;
+  if (["item.updated", "item.archived", "item.restored", "item.deleted", "item.moved"].includes(type) &&
+      ref && items.some((item) => item.relations?.blocked_by?.includes(ref) || item.work_signals?.blocked_by?.includes(ref))) {
+    return null;
+  }
+
   // Wiki- en guardrail-events wijzigen geen taken op het bord.
   if (type === "wiki.compiled" || event.item_type === "guardrail") return items;
 
