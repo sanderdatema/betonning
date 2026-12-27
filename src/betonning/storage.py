@@ -8,6 +8,8 @@ idempotent. De DB houdt de metadata; deze module kent alleen de bytes.
 from __future__ import annotations
 
 import hashlib
+import os
+import tempfile
 from pathlib import Path
 
 
@@ -25,7 +27,17 @@ def write_bytes(base: str | Path, sha: str, data: bytes) -> None:
     p = disk_path(base, sha)
     p.parent.mkdir(parents=True, exist_ok=True)
     if not p.exists():
-        p.write_bytes(data)
+        with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as temp:
+            temp_path = Path(temp.name)
+            try:
+                temp.write(data)
+                temp.close()
+                try:
+                    os.link(temp_path, p)
+                except FileExistsError:
+                    pass
+            finally:
+                temp_path.unlink(missing_ok=True)
 
 
 def read_bytes(base: str | Path, sha: str) -> bytes | None:
