@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
+
+import pytest
+
 from betonning import db as db_module
 
 
@@ -20,6 +24,43 @@ def test_migrate_is_idempotent(tmp_path):
     # Tweede run mag niet crashen en houdt de laatste versie vast.
     latest = conn.execute("PRAGMA user_version").fetchone()[0]
     assert db_module.migrate(conn) == latest
+
+
+@pytest.mark.parametrize("failure", ["missing_table", "rollback_conflict"])
+def test_failed_migration_rolls_back_and_can_be_retried(tmp_path, monkeypatch, failure):
+    conn = db_module.connect(tmp_path / "x.db")
+    conn.execute("CREATE TABLE original (value INTEGER)")
+    conn.execute("PRAGMA user_version = 1")
+    failing_sql = (
+        "INSERT INTO missing VALUES (1);" if failure == "missing_table"
+        else "INSERT OR ROLLBACK INTO migrated VALUES (-1);"
+    )
+    script = """
+    BEGIN IMMEDIATE;
+    CREATE TABLE migrated (value INTEGER CHECK (value > 0));
+    CREATE TRIGGER copy_value AFTER INSERT ON original BEGIN
+        INSERT INTO migrated VALUES (NEW.value);
+    END;
+    {failure}
+    COMMIT;
+    """.replace("{failure}", failing_sql)
+    monkeypatch.setattr(db_module, "_migration_files", lambda: [(2, script)])
+    with pytest.raises(sqlite3.DatabaseError):
+        db_module.migrate(conn)
+    conn.close()
+
+    conn = db_module.connect(tmp_path / "x.db")
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert "migrated" not in _table_names(conn)
+    monkeypatch.setattr(
+        db_module, "_migration_files",
+        lambda: [(2, script.replace(failing_sql, ""))],
+    )
+    assert db_module.migrate(conn) == 2
+    conn.execute("INSERT INTO original VALUES (42)")
+    assert conn.execute("SELECT value FROM migrated").fetchone()[0] == 42
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    conn.close()
 
 
 def test_wal_mode_enabled(tmp_path):

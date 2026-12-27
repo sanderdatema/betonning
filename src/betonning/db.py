@@ -7,6 +7,7 @@ met een hoger nummer dan de huidige PRAGMA user_version en zet die bij.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -80,8 +81,17 @@ def migrate(conn: sqlite3.Connection) -> int:
     for version, sql in _migration_files():
         if version <= current:
             continue
-        conn.executescript(sql)
-        conn.execute(f"PRAGMA user_version = {version}")
+        # Bestaande scripts hebben soms hun eigen buitenste transactie. De
+        # runner neemt die over zodat ook de versiemarkering erbij hoort.
+        sql = re.sub(r"(?im)^\s*(?:BEGIN IMMEDIATE|COMMIT);[^\S\n]*$", "", sql)
+        try:
+            conn.executescript(
+                f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
+            )
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         target = version
     return target
 
