@@ -113,7 +113,7 @@
   .layout { display:grid; grid-template-columns:minmax(210px, 280px) minmax(0, 1fr); gap:var(--space-5); }
   aside { border-right:1px solid var(--border); padding-right:var(--space-4); min-width:0; }
   nav { display:flex; flex-direction:column; gap:var(--space-1); margin-top:var(--space-3); }
-  .row { text-align:left; display:flex; align-items:flex-start; flex-direction:column; gap:var(--space-1); overflow-wrap:anywhere; }
+  .row { text-align:left; display:flex; align-items:flex-start; flex-direction:column; gap:var(--space-1); white-space:normal; overflow-wrap:anywhere; }
   .row.active { border-color:var(--accent); background:var(--surface-2); } small, .muted { color:var(--text-secondary); }
   .new { margin-top:var(--space-3); } main { min-width:0; } label, .field-label { display:block; margin:var(--space-3) 0 var(--space-2); } label input { display:block; margin-top:var(--space-2); }
   .body { overflow-wrap:anywhere; line-height:1.6; } .actions { display:flex; gap:var(--space-2); margin-top:var(--space-4); } .error { color:var(--danger); }
