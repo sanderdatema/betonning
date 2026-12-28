@@ -1,4 +1,4 @@
-name: Hegemone verification
+name: Betonning verification
 on:
   push:
     branches: [main]

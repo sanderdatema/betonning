@@ -1,12 +1,12 @@
-# Hegemone
+# Betonning
 
-Hegemone is a self-hosted Kanban and ticket system for people and AI agents.
+Betonning is a self-hosted Kanban and ticket system for people and AI agents.
 It combines projects, task progress, a knowledge wiki, MCP access and optional
 webhook integrations. Version 0.1.0 is the initial public release.
 
 ## Built with AI assistance, with checks you can inspect
 
-Hegemone is developed with assistance from **Claude Code**
+Betonning is developed with assistance from **Claude Code**
 and **OpenAI Codex** for design, implementation, testing and documentation.
 
 Security audits have been performed during development, and findings have led to

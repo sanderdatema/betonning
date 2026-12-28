@@ -1,4 +1,5 @@
 <script>
+  import { translate } from "./lib/i18n.js";
   import { api } from "./api.js";
   import Agents from "./Agents.svelte";
   let { progress, oncomplete = () => {} } = $props();
@@ -23,7 +24,7 @@
 
 <main class="onboarding-shell">
   <section class="onboarding-card" aria-labelledby="onboarding-title">
-    <div class="brand">Hegemone</div>
+    <div class="brand">Betonning</div>
     <p class="progress">{nl ? "Aan de slag" : "Getting started"} · {progress.step === "project" ? "1 / 2" : "2 / 2"}</p>
     {#if progress.step === "project"}
       <h1 id="onboarding-title">{nl ? "Maak je eerste project" : "Create your first project"}</h1>
@@ -36,12 +37,12 @@
       </form>
     {:else}
       <h1 id="onboarding-title">{nl ? "Werk samen met agents" : "Work with agents"}</h1>
-      <p>{nl ? "Voeg optioneel AI-agents toe. Je kunt Hegemone ook zonder agents gebruiken en ze later instellen." : "Optionally add AI agents. You can use Hegemone without agents and configure them later."}</p>
+      <p>{translate(progress.locale, "onboarding.agentsIntro")}</p>
       {#if configure}
         <Agents canTestWebhooks={true} onback={() => configure = false} />
       {:else}
         <button onclick={() => configure = true}>{nl ? "Agents instellen" : "Configure agents"}</button>
-        <button class="primary" disabled={busy} onclick={finish}>{nl ? "Hegemone openen" : "Open Hegemone"}</button>
+        <button class="primary" disabled={busy} onclick={finish}>{translate(progress.locale, "onboarding.openApp")}</button>
       {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}

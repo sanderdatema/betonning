@@ -26,7 +26,7 @@
       const document = await api.exportConfiguration();
       const url = URL.createObjectURL(new Blob([configurationDownload(document)], {type:'application/json'}));
       const link = window.document.createElement('a');
-      link.href = url; link.download = 'hegemone-configuration-v1.json';
+      link.href = url; link.download = 'betonning-configuration-v1.json';
       window.document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       notice = 'exported';

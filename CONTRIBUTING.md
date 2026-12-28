@@ -1,4 +1,4 @@
-# Contributing to Hegemone
+# Contributing to Betonning
 
 Check the current release status and verified platforms in
 [SUPPORT.md](SUPPORT.md) before choosing an installation procedure.
@@ -50,7 +50,7 @@ working conventions and [AGENT_SETUP.md](AGENT_SETUP.md) for integration setup.
 
 AI-assisted contributions are welcome. Describe material assistance where it
 helps review, inspect the generated code and provide actual verification evidence.
-Hegemone itself was built with Claude Code and OpenAI Codex;
+Betonning itself was built with Claude Code and OpenAI Codex;
 [README.md](README.md) describes the checks performed during development.
 Responsibility for the submitted change stays with its contributor and reviewers.
 

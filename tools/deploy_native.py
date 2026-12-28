@@ -1,4 +1,4 @@
-"""Deploy een schone Hegemone-commit naar een reeds geconfigureerde native service."""
+"""Deploy een schone Betonning-commit naar een reeds geconfigureerde native service."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def main():
     profile = validate_profile(json.loads(args.profile.read_text()))
     if run(["git", "status", "--porcelain"], cwd=root).strip():
         raise ValueError("Commit eerst de codewijzigingen")
-    print("Frontend uit Hegemone bouwen", flush=True)
+    print("Frontend uit Betonning bouwen", flush=True)
     run(["npm", "ci", "--no-audit", "--no-fund"], cwd=root / "ui")
     run(["npm", "run", "build"], cwd=root / "ui")
     if (root / "docs/hegemone/FRONTEND_LICENSES.txt").read_bytes() != (

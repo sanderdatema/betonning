@@ -40,9 +40,9 @@ def test_small_synthetic_request_and_no_provider_output_returned(client,auth,mon
         assert KEY not in response.text
     assert calls[0][1]['timeout'] == 10
     assert calls[0][1]['json']['max_completion_tokens'] == 128
-    assert calls[0][1]['json']['messages'] == [{'role':'user','content':'Hegemone connection test. Reply with OK.'}]
+    assert calls[0][1]['json']['messages'] == [{'role':'user','content':'Betonning connection test. Reply with OK.'}]
     assert calls[1][1]['timeout'] == 10
-    assert calls[1][1]['json']['input'] == 'Hegemone connection test'
+    assert calls[1][1]['json']['input'] == 'Betonning connection test'
     assert client.app.state.llm_client._timeout == 90
 
 

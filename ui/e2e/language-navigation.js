@@ -42,6 +42,6 @@ export default async function languageNavigation(page, base='http://127.0.0.1:81
   if (await page.locator('html').getAttribute('lang') !== 'en') throw new Error('Documenttaal niet bijgewerkt');
   await page.reload();
   await page.getByRole('button', {name: 'Board', exact: true}).waitFor();
-  if (!(await page.title()).includes('Hegemone')) throw new Error('Productnaam niet bijgewerkt');
+  if (!(await page.title()).includes('Betonning')) throw new Error('Productnaam niet bijgewerkt');
   await page.screenshot({path: '/tmp/hegemone-english-navigation.png'});
 }

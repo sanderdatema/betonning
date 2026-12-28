@@ -951,6 +951,6 @@ export function stateColor(states, name) {
  * @returns {string}
  */
 export function pageTitle(projectName, unread = 0) {
-  const base = projectName ? `${projectName} · Hegemone` : "Hegemone";
+  const base = projectName ? `${projectName} · Betonning` : "Betonning";
   return unread > 0 ? `(${unread}) ${base}` : base;
 }

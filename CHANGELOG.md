@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore the Betonning product name across the application and documentation.
+
 - Add opt-in execution handoff with fenced claims, deduplicated blockers and explicit recovery; native runtime activation remains separate.
 
 - Keep archived projects read-only across UI, API and background writes until restored.

@@ -1,6 +1,6 @@
-# Hegemone user guide
+# Betonning user guide
 
-Hegemone brings project tickets, conversations and reusable knowledge together
+Betonning brings project tickets, conversations and reusable knowledge together
 for people and AI agents. This guide explains everyday use of the application.
 The [README](README.md) covers installation; [agent setup](AGENT_SETUP.md) covers
 MCP and webhook connections. AI features are optional: you can manage projects

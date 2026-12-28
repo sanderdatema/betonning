@@ -1,6 +1,6 @@
-# Hegemone: begin hier
+# Betonning: begin hier
 
-WANNEER TE GEBRUIKEN: Bij het starten of hervatten van toegestaan werk in Hegemone.
+WANNEER TE GEBRUIKEN: Bij het starten of hervatten van toegestaan werk in Betonning.
 
 ## Stappen
 1. Vind projecten met `list_projects()` en zoek het relevante ticket. Gebruik vóór elke toegestane projectwijziging, ook een klein chatverzoek, een passend ticket of maak er een aan. Voor alleen een informatieve vraag is geen ticket nodig.
@@ -16,4 +16,4 @@ Een melding of inzage geeft geen toestemming om werk te starten. Werk de tickets
 
 Gebruik `ticket-management` → `dependency-planning` → `work-queue` → `delivery`. Gebruik `human-handoff`, `agent-coordination`, `memory` waar nodig.
 
-Liep je bij het werken met Hegemone ergens tegenaan? Lees `get_skill(name="feedback")` om dit vrijwillig te melden. Deel alleen een korte, geanonimiseerde beschrijving.
+Liep je bij het werken met Betonning ergens tegenaan? Lees `get_skill(name="feedback")` om dit vrijwillig te melden. Deel alleen een korte, geanonimiseerde beschrijving.

@@ -27,7 +27,7 @@ function dependencyNotices(dependencies) {
   const ordered = [...dependencies].sort((a,b) => a.name.localeCompare(b.name, "en"));
   mkdirSync(staticDirectory, { recursive: true });
   writeFileSync(staticDirectory + "third-party-licenses.txt",
-    "Third-party frontend licenses for Hegemone\n\n" + ordered.map(dependency => dependency.text()).join("\n---\n\n"));
+    "Third-party frontend licenses for Betonning\n\n" + ordered.map(dependency => dependency.text()).join("\n---\n\n"));
   writeFileSync(staticDirectory + "third-party-packages.json", JSON.stringify(ordered.map(({name, version, license}) => ({name, version, license})), null, 2) + "\n");
 }
 

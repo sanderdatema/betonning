@@ -1,4 +1,4 @@
-Third-party frontend licenses for Hegemone
+Third-party frontend licenses for Betonning
 
 Name: @floating-ui/core
 Version: 1.7.5

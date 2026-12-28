@@ -5,7 +5,7 @@ import Setup from './Setup.svelte';
 describe('eerste installatie', () => {
   it('begint in het Engels en toont expliciete setupvelden', () => {
     const {body} = render(Setup, {props: {enabled: true}});
-    expect(body).toContain('Welcome to Hegemone');
+    expect(body).toContain('Welcome to Betonning');
     expect(body).toContain('type="password"');
     expect(body).toContain('name="handle"');
     expect(body).toContain('Nederlands');

@@ -1,6 +1,6 @@
-# Working on Hegemone
+# Working on Betonning
 
-Hegemone is a FastAPI/sqlite3 application with a Svelte UI. The Python package
+Betonning is a FastAPI/sqlite3 application with a Svelte UI. The Python package
 retains the name `betonning` for compatibility. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Track every project change in a Betonning ticket, including small ad hoc
@@ -37,7 +37,7 @@ verification in reviewable changes.
 
 ## Source of truth and deployments
 
-Make application changes in this Hegemone repository. A predecessor/private
+Make application changes in this Betonning repository. A predecessor/private
 workspace may be retained for history or operational notes; do not develop a
 second application copy there. Keep instance-specific SSH targets, service names,
 paths and secret configuration in private profiles outside this checkout. Use

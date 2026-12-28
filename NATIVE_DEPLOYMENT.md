@@ -30,7 +30,7 @@ come from the unit's private EnvironmentFiles; ignored checkout `.env` files are
 not copied into release bundles. Preserve any required fallback settings during
 this one-time operator configuration. No key should be printed or committed.
 
-From a clean committed Hegemone checkout:
+From a clean committed Betonning checkout:
 
 ```sh
 # Build, upload and install a release without interrupting the running service.
@@ -51,7 +51,7 @@ Activation stops the existing service before archiving its complete data directo
 and the explicitly listed configuration paths. Older `data_dir/backups` are
 excluded to avoid recursive copies. Backups are root-private under that directory;
 check disk capacity and retain them according to your private operations policy.
-Health and the Hegemone HTML title are checked before reporting success. Verify
+Health and the Betonning HTML title are checked before reporting success. Verify
 representative authenticated API/MCP operations and existing data separately.
 
 If activation fails, the tool switches back to the previous source and restarts
@@ -97,7 +97,7 @@ Run the Hindsight API and its official Control Plane as separate services on the
 application host. Bind both to loopback. The Control Plane is an operator interface
 with access to all banks. Operators can forward its port over their authenticated
 SSH connection and open `http://localhost:9999/dashboard`. Keep the API token and
-model credentials in private service configuration. Hegemone uses
+model credentials in private service configuration. Betonning uses
 `HEGEMONE_HINDSIGHT_URL=http://127.0.0.1:8888` and supports a server-side
 `HEGEMONE_HINDSIGHT_API_KEY`.
 
@@ -110,7 +110,7 @@ npx @vectorize-io/hindsight-control-plane@1.3.0 --hostname 127.0.0.1 --port 9999
 Use the application to edit or remove migrated source documents so the review
 history, permissions and links stay consistent. Budget disk space for both
 datastores, the migration snapshot and backups. Back up the Hindsight database
-alongside Hegemone's application data. See the upstream service and database
+alongside Betonning's application data. See the upstream service and database
 requirements in the [Hindsight installation guide](https://hindsight.vectorize.io/developer/installation).
 
 ### Transfer and recovery

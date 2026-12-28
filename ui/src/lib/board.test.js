@@ -1235,24 +1235,24 @@ describe("LIST_COLUMNS (BETON-54)", () => {
 
 describe("pageTitle (BETON-345)", () => {
   it("zet het projectnaam vóóraan", () => {
-    expect(pageTitle("Betonning")).toBe("Betonning · Hegemone");
-    expect(pageTitle("SOS")).toBe("SOS · Hegemone");
+    expect(pageTitle("Betonning")).toBe("Betonning · Betonning");
+    expect(pageTitle("SOS")).toBe("SOS · Betonning");
   });
 
   it("valt terug op kaal 'Betonning' zonder projectnaam", () => {
-    expect(pageTitle(null)).toBe("Hegemone");
-    expect(pageTitle(undefined)).toBe("Hegemone");
-    expect(pageTitle("")).toBe("Hegemone");
+    expect(pageTitle(null)).toBe("Betonning");
+    expect(pageTitle(undefined)).toBe("Betonning");
+    expect(pageTitle("")).toBe("Betonning");
   });
 
   it("BETON-368: ongelezen-teller komt vooraan", () => {
-    expect(pageTitle("SOS", 3)).toBe("(3) SOS · Hegemone");
-    expect(pageTitle(null, 2)).toBe("(2) Hegemone");
+    expect(pageTitle("SOS", 3)).toBe("(3) SOS · Betonning");
+    expect(pageTitle(null, 2)).toBe("(2) Betonning");
   });
 
   it("BETON-368: geen teller zonder ongelezen items", () => {
-    expect(pageTitle("SOS", 0)).toBe("SOS · Hegemone");
-    expect(pageTitle("SOS")).toBe("SOS · Hegemone");
+    expect(pageTitle("SOS", 0)).toBe("SOS · Betonning");
+    expect(pageTitle("SOS")).toBe("SOS · Betonning");
   });
 });
 

@@ -1,7 +1,7 @@
 # Third-party components
 
-Hegemone is licensed under GPL-3.0-only. Dependencies keep their own licenses;
-Hegemone's license does not replace their copyright or attribution notices.
+Betonning is licensed under GPL-3.0-only. Dependencies keep their own licenses;
+Betonning's license does not replace their copyright or attribution notices.
 
 ## Frontend
 

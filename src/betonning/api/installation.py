@@ -100,10 +100,10 @@ def test_provider(provider: Literal['llm', 'embedding'], request: Request, respo
     started = time.monotonic()
     try:
         if provider == 'llm':
-            text_result = cast(LLMClient, client).complete([{'role': 'user', 'content': 'Hegemone connection test. Reply with OK.'}])
+            text_result = cast(LLMClient, client).complete([{'role': 'user', 'content': 'Betonning connection test. Reply with OK.'}])
             valid = isinstance(text_result, str) and bool(text_result.strip())
         else:
-            vector_result = cast(EmbeddingClient, client).embed('Hegemone connection test')
+            vector_result = cast(EmbeddingClient, client).embed('Betonning connection test')
             valid = isinstance(vector_result, list) and bool(vector_result) and all(type(value) in (int, float) and math.isfinite(value) for value in vector_result)
         if not valid:
             raise ValueError('Ongeldig providerantwoord')
