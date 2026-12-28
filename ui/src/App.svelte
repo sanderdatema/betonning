@@ -306,7 +306,7 @@
     sortBy = s;
     writePersisted(SORT_KEY, s);
   }
-  // App-shell view-model (BETON-222): één basis-content-view (bord/lijst/wiki,
+  // App-shell view-model (BETON-222): één basis-content-view (bord/lijst/kennis,
   // persistent) + één LIFO overlay-stack die de vroegere ~14 `show*`-booleans
   // vervangt. Alle transitie-logica is puur in lib/viewState.js (vitest).
   // BETON-358: `view` in de URL wint van de persistente localStorage-waarde.
@@ -1045,7 +1045,7 @@
   // openResult (dat de zoekstaat opruimt): filters blijven behouden als het
   // ticket in het huidige project zit; alleen bij een échte projectwissel
   // resetten we de project-specifieke filters/zoek (zoals switchProject). Wordt
-  // gebruikt door de drawer (subtaken/relaties/ticketrefs), wiki-ticketlinks en
+  // gebruikt door de drawer (subtaken/relaties/ticketrefs) en
   // de cross-project-panelen (Mijn tickets, Inbox, palette).
   async function navigateRef(refStr, commentTarget = null) {
     const key = projectKeyOf(refStr);
@@ -1633,7 +1633,7 @@
     </div>
 
     <!-- MIDDEN: zoeken + scope + één filter-knop (BETON-222). Verborgen in de
-         views die niet over één project gaan: wiki (eigen zoek/navigatie),
+         views die niet over één project gaan: kennis (eigen scope),
          activiteitenfeed (BETON-372, eigen actor/type-filters) en overzicht
          (BETON-371, cross-project) — zie hidesProjectFilters. -->
     <div class="tb-cluster tb-center" class:tb-hidden={showRules || hidesProjectFilters(activeView)}>
@@ -2771,7 +2771,7 @@
     .rule-filters { width: 100%; }
     .rule-filters input { min-width: 0; flex: 1; }
   }
-  /* Board-specifieke topbar-clusters verbergen in de wiki-view (BETON-182). */
+  /* Verberg bordfilters buiten projectweergaven. */
   .tb-hidden {
     display: none;
   }

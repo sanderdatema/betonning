@@ -2,7 +2,7 @@ import { translate } from "./i18n.js";
 import { describeEventEnglish } from "./eventEnglish.js";
 // Pure board-logica — geen DOM, geen fetch. Hier zit de state-berekening die
 // via vitest getest wordt; de Svelte-componenten blijven dun eromheen.
-// Routing (lib/routing.js), wiki-tekst (lib/wikiText.js), SSE-parsing
+// Routing (lib/routing.js), SSE-parsing
 // (lib/sse.js), mentions (lib/mentions.js) en concurrency-helpers
 // (lib/concurrency.js) zijn losgetrokken (BETON-334).
 

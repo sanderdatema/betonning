@@ -1,271 +1,28 @@
 import { describe, it, expect } from "vitest";
-import { renderMarkdown, renderWikiMarkdown } from "./markdown.js";
+import { renderMarkdown } from "./markdown.js";
 
-describe("renderWikiMarkdown — markdown-it basis (BETON-127/129)", () => {
-  it("rendert koppen H1–H6 volledig, zonder offset (BETON-129)", () => {
-    expect(renderWikiMarkdown("# Titel")).toBe("<h1>Titel</h1>");
-    expect(renderWikiMarkdown("## Sub")).toBe("<h2>Sub</h2>");
-    expect(renderWikiMarkdown("### Dieper")).toBe("<h3>Dieper</h3>");
-    expect(renderWikiMarkdown("#### Nog")).toBe("<h4>Nog</h4>");
-    expect(renderWikiMarkdown("##### En")).toBe("<h5>En</h5>");
-    expect(renderWikiMarkdown("###### Kleinste")).toBe("<h6>Kleinste</h6>");
-  });
-
-  it("rendert GFM-tabellen met thead/tbody (BETON-127)", () => {
-    const html = renderWikiMarkdown("| A | B |\n|---|---|\n| 1 | 2 |");
-    expect(html).toContain("<table>");
-    expect(html).toContain("<thead>");
-    expect(html).toContain("<th>A</th>");
-    expect(html).toContain("<th>B</th>");
-    expect(html).toContain("<tbody>");
-    expect(html).toContain("<td>1</td>");
-    expect(html).toContain("<td>2</td>");
-  });
-
-  it("rendert vet, cursief en inline code", () => {
-    const html = renderWikiMarkdown("**vet** en *cursief* en `code`");
-    expect(html).toContain("<strong>vet</strong>");
-    expect(html).toContain("<em>cursief</em>");
-    expect(html).toContain("<code>code</code>");
-  });
-
-  it("rendert ongeordende en geordende lijsten", () => {
-    expect(renderWikiMarkdown("- een\n- twee")).toContain("<ul>");
-    expect(renderWikiMarkdown("- een\n- twee")).toContain("<li>een</li>");
-    expect(renderWikiMarkdown("1. een\n2. twee")).toContain("<ol>");
-  });
-
-  it("rendert codeblokken zonder er ticketrefs in te linken", () => {
-    const html = renderWikiMarkdown("```\nBETON-91\n```", [], ["BETON"]);
-    expect(html).toContain("<pre><code>");
-    expect(html).not.toContain("data-ticket");
-    expect(html).toContain("BETON-91");
-  });
-
-  it("rendert blockquotes en horizontale lijnen", () => {
-    expect(renderWikiMarkdown("> citaat")).toContain("<blockquote>");
-    expect(renderWikiMarkdown("> citaat")).toContain("citaat");
-    expect(renderWikiMarkdown("---")).toBe("<hr>");
-  });
-
-  it("escaped HTML (geen XSS)", () => {
-    expect(renderWikiMarkdown("<script>alert(1)</script>")).toContain(
-      "&lt;script&gt;"
-    );
-    expect(renderWikiMarkdown("<script>alert(1)</script>")).not.toContain("<script>");
-  });
-});
-
-describe("renderWikiMarkdown — veilige URLs (BETON-5)", () => {
-  it("staat http(s) en absolute-pad-links toe", () => {
-    expect(renderWikiMarkdown("[ok](https://x.nl)")).toContain(
-      'href="https://x.nl"'
-    );
-    expect(renderWikiMarkdown("[ok](/pad)")).toContain('href="/pad"');
-  });
-
-  it("weigert javascript: en data:-links (letterlijk of veilig genegeerd)", () => {
-    const jsHtml = renderWikiMarkdown("[nee](javascript:alert(1))");
-    expect(jsHtml).not.toContain('href="javascript:');
-    const dataHtml = renderWikiMarkdown("[nee](data:text/html,evil)");
-    expect(dataHtml).not.toContain('href="data:');
-  });
-
-  it("linkt een niet-afbeelding-bijlage naar de attachment-serve (BETON-374)", () => {
-    // `attachmentMarkdown` maakt hier `[naam](url)` van; dat moet echt een <a>
-    // worden, anders staat de markdown als platte tekst in de omschrijving.
-    const html = renderMarkdown("[server.log](/api/v1/attachments/abc)");
-    expect(html).toContain('href="/api/v1/attachments/abc"');
-    expect(html).toContain("server.log");
-  });
-
-  it("rendert afbeeldingen met veilige URL (attachment-serve of http)", () => {
-    expect(renderWikiMarkdown("![kat](/api/v1/attachments/abc)")).toContain(
-      '<img src="/api/v1/attachments/abc"'
-    );
-    expect(renderWikiMarkdown("![x](https://x.nl/p.png)")).toContain(
-      '<img src="https://x.nl/p.png"'
-    );
-  });
-
-  it("weigert onveilige image-URLs", () => {
-    const html = renderWikiMarkdown("![x](javascript:alert(1))");
-    expect(html).not.toContain('src="javascript:');
-  });
-});
-
-describe("renderWikiMarkdown — wiki-interlinks (BETON-25/57)", () => {
-  it("zet [[slug]] om naar een wikilink-anker met data-wiki", () => {
-    const html = renderWikiMarkdown("zie [[deploy-gotchas]]");
-    expect(html).toContain('data-wiki="deploy-gotchas"');
-    expect(html).toContain(">deploy-gotchas</a>");
-  });
-
-  it("negeert niet-slug-achtige [[..]] (geen injectie)", () => {
-    const html = renderWikiMarkdown("[[Niet Geldig]]");
-    expect(html).not.toContain("data-wiki");
-  });
-
-  it("markeert een dode link als knownRefs is meegegeven (kaal → huidige scope)", () => {
-    // knownRefs zijn gekwalificeerde keys "<scope> <slug>"; currentScope default "global".
-    const html = renderWikiMarkdown("[[bestaat]] en [[weg]]", ["global bestaat"]);
-    expect(html).toContain('data-wiki="bestaat"');
-    expect(html).not.toContain('data-wiki="bestaat" data-wiki-scope="global" data-wiki-dead');
-    expect(html).toContain('data-wiki="weg" data-wiki-scope="global" data-wiki-dead="true"');
-    expect(html).toContain("wikilink-dead");
-  });
-
-  it("markeert niets als dood zonder knownRefs (backward-compat)", () => {
-    const html = renderWikiMarkdown("[[wat-dan-ook]]");
-    expect(html).not.toContain("wikilink-dead");
-    expect(html).not.toContain("data-wiki-dead");
-  });
-
-  it("cross-scope: [[BETON:slug]] rendert levend als de ref in BETON bestaat (BETON-306)", () => {
-    const html = renderWikiMarkdown("zie [[BETON:deploy]]", ["BETON deploy"], [], "global");
-    expect(html).toContain('data-wiki="deploy" data-wiki-scope="BETON"');
-    expect(html).not.toContain("data-wiki-dead");
-    expect(html).toContain(">BETON:deploy</a>"); // qualifier zichtbaar in het label
-  });
-
-  it("cross-scope: dezelfde slug in twee scopes — de qualifier bepaalt levend/dood", () => {
-    // Alleen global:x bestaat. [[BETON:x]] is dus dood, [[global:x]] leeft.
-    const html = renderWikiMarkdown("[[BETON:x]] en [[global:x]]", ["global x"], [], "global");
-    expect(html).toContain('data-wiki="x" data-wiki-scope="BETON" data-wiki-dead="true"');
-    expect(html).toContain('data-wiki="x" data-wiki-scope="global" role="link"');
-    expect(html).not.toContain('data-wiki="x" data-wiki-scope="global" data-wiki-dead');
-  });
-
-  it("kale link in een projectscope resolveert naar dat project", () => {
-    const html = renderWikiMarkdown("[[foo]]", ["BETON foo"], [], "BETON");
-    expect(html).toContain('data-wiki="foo" data-wiki-scope="BETON"');
-    expect(html).not.toContain("data-wiki-dead");
-  });
-
-  // De gemelde bug (BETON-306): in de praktijk is élke link kaal geschreven,
-  // dus de qualifier-syntax alléén repareerde Persons wiki niet.
-  it("kale link vanuit global naar een uniek project rendert LEVEND", () => {
-    const html = renderWikiMarkdown(
-      "zie [[bt-cli-afschaffing]]",
-      ["BETON bt-cli-afschaffing"],
-      [],
-      "global",
-    );
-    expect(html).toContain('data-wiki="bt-cli-afschaffing" data-wiki-scope="BETON"');
-    expect(html).not.toContain("data-wiki-dead");
-    // Label blijft zoals geschreven; de scope-sprong staat in de tooltip.
-    expect(html).toContain(">bt-cli-afschaffing</a>");
-    expect(html).toContain('title="BETON: bt-cli-afschaffing"');
-  });
-
-  it("kale link vanuit een project valt terug op global (global wint van een ander project)", () => {
-    const html = renderWikiMarkdown(
-      "[[ticket-werkwijze]]",
-      ["global ticket-werkwijze", "BRAND ticket-werkwijze"],
-      [],
-      "BETON",
-    );
-    expect(html).toContain('data-wiki="ticket-werkwijze" data-wiki-scope="global"');
-    expect(html).not.toContain("data-wiki-dead");
-  });
-
-  it("een lokale pagina wint van een gelijknamige elders (geen ongewenste sprong)", () => {
-    const html = renderWikiMarkdown("[[x]]", ["BETON x", "global x"], [], "BETON");
-    expect(html).toContain('data-wiki="x" data-wiki-scope="BETON"');
-    expect(html).not.toContain("title="); // geen scope-sprong → geen tooltip
-  });
-
-  it("blijft dood bij meerdere kandidaat-projecten (ambigu → kwalificeer zelf)", () => {
-    const html = renderWikiMarkdown("[[x]]", ["BETON x", "BRAND x"], [], "global");
-    expect(html).toContain('data-wiki="x" data-wiki-scope="global" data-wiki-dead="true"');
-  });
-});
-
-describe("renderWikiMarkdown — alias-syntax [[slug|tekst]] (BETON-346)", () => {
-  it("toont de aliastekst als label, het doel blijft de slug", () => {
-    const html = renderWikiMarkdown(
-      "[[plan-field-tickets|field-based expected_action]]",
-      ["BETON plan-field-tickets"],
-      [],
-      "BETON",
-    );
-    expect(html).toContain('data-wiki="plan-field-tickets" data-wiki-scope="BETON"');
-    expect(html).not.toContain("data-wiki-dead");
-    expect(html).toContain(">field-based expected_action</a>");
-    expect(html).not.toContain(">plan-field-tickets</a>");
-  });
-
-  it("een alias krijgt altijd een title met de echte bestemming", () => {
-    const html = renderWikiMarkdown("[[deploy|Zo deploy je]]", ["BETON deploy"], [], "BETON");
-    expect(html).toContain('title="BETON: deploy"');
-  });
-
-  it("werkt samen met een scope-qualifier — label = alias, doel = qualifier:slug", () => {
-    const html = renderWikiMarkdown(
-      "[[BETON:deploy|Deploy-stappen]]",
-      ["BETON deploy"],
-      [],
-      "global",
-    );
-    expect(html).toContain('data-wiki="deploy" data-wiki-scope="BETON"');
-    expect(html).toContain(">Deploy-stappen</a>");
-    expect(html).toContain('title="BETON: deploy"');
-  });
-
-  it("een dode aliaslink krijgt geen title (dood is al het signaal)", () => {
-    const html = renderWikiMarkdown("[[weg|Ergens heen]]", ["BETON iets-anders"], [], "global");
-    expect(html).toContain("data-wiki-dead=\"true\"");
-    expect(html).not.toContain("title=");
-  });
-
-  it("zonder alias verandert er niets aan een gewone qualifier-link (geen overbodige title)", () => {
-    const html = renderWikiMarkdown("[[BETON:deploy]]", ["BETON deploy"], [], "global");
-    expect(html).toContain(">BETON:deploy</a>");
-    expect(html).not.toContain("title=");
-  });
-
-  it("laat een lege of ontbrekende alias ongemoeid (backward-compat met de kale link)", () => {
-    const html = renderWikiMarkdown("[[deploy]]", ["global deploy"], [], "global");
-    expect(html).toContain(">deploy</a>");
-    expect(html).not.toContain("title=");
-  });
-
-  it("een alias met HTML-onveilige tekens breekt niet uit het anker (geen injectie)", () => {
-    // renderWikiMarkdown matcht ná markdown-it's HTML-escaping, dus "<"/">"/
-    // "&"/'"' in de aliastekst staan al als entity tegen de tijd dat deze
-    // functie ze ziet — rechtstreeks in de HTML zetten is dus veilig.
-    const html = renderWikiMarkdown('[[deploy|<script>alert(1)</script> & "quotes"]]', [
-      "global deploy",
-    ]);
-    expect(html).not.toContain("<script>");
-    expect(html).toContain("&lt;script&gt;");
-    expect(html).toContain("&amp;");
-    expect(html).toContain("&quot;quotes&quot;");
-  });
-});
-
-describe("renderWikiMarkdown — ticketref-linkificatie (BETON-106/107)", () => {
+describe("renderMarkdown — ticketref-linkificatie (BETON-106/107)", () => {
   it("linkificeert ticketrefs met een bekende project-key", () => {
-    const html = renderWikiMarkdown("zie BETON-91 en SOS-3", [], ["BETON", "SOS"]);
+    const html = renderMarkdown("zie BETON-91 en SOS-3", [], ["BETON", "SOS"]);
     expect(html).toContain('data-ticket="BETON-91"');
     expect(html).toContain('data-ticket="SOS-3"');
     expect(html).toContain('class="ticketlink"');
   });
 
   it("linkificeert geen ref met een onbekende project-key", () => {
-    const html = renderWikiMarkdown("zie COVID-19", [], ["BETON"]);
+    const html = renderMarkdown("zie COVID-19", [], ["BETON"]);
     expect(html).not.toContain("data-ticket");
   });
 
   it("linkificeert geen ticketref zonder knownProjectKeys (backward-compat)", () => {
-    const html = renderWikiMarkdown("zie BETON-91");
+    const html = renderMarkdown("zie BETON-91");
     expect(html).not.toContain("data-ticket");
   });
 
   it("linkificeert plain-tekst-refs wel, codeblok-refs niet", () => {
-    const inCode = renderWikiMarkdown("```\nBETON-91\n```", [], ["BETON"]);
+    const inCode = renderMarkdown("```\nBETON-91\n```", [], ["BETON"]);
     expect(inCode).not.toContain("data-ticket");
-    const inText = renderWikiMarkdown("normale tekst BETON-91 hier", [], ["BETON"]);
+    const inText = renderMarkdown("normale tekst BETON-91 hier", [], ["BETON"]);
     expect(inText).toContain('data-ticket="BETON-91"');
   });
 
@@ -280,12 +37,6 @@ describe("renderWikiMarkdown — ticketref-linkificatie (BETON-106/107)", () => 
     expect(renderMarkdown("`TODAY-44 fix`", [], ["TODAY"])).not.toContain("data-ticket");
     expect(renderMarkdown("```\nTODAY-44\n```", [], ["TODAY"])).not.toContain("data-ticket");
     expect(renderMarkdown("    TODAY-44", [], ["TODAY"])).not.toContain("data-ticket");
-  });
-
-  it("breekt een wikilink niet stuk door ticketref-achtige tekst binnenin", () => {
-    const html = renderWikiMarkdown("[[bestaat]]", ["bestaat"], ["BETON"]);
-    expect(html).toContain('data-wiki="bestaat"');
-    expect((html.match(/<a /g) || []).length).toBe(1);
   });
 });
 
@@ -602,36 +353,7 @@ describe("renderMarkdown — niet-toegestane HTML blijft gelijk aan html:false (
   });
 });
 
-
-it("escapet onbetrouwbare wiki-scope-attributen (BETON-502)", () => {
-  const scope = '\" oncut=alert(1) x=\"';
-  const html = renderWikiMarkdown("[[demo]]", new Set([`${scope} demo`]), [], scope);
-  expect(html).toContain('data-wiki-scope="&quot; oncut=alert(1) x=&quot;"');
-  expect(html).not.toContain('data-wiki-scope="" oncut=');
-});
-
-
-it("bewerkt mentions en wikilinks niet binnen bestaande attributen", () => {
+it("bewerkt mentions niet binnen bestaande attributen", () => {
   expect(renderMarkdown('[tekst](https://example.com "@alice")', ["alice"]))
     .toContain('title="@alice"');
-  expect(renderWikiMarkdown('[tekst](https://example.com "[[demo]]")', new Set(["global demo"])))
-    .toContain('title="[[demo]]"');
-});
-
-describe('wiki document outline and readable destinations',()=>{
-  it('builds unique outline targets from rendered tokens without code headings',async()=>{
-    const {renderWikiDocument}=await import('./markdown.js');
-    const doc=renderWikiDocument('## Same\n\nText\n\n## Same\n\n```\n## Not a heading\n```\n\n### **Ünicode** & `code`',[],[],'DEMO');
-    expect(doc.headings.map(h=>h.id)).toEqual(['wiki-section-same-1','wiki-section-same-2','wiki-section-ünicode-code-1']);
-    for(const h of doc.headings)expect(doc.html).toContain(`id="${h.id}"`);
-    expect(doc.headings).toHaveLength(3);
-  });
-  it('escapes known titles and retains explicit aliases and cross-scope destinations',async()=>{
-    const {renderWikiDocument}=await import('./markdown.js');
-    const known=new Set(['DEMO:unused','DEMO local','global shared']);
-    const titles=new Map([['DEMO local','Readable <script>'],['global shared','Shared guide']]);
-    const doc=renderWikiDocument('[[local]] [[local|My alias]] [[global:shared]]',known,[],'DEMO',titles);
-    expect(doc.html).toContain('Readable &lt;script&gt;');expect(doc.html).toContain('>My alias</a>');
-    expect(doc.html).toContain('>Shared guide</a>');expect(doc.html).toContain('data-wiki-scope="global"');expect(doc.html).not.toContain('<script>');
-  });
 });

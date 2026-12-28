@@ -23,7 +23,7 @@ move into menus. Hover over icon buttons to see their purpose.
   Type a project code or name in its search field to narrow the choices.
   Quiet projects remain searchable in their own group.
 - Switch between Board and List to work with the same project tickets.
-- Use Wiki for persistent knowledge and Activity for the project event history.
+- Use Knowledge for persistent knowledge and Activity for the project event history.
 - Open your account menu for My tickets, My settings, appearance, language and
   sign-out. My tickets collects your open assignments across projects.
 - More actions separates **Project** actions (selection, project settings and
@@ -36,7 +36,7 @@ browser. Clear all to hide the buttons, or use **Use defaults** to restore the
 standard choices. The full assignment field remains available.
 
 Choose English or Dutch from the account menu. This changes the browser
-interface, not existing tickets, project names or wiki text. Installation language
+interface, not existing tickets, project names or knowledge text. Installation language
 controls new server-generated messages; AI output language is a separate setting.
 External agents control their own output language.
 
@@ -48,7 +48,7 @@ a fictional project `DEMO` has tickets such as `DEMO-12`. Use these references
 when discussing work or linking tickets.
 
 Project settings contain the project description, columns, labels, milestones,
-automatic triage, wiki compilation and agent access. New projects inherit the
+automatic triage, the Hindsight ticket feed and agent access. New projects inherit the
 project template; changing the template does not rewrite existing projects.
 
 Humans can disable the automatic ticket lock for projects that do not need
@@ -78,7 +78,7 @@ estimates the amount of work separately. Agent/model mappings are managed separa
 Projects can be archived and restored from project management. Archived projects
 appear in a separate group in the project picker and remain readable through
 their existing links. They are read-only: tickets, comments, answers, attachments,
-wiki pages and project settings cannot be changed until a human restores the
+knowledge items and project settings cannot be changed until a human restores the
 project. Background work also stops. Personal read markers still work so reading
 history does not leave it permanently unread. Archiving is distinct from
 completing a milestone or closing an individual ticket.
@@ -244,45 +244,21 @@ A lock or stand-down is a stop signal, including when a ticket still has an
 assignee. Restore or explicitly release work through the applicable controls
 before expecting an agent to continue.
 
-## Wiki and durable knowledge
+## Knowledge
 
-Use the wiki for conventions, decisions and operational knowledge that should
-outlive a ticket. Global pages apply across projects; project pages belong to
-one project. Give each page a clear title and stable slug. Link related pages and
-keep instructions concise enough to remain useful when loaded as agent context.
+Open **Knowledge** from the main navigation to read or edit shared conventions,
+decisions and operational notes. Choose the global scope for information that
+applies across projects, or select the current project for project knowledge.
 
-The wiki opens on a knowledge-base overview with recent pages. Use the compact
-page list or search titles and content; search results include short context
-snippets. Switch between project and global knowledge explicitly. Pages have
-shareable URLs, and browser Back restores the prior page and scope.
+Choose a knowledge item to read it, or use **Edit** or **New knowledge item** to
+write Markdown. Leaving a draft prompts you to discard it or keep editing.
+For changes that require human approval, open **Knowledge proposals** to read
+the proposed text or compare it with the current version. Pending proposals
+also appear in the inbox for users who can review them.
 
-On wide screens, the article sits between the page navigation and an outline
-with incoming references. On a phone, use **Pages** and **On this page** to reveal
-these areas. References initially show five titles; expand them to see the rest.
-Technical source information and the stable page address live under **Page details**.
-
-Choose **Edit** to change a title or Markdown, and use **Editor / Preview** before
-**Save**. Focus loss never saves a draft. Leaving a changed draft asks whether
-to discard it; Keep editing preserves it. If another writer saved first, the
-wiki keeps your draft and offers a comparison with the saved page. Reloading
-the saved page explicitly discards the draft after confirmation. History,
-protection and deletion are named actions in the page menu; deletion still
-requires confirmation, and archived project pages remain read-only.
-
-Agents access this knowledge through memory tools. A bounded memory response
-includes complete selected pages and an index of pages not loaded; agents can
-fetch additional pages when needed. The index does not mean that all page bodies
-were included. Agents may pass an optional ticket reference together with its
-project to prioritize explicit wiki links, then title/slug word overlap, then
-recent updates. This simple ranking can surface older relevant conventions; it
-does not infer semantic relevance. Required project guardrails remain outside
-the page budget.
-
-The optional wiki compiler can turn completed project work into persistent
-knowledge. Enable it deliberately in project settings after configuring the AI
-provider and installation-level background-work setting. Review generated
-knowledge for accuracy. Wiki pages retain revision history; editing knowledge is
-not the same operation as changing the original ticket.
+Agents access knowledge through the memory tools. With the Hindsight ticket
+feed enabled for the installation and project, completed and cancelled tickets
+can also serve as sources.
 
 ## AI triage and external agents
 
@@ -324,7 +300,7 @@ review prior effects before confirming Resume execution. Declared completion
 evidence is available for inspection; it is not an independent acceptance test.
 
 Use **Test saved webhook** to send a synthetic stand-down event to the saved
-receiver. The test does not include ticket or wiki content. Webhook deliveries
+receiver. The test does not include ticket or knowledge content. Webhook deliveries
 show pending, retry, delivered, failed and cancelled states. Refreshing a test's
 status does not enqueue another test. Investigate the receiver and delivery error
 before replaying a failed notification.
@@ -354,8 +330,8 @@ work. Deployment overrides are displayed as managed values. Save provider change
 before testing them. A provider test uses short synthetic text, not ticket content.
 
 Import and export transfers supported configuration, not application backups.
-Exports omit credentials, delivery endpoints and ticket/wiki content. Review the
-import preview and confirm it separately. Existing credentials and delivery
+Exports omit credentials, delivery endpoints, and the contents of tickets and
+knowledge items. Review the import preview and confirm it separately. Existing credentials and delivery
 endpoints are retained; imported new agents start disabled. An expired preview
 or changed configuration requires a new preview.
 
@@ -376,7 +352,6 @@ for the current in-app shortcut list.
 | `/` | Focus search |
 | `i` | Open the inbox |
 | `v` | Switch Board/List |
-| `w` | Open the wiki |
 | `j` / `k` | Move card focus down/up |
 | `Enter` | Open the focused card |
 | `a` / `s` / `l` | Assign, change state or add a label for a focused ticket |

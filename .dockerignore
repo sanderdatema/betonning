@@ -305,8 +305,6 @@
 !ui/src/TriageChat.svelte
 !ui/src/UserSettings.svelte
 !ui/src/WebhookTest.svelte
-!ui/src/Wiki.svelte
-!ui/src/WikiReview.svelte
 !ui/src/WorkCompletion.svelte
 !ui/src/WorkViewDialogFixture.svelte
 !ui/src/WorkloadBadge.svelte
@@ -376,7 +374,6 @@
 !ui/src/lib/viewState.js
 !ui/src/lib/webhookTest.js
 !ui/src/lib/wikiMessages.js
-!ui/src/lib/wikiText.js
 !ui/src/main.js
 !ui/vite.config.js
 !uv.lock

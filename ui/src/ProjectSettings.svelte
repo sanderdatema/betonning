@@ -162,7 +162,7 @@
     });
   }
 
-  // --- Wiki-compiler ---
+  // --- Hindsight-ticketfeed ---
   async function toggleWikiCompile() {
     wikiBusy = true;
     const next = !wikiCompile;
@@ -439,7 +439,7 @@
     {/if}
   </section>
 
-  <!-- Wiki-compiler -->
+  <!-- Hindsight-ticketfeed -->
   <section class="ps-sec">
     <div class="ps-head"><BookOpen size={15} /> {$t("projectSettings.wiki")}</div>
     <div class="ps-row ps-triage">

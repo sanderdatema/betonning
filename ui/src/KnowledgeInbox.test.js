@@ -13,7 +13,6 @@ describe("knowledge navigation and review", () => {
     expect(app).toContain('{#if knowledgeScopes.length}<span class="inbox-knowledge-badge"');
     expect(app).toContain('activeView === "knowledge"');
     expect(inbox).toContain('onknowledge(scope.project)');
-    expect(inbox).not.toContain('<WikiReview');
     expect(translate(language, "knowledge.title")).toBe(language === "en" ? "Knowledge" : "Kennis");
     expect(translate(language, "wiki.review")).toBe(language === "en" ? "Knowledge proposals" : "Kennisvoorstellen");
     expect(app).toContain('confirmed !== true && activeView === "knowledge"');
