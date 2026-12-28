@@ -109,6 +109,12 @@ md.core.ruler.push("beton_html_whitelist", (state) => {
 
 // Shift headings down two levels to fit the surrounding page hierarchy.
 md.core.ruler.push("beton_heading_offset", (state) => {
+  const [heading, content] = state.tokens;
+  if (state.env.knowledgeTitle && heading?.type === "heading_open" && heading.tag === "h1"
+    && content?.children?.every((child) => child.type === "text")
+    && content.children.map((child) => child.content).join("").trim() === state.env.knowledgeTitle.trim()) {
+    state.tokens.splice(0, 3);
+  }
   for (const token of state.tokens) {
     if (token.type === "heading_open" || token.type === "heading_close") {
       const level = Number(token.tag.slice(1));
@@ -172,4 +178,8 @@ export function renderMarkdown(text, knownHandles = [], knownProjectKeys = []) {
   const keys = new Set([...knownProjectKeys].map((k) => String(k).toUpperCase()));
   if (keys.size) html = linkifyTicketRefs(html, keys);
   return html;
+}
+
+export function renderKnowledgeMarkdown(text, title) {
+  return md.render(String(text ?? ""), { knowledgeTitle: title });
 }
