@@ -1596,7 +1596,7 @@
   <div class="login">
     <div class="wordmark login-mark">
       <span class="mark"></span>
-      <span>Hegemone</span>
+      <span>Betonning</span>
     </div>
     <p class="muted login-sub">{$t("login.intro")}</p>
     <LanguagePicker />
@@ -1617,7 +1617,7 @@
             <path d="M6.2 15.5 h11.6 l-1.4 5 h-8.8 Z" fill="var(--accent)" opacity="0.55" />
           </svg>
         </span>
-        <span class="wordmark-text">Hegemone</span>
+        <span class="wordmark-text">Betonning</span>
       </div>
       <Select
         class="tb-project"

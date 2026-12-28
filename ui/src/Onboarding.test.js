@@ -12,7 +12,7 @@ describe('onboarding', () => {
   it('biedt agentconfiguratie en doorgaan zonder agents in het Nederlands', () => {
     const {body} = render(Onboarding, {props: {progress: {step: 'agents', locale: 'nl'}}});
     expect(body).toContain('Agents instellen');
-    expect(body).toContain('Hegemone openen');
+    expect(body).toContain('Betonning openen');
     expect(body).not.toContain('name="key"');
   });
 });

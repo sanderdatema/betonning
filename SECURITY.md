@@ -1,6 +1,6 @@
 # Security and verification
 
-Hegemone is under active development. Version 0.1.0 has a recorded clean-install
+Betonning is under active development. Version 0.1.0 has a recorded clean-install
 review and automated release gates. These checks are not a security certification.
 
 ## Checks performed

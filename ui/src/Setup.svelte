@@ -1,5 +1,5 @@
 <script>
-  import { setLocale } from "./lib/i18n.js";
+  import { setLocale, translate } from "./lib/i18n.js";
   import AutoTextarea from "./AutoTextarea.svelte";
   import { api } from "./api.js";
   let { enabled = false, oncomplete = () => {} } = $props();
@@ -9,8 +9,8 @@
   let loginKey = $state("");
   let saved = $state(false);
   const messages = {
-    en: { title: "Welcome to Hegemone", intro: "Create your first administrator to start organizing work.", disabled: "Setup is disabled. Ask your server administrator to configure the setup token, then reload this page.", token: "Setup token", handle: "Username", name: "Display name", create: "Create administrator", working: "Creating…", key: "Save your login key", warning: "This key is shown once. Keep it in a password manager so you can sign in again. It is not saved in this browser.", confirm: "I have saved my login key", continue: "Open Hegemone", failed: "Setup failed. Please try again." },
-    nl: { title: "Welkom bij Hegemone", intro: "Maak je eerste beheerder aan om taken te organiseren.", disabled: "Installatie staat uit. Vraag je serverbeheerder het setup-token in te stellen en herlaad deze pagina.", token: "Setup-token", handle: "Gebruikersnaam", name: "Weergavenaam", create: "Beheerder aanmaken", working: "Bezig met aanmaken…", key: "Bewaar je login-key", warning: "Deze key wordt één keer getoond. Bewaar hem in een wachtwoordmanager om later opnieuw in te loggen. Hij wordt niet in deze browser opgeslagen.", confirm: "Ik heb mijn login-key bewaard", continue: "Hegemone openen", failed: "Installatie mislukt. Probeer opnieuw." },
+    en: { intro: "Create your first administrator to start organizing work.", disabled: "Setup is disabled. Ask your server administrator to configure the setup token, then reload this page.", token: "Setup token", handle: "Username", name: "Display name", create: "Create administrator", working: "Creating…", key: "Save your login key", warning: "This key is shown once. Keep it in a password manager so you can sign in again. It is not saved in this browser.", confirm: "I have saved my login key", failed: "Setup failed. Please try again." },
+    nl: { intro: "Maak je eerste beheerder aan om taken te organiseren.", disabled: "Installatie staat uit. Vraag je serverbeheerder het setup-token in te stellen en herlaad deze pagina.", token: "Setup-token", handle: "Gebruikersnaam", name: "Weergavenaam", create: "Beheerder aanmaken", working: "Bezig met aanmaken…", key: "Bewaar je login-key", warning: "Deze key wordt één keer getoond. Bewaar hem in een wachtwoordmanager om later opnieuw in te loggen. Hij wordt niet in deze browser opgeslagen.", confirm: "Ik heb mijn login-key bewaard", failed: "Installatie mislukt. Probeer opnieuw." },
   };
   let text = $derived(messages[locale]);
   async function submit(event) {
@@ -37,7 +37,7 @@
 
 <main class="setup-shell">
   <section class="setup-card" aria-labelledby="setup-title">
-    <div class="setup-brand">Hegemone</div>
+    <div class="setup-brand">Betonning</div>
     <div class="setup-language" aria-label="Language">
       <button type="button" aria-pressed={locale === "en"} onclick={() => locale = "en"}>English</button>
       <button type="button" aria-pressed={locale === "nl"} onclick={() => locale = "nl"}>Nederlands</button>
@@ -47,9 +47,9 @@
       <p>{text.warning}</p>
       <label>{text.key}<AutoTextarea readonly value={loginKey} rows="3" spellcheck="false" aria-label={text.key} /></label>
       <label class="setup-confirm"><input type="checkbox" bind:checked={saved} />{text.confirm}</label>
-      <button class="primary" disabled={!saved} onclick={finish}>{text.continue}</button>
+      <button class="primary" disabled={!saved} onclick={finish}>{translate(locale, "onboarding.openApp")}</button>
     {:else}
-      <h1 id="setup-title">{text.title}</h1>
+      <h1 id="setup-title">{translate(locale, "setup.welcome")}</h1>
       <p>{text.intro}</p>
       {#if enabled}
         <form onsubmit={submit}>

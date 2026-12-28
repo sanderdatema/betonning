@@ -39,7 +39,7 @@ export default async function configurationTransfer(page, base='http://127.0.0.1
   const downloading=page.waitForEvent('download');
   await panel.getByRole('button',{name:'Download saved configuration',exact:true}).click();
   const downloaded=await downloading;
-  if(downloaded.suggestedFilename()!=='hegemone-configuration-v1.json')throw new Error('Onjuist downloadformaat');
+  if(downloaded.suggestedFilename()!=='betonning-configuration-v1.json')throw new Error('Onjuist downloadformaat');
   await downloaded.saveAs('/tmp/hegemone-configuration-browser.json');
   const input=panel.getByLabel('Configuration file',{exact:true});
   const upload=async(value,name='config.json')=>{
@@ -47,7 +47,7 @@ export default async function configurationTransfer(page, base='http://127.0.0.1
     await input.setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(typeof value==='string'?value:JSON.stringify(value))});
   };
   await upload('{"key":"synthetic-private-value"','invalid.json');
-  await panel.getByText('Choose a valid Hegemone version 1 configuration file.',{exact:true}).waitFor();
+  await panel.getByText('Choose a valid Betonning version 1 configuration file.',{exact:true}).waitFor();
   if(previews||(await panel.innerText()).includes('synthetic-private-value'))throw new Error('Ongeldige invoer doorgestuurd of getoond');
   const incoming=structuredClone(doc);incoming.installation.language='nl';
   await upload(incoming);

@@ -30,7 +30,7 @@ come from the unit's private EnvironmentFiles; ignored checkout `.env` files are
 not copied into release bundles. Preserve any required fallback settings during
 this one-time operator configuration. No key should be printed or committed.
 
-From a clean committed Hegemone checkout:
+From a clean committed Betonning checkout:
 
 ```sh
 # Build, upload and install a release without interrupting the running service.
@@ -51,7 +51,7 @@ Activation stops the existing service before archiving its complete data directo
 and the explicitly listed configuration paths. Older `data_dir/backups` are
 excluded to avoid recursive copies. Backups are root-private under that directory;
 check disk capacity and retain them according to your private operations policy.
-Health and the Hegemone HTML title are checked before reporting success. Verify
+Health and the Betonning HTML title are checked before reporting success. Verify
 representative authenticated API/MCP operations and existing data separately.
 
 If activation fails, the tool switches back to the previous source and restarts

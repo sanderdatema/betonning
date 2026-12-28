@@ -309,7 +309,7 @@ def create_app(
     # /docs, /redoc en /openapi.json gaven anoniem het hele endpoint-overzicht weg.
     show_docs = docs_enabled() if docs is None else docs
     app = FastAPI(
-        title="Hegemone",
+        title="Betonning",
         version="0.1.0",
         description="Kanban, tickets and shared knowledge for people and agents.",
         lifespan=lifespan,

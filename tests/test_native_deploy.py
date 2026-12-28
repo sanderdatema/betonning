@@ -171,7 +171,7 @@ def test_release_packages_only_committed_source_and_built_frontend(tmp_path):
     (root / ".env").write_text("SYNTHETIC_TEST=not-in-archive")
     static = root / "src/betonning/static"
     static.mkdir(parents=True)
-    (static / "index.html").write_text("<title>Hegemone</title>")
+    (static / "index.html").write_text("<title>Betonning</title>")
     (static / "third-party-licenses.txt").write_text("fixture license")
     archive = tmp_path / "release.tar"
     revision, digest = driver.pack_release(root, archive)

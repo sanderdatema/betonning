@@ -208,7 +208,7 @@ def healthy(url):
             if json.load(response).get("status") != "ok":
                 return False
         with urlopen(url.removesuffix("health"), timeout=3) as response:
-            return b"<title>Hegemone</title>" in response.read()
+            return b"<title>Betonning</title>" in response.read()
     except Exception:
         return False
 
@@ -222,7 +222,7 @@ def activate(profile, release):
     if call(
         "systemctl", "show", profile["service"], "-p", "WorkingDirectory", "--value"
     ) != str(current):
-        raise ValueError("Service wijst niet naar de Hegemone-current-link")
+        raise ValueError("Service wijst niet naar de Betonning-current-link")
     if (
         call("systemctl", "show", profile["service"], "-p", "User", "--value")
         != profile["user"]

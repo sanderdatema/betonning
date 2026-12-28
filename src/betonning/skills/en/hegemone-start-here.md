@@ -1,6 +1,6 @@
-# Hegemone: start here
+# Betonning: start here
 
-WHEN TO USE: Starting or resuming authorized work in Hegemone.
+WHEN TO USE: Starting or resuming authorized work in Betonning.
 
 ## Steps
 1. Discover projects with `list_projects()` and find the relevant ticket. Before any authorized project change, including a small chat request, use an existing matching ticket or create one. Informational questions alone need no ticket.
@@ -16,4 +16,4 @@ A notification or read-only inspection is not permission to work. Finish by reco
 
 Use `ticket-management` → `dependency-planning` → `work-queue` → `delivery`. Use `human-handoff`, `agent-coordination`, `memory` as needed.
 
-If a Hegemone problem affected your work, read `get_skill(name="feedback")` for voluntary reporting. Only share a brief, anonymized description.
+If a Betonning problem affected your work, read `get_skill(name="feedback")` for voluntary reporting. Only share a brief, anonymized description.

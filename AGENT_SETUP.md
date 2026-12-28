@@ -68,7 +68,7 @@ discussion before starting. Refresh after completing each ticket. Stop when
 
 Manage knowledge in the official Hindsight Control Plane. The existing
 `/wiki` API paths and MCP slugs are compatibility names for managed sources.
-Hegemone retains authorization, approval and revision metadata and queues
+Betonning retains authorization, approval and revision metadata and queues
 writes for verified delivery. A queued write becomes available for recall
 after delivery. Without Hindsight there is no local knowledge fallback.
 
@@ -204,7 +204,7 @@ links to delivery details. Changing the target before delivery cancels that test
 
 Deliveries retain the compatible `X-Betonning-Signature` and Generic V1/V2 headers.
 Verify the signature over the exact received bytes; V2 includes the timestamp.
-The integration must apply its own timestamp/replay policy. Hegemone does not
+The integration must apply its own timestamp/replay policy. Betonning does not
 change an external agent's existing prompts or install its receiver for you.
 
 
