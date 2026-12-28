@@ -337,6 +337,7 @@ export const api = {
   wikiCreate: (project, body) =>
     req("POST", project ? `/projects/${project}/wiki` : "/wiki", body),
   wikiUpdate: (project, slug, body) => req("PATCH", wikiBase(project, slug), body),
+  wikiDelete: (project, slug) => req("DELETE", wikiBase(project, slug)),
   // Chat-met-triage (BETON-120). project=null → globale thread.
   triageChat: (project) =>
     req("GET", project ? `/projects/${project}/triage-chat` : "/triage-chat"),

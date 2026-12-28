@@ -123,6 +123,29 @@ md.core.ruler.push("beton_heading_offset", (state) => {
   }
 });
 
+const KNOWLEDGE_REFERENCE = /\[\[([a-z0-9]+(?:-[a-z0-9]+)*)(?:\|([^\]\n]+))?\]\]/iy;
+
+md.inline.ruler.before("link", "knowledge_reference", (state, silent) => {
+  if (!state.env.knowledgePages || state.linkLevel || state.src[state.pos] !== "[") return false;
+  KNOWLEDGE_REFERENCE.lastIndex = state.pos;
+  const match = KNOWLEDGE_REFERENCE.exec(state.src);
+  if (!match || KNOWLEDGE_REFERENCE.lastIndex > state.posMax) return false;
+  const slug = match[1].toLowerCase();
+  const title = state.env.knowledgePages.get(slug);
+  if (title === undefined) return false;
+  if (!silent) {
+    const token = state.push("knowledge_reference", "button", 0);
+    token.meta = { slug, label: match[2]?.trim() || title };
+  }
+  state.pos = KNOWLEDGE_REFERENCE.lastIndex;
+  return true;
+});
+
+md.renderer.rules.knowledge_reference = (tokens, index) => {
+  const { slug, label } = tokens[index].meta;
+  return `<button type="button" class="knowledge-reference" data-knowledge-page="${md.utils.escapeHtml(slug)}">${md.utils.escapeHtml(label)}</button>`;
+};
+
 /**
  * Vervang `@handle` van bekende users door een gestyleerde mention-chip. Draait
  * op reeds veilige markdown-it-HTML: `@` is letterlijk (geen markup), en de
@@ -180,6 +203,6 @@ export function renderMarkdown(text, knownHandles = [], knownProjectKeys = []) {
   return html;
 }
 
-export function renderKnowledgeMarkdown(text, title) {
-  return md.render(String(text ?? ""), { knowledgeTitle: title });
+export function renderKnowledgeMarkdown(text, title, pages) {
+  return md.render(String(text ?? ""), { knowledgeTitle: title, knowledgePages: pages });
 }

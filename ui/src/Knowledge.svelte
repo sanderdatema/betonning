@@ -1,6 +1,6 @@
 <script>
   import { onDestroy, tick } from "svelte";
-  import { ArrowLeft, ChevronRight, FileText, GitPullRequest, Pencil, Plus, Search } from "@lucide/svelte";
+  import { ArrowLeft, ChevronRight, FileText, GitPullRequest, Pencil, Plus, Search, Trash2 } from "@lucide/svelte";
   import { t } from "./lib/i18n.js";
   import { api } from "./api.js";
   import { renderKnowledgeMarkdown } from "./lib/markdown.js";
@@ -16,11 +16,13 @@
   let pages = $state([]), proposals = $state([]), selected = $state(null);
   let editing = $state(false), creating = $state(false), title = $state(""), body = $state(""), base = $state(null);
   let error = $state(""), notice = $state(""), loading = $state(true), busy = $state(false), pendingLeave = $state(null);
-  let filter = $state(""), mobileReading = $state(false), filterField, readerHeading;
+  let filter = $state(""), mobileReading = $state(false), filterField = $state(), readerHeading = $state();
+  let confirmingDelete = $state(false), deleteButton = $state();
   let fullDiff = $state(false);
   let scopeKey = $derived(scope === "global" ? null : project);
   let readOnly = $derived(scope === "project" && projectArchived);
   let current = $derived(pages.find((page) => page.slug === selected));
+  let pageTitles = $derived(new Map(pages.map((page) => [page.slug, page.title])));
   let proposal = $derived(proposals.find((item) => item.id === selected));
   let diff = $derived(proposal?.current_body == null ? [] : lineDiff(proposal.current_body, proposal.body_md));
   let excerpts = $derived(changeExcerpts(diff));
@@ -33,7 +35,7 @@
   $effect(() => { onleaveguard(guard); });
   onDestroy(() => onleaveguard(null));
   function beforeUnload(event) { if (dirty) { event.preventDefault(); event.returnValue = ""; } }
-  function change(action) { guard(() => { editing = false; creating = false; error = ""; notice = ""; action(); }); }
+  function change(action) { guard(() => { editing = false; creating = false; confirmingDelete = false; error = ""; notice = ""; action(); }); }
   async function load() {
     const request = ++seq, target = scopeKey;
     loading = true; error = "";
@@ -53,6 +55,13 @@
     fullDiff = false;
     mobileReading = true;
     tick().then(() => readerHeading?.focus());
+  }
+  function followReference(event) {
+    const slug = event.target.closest?.("[data-knowledge-page]")?.dataset.knowledgePage;
+    if (slug && pageTitles.has(slug)) change(() => {
+      filter = "";
+      showDocument(slug);
+    });
   }
   function showList() {
     change(() => {
@@ -94,6 +103,31 @@
     return ranges.map(({ start, end }) => segments.slice(start, end));
   }
   function startEdit() { if (readOnly || !current) return; base = current; title = current.title; body = current.body_md; editing = true; notice = ""; }
+  function cancelDelete() {
+    confirmingDelete = false;
+    deleteButton?.focus();
+  }
+  async function deleteDocument() {
+    if (busy || readOnly || !current || !confirmingDelete) return;
+    busy = true;
+    error = "";
+    notice = "";
+    try {
+      await api.wikiDelete(scopeKey, current.slug);
+      confirmingDelete = false;
+      filter = "";
+      selected = null;
+      mobileReading = false;
+      await load();
+      notice = $t("knowledge.deleted");
+      filterField?.focus();
+      onchanged();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      busy = false;
+    }
+  }
   function startCreate() { if (readOnly) return; change(() => { selected = null; title = ""; body = ""; creating = true; showDocument(null); }); }
   async function save() {
     if (busy || readOnly) return;
@@ -209,9 +243,24 @@
       {:else if mode === "pages" && current}
         <div class="document-header">
           <h2 tabindex="-1" bind:this={readerHeading}>{current.title}</h2>
-          {#if !readOnly}<button class="edit" onclick={startEdit}><Pencil size={15} aria-hidden="true" />{$t("wiki.edit")}</button>{/if}
+          {#if !readOnly}
+            <div class="actions">
+              <button type="button" class="edit" disabled={confirmingDelete} onclick={startEdit}><Pencil size={15} aria-hidden="true" />{$t("wiki.edit")}</button>
+              <button type="button" class="edit danger-quiet" bind:this={deleteButton} disabled={busy} aria-expanded={confirmingDelete}
+                onclick={() => confirmingDelete ? cancelDelete() : confirmingDelete = true}><Trash2 size={15} aria-hidden="true" />{$t("knowledge.delete")}</button>
+            </div>
+          {/if}
         </div>
-        <div class="md prose">{@html renderKnowledgeMarkdown(current.body_md, current.title)}</div>
+        {#if confirmingDelete}
+          <ConfirmBar danger role="alertdialog" focus ariaLabel={$t("knowledge.confirmDelete", {title:current.title})}
+            message={$t("knowledge.confirmDelete", {title:current.title})} confirmLabel={$t("knowledge.delete")}
+            confirmClass="danger" confirmDisabled={busy} onconfirm={deleteDocument}>
+            <button type="button" class="sm" disabled={busy} onclick={cancelDelete}>{$t("common.cancel")}</button>
+          </ConfirmBar>
+        {/if}
+        <div class="md prose" role="presentation" onclick={followReference}>
+          {@html renderKnowledgeMarkdown(current.body_md, current.title, pageTitles)}
+        </div>
       {:else if mode === "proposals" && proposal}
         <div class="document-header">
           <div class="title-block">
@@ -272,7 +321,8 @@
   .filter:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
   .library .filter input[type="search"] { min-width: 0; width: 100%; padding: 7px 0; min-height: 36px; border: 0; border-radius: 0; background: transparent; outline: none; box-shadow: none; }
   .new { display: grid; place-items: center; flex: 0 0 38px; min-height: 38px; padding: 0; }
-  .entries { display: grid; align-content: start; gap: 2px; overflow-y: auto; padding: 7px; }
+  .entries { display: flex; flex-direction: column; min-height: 0; gap: 2px; overflow-y: auto; padding: 7px; }
+  .entries > * { flex: 0 0 auto; }
   .entry { display: grid; grid-template-columns: 19px minmax(0, 1fr) 15px; align-items: start; gap: 8px; width: 100%; text-align: left; min-height: 42px; margin: 0; padding: 10px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; white-space: normal; line-height: 1.4; }
   .entry:hover { background: var(--surface-2); }
   .entry[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -298,6 +348,7 @@
   .prose :global(h3), .prose :global(h4) { margin-top: 1.6em; margin-bottom: .45em; font-size: 1.15em; color: var(--text); }
   .prose :global(pre) { padding: 14px 16px; margin-block: 1em; }
   .prose :global(pre code) { font-size: .85em; }
+  .prose :global(.knowledge-reference) { display: inline; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: .15em; white-space: normal; }
   .editor-title, .field-label { display: block; margin-bottom: 10px; }
   .editor-title input { display: block; margin-block: 6px 16px; }
   .empty-reader { margin: 0; }
