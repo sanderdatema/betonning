@@ -2335,6 +2335,16 @@
                 </div>
               </div>
               <RelatedList groups={subtaskList} {states} {onopen} />
+              {#if item.coordination_only || expandedProp === "subtasks"}
+                <label class="coordination-role">
+                  <input type="checkbox" checked={item.coordination_only} disabled={projectReadOnly || busy}
+                    onchange={(event) => patch({ coordination_only: event.currentTarget.checked })} />
+                  {$uiText("detail.coordinationOnly")}
+                </label>
+              {/if}
+              {#if item.subtask_wait}
+                <div class="prop-empty" role="status">{$uiText(`detail.subtaskWait.${item.subtask_wait.reason}`)}</div>
+              {/if}
               {#if decomposeProposal == null}
                 {#if expandedProp === "subtasks"}
                   <div class="subtask-actions">
@@ -3971,6 +3981,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .coordination-role {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
   }
   .prop-label .subtask-progress {
     margin-left: 0;

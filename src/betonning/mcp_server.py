@@ -426,12 +426,16 @@ async def create_item(
     plan_md: str | None = None,
     human_test_by: str | None = None,
     ctx: Context | None = None,
+    *,
+    coordination_only: bool = False,
 ) -> dict:
     """Maak een ticket met plan_md. Kies voor agentwerk één werkklasse als label (routine, standaard,
     complex of zeer-complex) en workload (light, medium, heavy) voor tokenkosten. Gebruik
     human_test_by alleen voor expliciete menselijke tests of noodzakelijk oordeel. Voor meerdere
-    tickets zie create_items."""
+    tickets zie create_items. Zet coordination_only voor een hoofdticket dat alleen subtaken coördineert."""
     body: dict = {"title": title, "description_md": description_md}
+    if coordination_only:
+        body["coordination_only"] = True
     if human_test_by is not None:
         body["human_test_by"] = human_test_by
     if state is not None:
@@ -493,13 +497,15 @@ async def update_item(
     human_test_by: str | None | MISSING = MISSING,
     progress_percent: int | None | MISSING = MISSING,
     ctx: Context | None = None,
+    *,
+    coordination_only: bool | None = None,
 ) -> dict:
     """Wijzig opgegeven velden. labels vervangt de set. Lees plan_md via get_plan. Geef na discussie
     bij wijzigingen in plan of omschrijving expected_content_revision en change_reason mee. Lees
     opnieuw bij conflict. Vraag toestemming voor scopewijzigingen. Bij overdracht aan een mens of
     verplichte test is handover_md nodig (één alinea, max 300 tekens). Alleen mensen wijzigen een
     bestaande tester. Wacht bij human_test_pending. progress_percent is 0–100 of null om te
-    wissen."""
+    wissen. Gebruik coordination_only om de coördinerende rol van een hoofdticket te wijzigen."""
     body: dict = {}
     for key, value in (
         ("title", title),
@@ -509,6 +515,7 @@ async def update_item(
         ("workload", workload),
         ("assignee", assignee),
         ("parent", parent),
+        ("coordination_only", coordination_only),
         ("milestone", milestone),
         ("labels", labels),
         ("deferred_until", deferred_until),
@@ -948,7 +955,8 @@ async def get_work_queue(
 ) -> dict:
     """Lees werkvolgorde en stopvoorwaarden. Kies detail voor een revisie. Pas added, changed,
     removed en order toe op de vorige ready-lijst. Vervang bij full de hele selectie.
-    parallel_possible betreft alleen harde afhankelijkheden."""
+    parallel_possible betreft alleen harde afhankelijkheden. waiting_for_subtasks geeft de
+    wachtreden op coördinerende hoofdtickets."""
     params = {"limit": limit}
     if detail is not None:
         params["detail"] = detail
@@ -963,7 +971,7 @@ async def get_next_item(
     project: str, ctx: Context | None = None, *, detail: Literal["compact", "execution", "full"] | None = None,
 ) -> dict:
     """Lees één kandidaat. Controleer actualiteit, toewijzing, regels en discussie vóór starten.
-    Stop bij null of menselijke overdracht."""
+    Stop bij null of menselijke overdracht. Zie waiting_for_subtasks voor wachtende hoofdtickets."""
     params = {"next_only": True}
     if detail is not None:
         params["detail"] = detail

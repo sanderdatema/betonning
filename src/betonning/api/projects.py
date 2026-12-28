@@ -592,6 +592,7 @@ def create_item(
             deferred_until=body.deferred_until or None,
             plan_md=body.plan_md or None,
             human_test_by_id=_resolve_tester_id(conn, body.human_test_by),
+            coordination_only=body.coordination_only,
             **resolved,
         )
         if label_ids:

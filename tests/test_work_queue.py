@@ -102,6 +102,98 @@ def test_mcp_queue_limit_and_open_question(agent_env):
     ]
 
 
+def test_coordination_parent_waits_for_human_review(agent_env):
+    run = asyncio.run
+    parent = run(mcp_server.create_item(
+        "SOS", "Coordination", state="todo", priority="urgent", coordination_only=True,
+    ))
+    ref = parent["ref"]
+    reviewed = run(mcp_server.create_item(
+        "SOS", "Review", state="todo", parent=ref, human_test_by="person",
+    ))["ref"]
+    question = run(mcp_server.create_item("SOS", "Question", state="todo", parent=ref))["ref"]
+    run(mcp_server.update_item(reviewed, state="done", handover_md="Review the result."))
+    ready = run(mcp_server.get_next_item("SOS"))["item"]
+    assert ready["ref"] == ref and ready["coordination_only"]
+    run(mcp_server.ask_question(question, "@person, which layout?", recommended_answer=None))
+
+    next_work = run(mcp_server.get_next_item("SOS"))
+    queue = run(mcp_server.get_work_queue("SOS", detail="execution"))
+    detail = run(mcp_server.get_item(ref))
+    assert next_work["item"] is None and queue["ready"] == []
+    assert next_work["blocked"] == queue["blocked"] == []
+    assert detail["relations"]["blocked_by"] == [] and detail["coordination_only"]
+    assert detail["subtask_wait"]["reason"] == "human_review"
+    assert next_work["waiting_for_subtasks"] == queue["waiting_for_subtasks"] == [
+        {"ref": ref, **detail["subtask_wait"]},
+    ]
+    assert {item["reason"] for item in queue["waiting_for_human"]} == {"human_test", "question"}
+    dependent = run(mcp_server.create_item("SOS", "Follow-up", state="todo", parent=ref))["ref"]
+    run(mcp_server.relate_items(dependent, "blocked_by", question))
+    mixed = run(mcp_server.get_work_queue("SOS"))
+    assert mixed["waiting_for_subtasks"][0]["reason"] == "human_review_and_dependencies"
+    assert mixed["blocked"] == [{"ref": dependent, "waiting_for": [question]}]
+
+
+def test_coordination_wait_respects_dependencies_and_preserves_independent_parents(client, auth, project):
+    url = f"/api/v1/projects/{project}/work-queue"
+    parent, independent, prerequisite = [
+        _create(client, auth, project, title=title, state="todo", priority=priority, **extra)
+        .raise_for_status().json()["ref"]
+        for title, priority, extra in (
+            ("Coordination", "urgent", {"coordination_only": True}),
+            ("Independent", "high", {}),
+            ("Prerequisite", "low", {}),
+        )
+    ]
+    for ref in (parent, independent):
+        child = _create(client, auth, project, parent=ref, state="todo").raise_for_status().json()["ref"]
+        client.post(f"/api/v1/items/{child}/relations", headers=auth,
+                    json={"type": "blocked_by", "target": prerequisite}).raise_for_status()
+
+    def read(**params):
+        return client.get(url, headers=auth, params=params).raise_for_status().json()
+
+    next_work = read(next_only=True)
+    assert next_work["item"]["ref"] == independent
+    assert next_work["waiting_for_subtasks"][0]["ref"] == parent
+    assert next_work["waiting_for_subtasks"][0]["reason"] == "dependencies"
+    assert {entry["ref"] for entry in read()["blocked"]}.isdisjoint({parent, independent})
+    client.patch(f"/api/v1/items/{parent}", headers=auth,
+                 json={"coordination_only": False}).raise_for_status()
+    assert read(next_only=True)["item"]["ref"] == parent
+    client.patch(f"/api/v1/items/{parent}", headers=auth,
+                 json={"coordination_only": True}).raise_for_status()
+    client.patch(f"/api/v1/items/{prerequisite}", headers=auth, json={"state": "done"}).raise_for_status()
+    assert read(next_only=True)["item"]["ref"] == parent
+    assert read()["waiting_for_subtasks"] == []
+
+
+def test_coordination_wait_handles_a_moved_subtask_outside_credential_scope(client, auth, conn, project):
+    client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).raise_for_status()
+    parent = _create(client, auth, project, state="todo", coordination_only=True).raise_for_status().json()["ref"]
+    child = _create(client, auth, project, state="todo", parent=parent).raise_for_status().json()["ref"]
+    prerequisite = _create(client, auth, project, state="todo").raise_for_status().json()["ref"]
+    client.post(f"/api/v1/items/{child}/relations", headers=auth,
+                json={"type": "blocked_by", "target": prerequisite}).raise_for_status()
+    moved = client.post(f"/api/v1/items/{child}/move", headers=auth,
+                        json={"project": "OTHER"}).raise_for_status().json()
+    actor, key = users.create(conn, handle="worker", display_name="Worker", agent_type="coding")
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    scoped = {"Authorization": f"Bearer {key}"}
+    url = f"/api/v1/projects/{project}/work-queue"
+    queue = client.get(url, headers=scoped).raise_for_status().json()
+    detail = client.get(f"/api/v1/items/{parent}", headers=scoped).raise_for_status().json()
+    assert queue["waiting_for_subtasks"] == [{"ref": parent, **detail["subtask_wait"]}]
+    assert detail["subtask_wait"]["reason"] == "restricted"
+    assert detail["children_detail"] == detail["children"] == []
+    assert moved["ref"] not in json.dumps({"queue": queue, "detail": detail})
+    assert client.get(f"/api/v1/items/{moved['ref']}", headers=scoped).status_code == 403
+    unscoped = client.get(f"/api/v1/items/{parent}", headers=auth).raise_for_status().json()
+    assert unscoped["children"] == [moved["ref"]]
+    assert unscoped["subtask_wait"]["reason"] == "dependencies"
+
+
 def _apply_queue_changes(previous, delta):
     ready = {item["ref"]: item for item in previous["ready"]}
     for ref in delta["removed"]:

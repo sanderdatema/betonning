@@ -127,6 +127,22 @@
     "en": "No open blockers. First among eligible tickets by preferred order, priority ({priority}) and ticket number.",
     "nl": "Geen open blokkades. Eerste beschikbare ticket op basis van volgordeadvies, prioriteit ({priority}) en ticketnummer."
   },
+  "subtask_wait.human_review": {
+    "en": "Waiting for human review on remaining subtasks.",
+    "nl": "Wacht op menselijke beoordeling van de resterende subtaken."
+  },
+  "subtask_wait.dependencies": {
+    "en": "Waiting for dependencies of the remaining subtasks.",
+    "nl": "Wacht op afhankelijkheden van de resterende subtaken."
+  },
+  "subtask_wait.human_review_and_dependencies": {
+    "en": "Waiting for human review and dependencies on remaining subtasks.",
+    "nl": "Wacht op menselijke beoordeling en afhankelijkheden van de resterende subtaken."
+  },
+  "subtask_wait.restricted": {
+    "en": "Waiting on remaining subtasks, including subtasks you cannot view.",
+    "nl": "Wacht op resterende subtaken, waaronder subtaken die je niet kunt bekijken."
+  },
   "comment.long_format": {
     "nl": "Gebruik bij meer dan 800 tekens een korte eerste alinea (max. 300 tekens) met de uitkomst of benodigde actie. Zet na een lege regel de technische onderbouwing in één ingeklapt blok: <details><summary>Onderbouwing</summary> ... </details>.",
     "en": "For comments over 800 characters, start with a short paragraph (max. 300 characters) stating the outcome or action needed. After a blank line, put the technical evidence in one collapsed block: <details><summary>Evidence</summary> ... </details>."

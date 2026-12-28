@@ -218,6 +218,7 @@ def serialize(
         "work_signals": work_signals,
         "created_by": _handle(row["created_by"]),
         "parent": parent_ref,
+        "coordination_only": bool(row["coordination_only"]),
         "milestone": milestone,
         "labels": _labels_for(conn, row["id"]),
         "children_done": done,
@@ -688,6 +689,7 @@ def create(
     seq: int | None = None,
     plan_md: str | None = None,
     human_test_by_id: int | None = None,
+    coordination_only: bool = False,
 ) -> sqlite3.Row:
     if seq is None:
         seq = projects_repo.next_seq(conn, project_id)
@@ -701,8 +703,8 @@ def create(
         """INSERT INTO items
            (project_id, seq, title, description_md, state_id, priority, workload,
             assignee_id, created_by, parent_id, milestone_id, due_date,
-            deferred_until, plane_id, plan_md, human_test_by_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            deferred_until, plane_id, plan_md, human_test_by_id, coordination_only)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             project_id,
             seq,
@@ -720,6 +722,7 @@ def create(
             plane_id,
             plan_md,
             human_test_by_id,
+            int(coordination_only),
         ),
     )
     assert cur.lastrowid is not None
@@ -744,6 +747,7 @@ _PATCHABLE = {
     "progress_percent": "progress_percent",
     "assignee_id": "assignee_id",
     "parent_id": "parent_id",
+    "coordination_only": "coordination_only",
     "milestone_id": "milestone_id",
     "deferred_until": "deferred_until",
     "due_date": "due_date",
@@ -1445,11 +1449,20 @@ def _dedup_rows(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
     return out
 
 
-def children(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
+def children(
+    conn: sqlite3.Connection, item_id: int, *, allowed_projects: frozenset[str] | None = None,
+) -> list[sqlite3.Row]:
+    if allowed_projects is not None and not allowed_projects:
+        return []
+    scope = (
+        f"AND p.key IN ({_in_clause(allowed_projects)})" if allowed_projects is not None else ""
+    )
     return conn.execute(
         f"""SELECT i.* FROM items i
             JOIN items parent ON parent.id = i.parent_id AND {task_sql("parent")}
-            WHERE i.parent_id = ? AND {task_sql("i")} ORDER BY i.seq""", (item_id,),
+            JOIN projects p ON p.id = i.project_id
+            WHERE i.parent_id = ? AND {task_sql("i")} {scope} ORDER BY i.seq""",
+        (item_id, *(allowed_projects or ())),
     ).fetchall()
 
 
