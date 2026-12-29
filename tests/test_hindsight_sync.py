@@ -57,6 +57,7 @@ def test_verify_retry_and_concurrent_edit(tmp_path, monkeypatch):
     monkeypatch.setattr(hindsight, "delete_document", lambda bank, key: docs.pop((bank, key), None))
 
     with closing(db.init_db(path)) as conn:
+        conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
         with db.transaction(conn):
             page = wiki.create(conn, project_id=None, slug="guide", title="Guide", body_md="original")
         identifier = hindsight.document_id(page)
@@ -100,6 +101,7 @@ def test_bad_remote_readback_preserves_source_and_queue(tmp_path, monkeypatch):
     monkeypatch.setattr(hindsight, "ensure_bank", lambda *args: None)
     monkeypatch.setattr(hindsight, "write_document", lambda *args: None)
     with closing(db.init_db(path)) as conn:
+        conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
         with db.transaction(conn):
             wiki.create(conn, project_id=None, slug="guide", title="Guide", body_md="original")
         with pytest.raises(hindsight.HindsightUnavailable):

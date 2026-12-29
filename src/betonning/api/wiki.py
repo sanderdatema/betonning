@@ -1,4 +1,4 @@
-"""Compatibility routes for scoped Hindsight sources and agent recall."""
+"""Routes for scoped knowledge pages, revision history and agent recall."""
 
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ def _create_page(
     slug = wiki_repo.slugify(body.slug)
     if not wiki_repo.is_valid_slug(slug):
         raise HTTPException(status_code=422, detail=f"Ongeldige slug: {body.slug!r}")
-    if wiki_repo.has_slug(conn, project_id, slug):
-        raise HTTPException(status_code=409, detail=f"Wiki-pagina bestaat al: {slug}")
     with db_module.transaction(conn):
+        if wiki_repo.has_slug(conn, project_id, slug):
+            raise HTTPException(status_code=409, detail=f"Wiki-pagina bestaat al: {slug}")
         if wiki_review.needs_review(conn, project_id, slug, author_id):
             return _submit_review(conn, project_id, slug, body.title, body.body_md, author_id)
         row = wiki_repo.create(
@@ -76,27 +76,29 @@ def _update_page(
 
 
 def _list_revisions(conn: sqlite3.Connection, project_id: int | None, slug: str) -> list[dict]:
-    row = wiki_repo.get_by_slug(conn, project_id, slug)
-    if row is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
-    return [wiki_repo.serialize_revision(r) for r in wiki_repo.list_revisions(conn, row["id"])]
+    with db_module.transaction(conn, immediate=False):
+        row = wiki_repo.get_by_slug(conn, project_id, slug)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
+        return [wiki_repo.serialize_revision(r) for r in wiki_repo.list_revisions(conn, row["id"])]
 
 
 def _get_revision(
     conn: sqlite3.Connection, project_id: int | None, slug: str, revision_id: int
 ) -> dict:
     """De volledige snapshot van één revisie + de voorganger (voor de diff)."""
-    page = wiki_repo.get_by_slug(conn, project_id, slug)
-    if page is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
-    rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
-    if rev is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
-    prev = wiki_repo.predecessor_revision(conn, page["id"], rev["created_at"], rev["id"])
-    return {
-        "revision": wiki_repo.serialize_revision(rev, include_body=True),
-        "previous": wiki_repo.serialize_revision(prev, include_body=True) if prev else None,
-    }
+    with db_module.transaction(conn, immediate=False):
+        page = wiki_repo.get_by_slug(conn, project_id, slug)
+        if page is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
+        rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
+        if rev is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
+        prev = wiki_repo.predecessor_revision(conn, page["id"], rev["created_at"], rev["id"])
+        return {
+            "revision": wiki_repo.serialize_revision(rev, include_body=True),
+            "previous": wiki_repo.serialize_revision(prev, include_body=True) if prev else None,
+        }
 
 
 def _restore_revision(
@@ -108,13 +110,13 @@ def _restore_revision(
 ) -> dict:
     """Zet de pagina-inhoud terug naar een revisie. Dit muteert de historie niet:
     de restore legt een nieuwe revisie vast (auteur = wie terugzette)."""
-    page = wiki_repo.get_by_slug(conn, project_id, slug)
-    if page is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
-    rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
-    if rev is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
     with db_module.transaction(conn):
+        page = wiki_repo.get_by_slug(conn, project_id, slug)
+        if page is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
+        rev = wiki_repo.get_revision(conn, revision_id, page_id=page["id"])
+        if rev is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende revisie: {revision_id}")
         if wiki_review.needs_review(conn, project_id, slug, author_id):
             return _submit_review(conn, project_id, slug, rev["title"], rev["body_md"], author_id)
         row = wiki_repo.update(
@@ -125,10 +127,10 @@ def _restore_revision(
 
 
 def _delete_page(conn: sqlite3.Connection, project_id: int | None, slug: str) -> None:
-    row = wiki_repo.get_by_slug(conn, project_id, slug)
-    if row is None:
-        raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
     with db_module.transaction(conn):
+        row = wiki_repo.get_by_slug(conn, project_id, slug)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Onbekende wiki-pagina: {slug}")
         wiki_repo.delete(conn, row["id"])
 
 

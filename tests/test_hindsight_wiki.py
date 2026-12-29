@@ -92,7 +92,7 @@ def test_protected_review_reads_finalized_original(client, auth, conn, monkeypat
     assert client.get(url, headers=auth).json()["body_md"] == "Replacement."
 
 
-def test_dashboard_edits_and_deletes_override_recall_and_local_catalogue(client, auth, conn, monkeypatch):
+def test_dashboard_edits_and_deletes_override_recall_and_local_catalogue(client, auth, conn, monkeypatch, legacy_wiki):
     monkeypatch.setattr(hindsight, "enabled", lambda: True)
     conn.execute(
         "INSERT INTO wiki_pages(slug,title,body_md,hindsight_digest) VALUES('guide','Guide','','old')"
@@ -117,11 +117,11 @@ def test_dashboard_edits_and_deletes_override_recall_and_local_catalogue(client,
     assert response.status_code == 409
 
 
-def test_unconfigured_memory_never_falls_back_to_local_wiki(client, auth, conn, monkeypatch):
+def test_unconfigured_memory_requires_restoring_external_original(client, auth, conn, monkeypatch, legacy_wiki):
     monkeypatch.setattr(hindsight, "enabled", lambda: False)
-    conn.execute("INSERT INTO wiki_pages(slug,title,body_md) VALUES('guide','Guide','Local only')")
+    conn.execute("INSERT INTO wiki_pages(slug,title,hindsight_digest) VALUES('guide','Guide','external')")
     for path in ("context", "guide"):
         result = client.get("/api/v1/wiki/" + path, headers=auth)
-        assert result.status_code == 503 and "Local only" not in result.text
+        assert result.status_code == 503
     result = client.post("/api/v1/wiki", headers=auth, json={"slug": "new", "title": "New"})
     assert result.status_code == 503

@@ -118,7 +118,13 @@ def inject_llm(client: TestClient, value) -> None:
 
 
 @pytest.fixture
-def memory_bank(monkeypatch):
+def legacy_wiki(conn):
+    """Select the legacy path for explicit Hindsight compatibility tests."""
+    conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
+
+
+@pytest.fixture
+def memory_bank(monkeypatch, legacy_wiki):
     """Synchronous Hindsight fixture for source, scope and approval tests."""
     import hashlib
     from betonning import hindsight

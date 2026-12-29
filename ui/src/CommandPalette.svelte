@@ -4,7 +4,7 @@
   // Twee niveaus: de wortel toont acties + ticket-treffers; kies een ticket en
   // je krijgt snelacties (open / status / werklast / toewijzen) voor dat item.
   import { Dialog } from "bits-ui";
-  import { Search, Plus, LayoutGrid, List, FolderInput, Ticket, ChevronRight } from "@lucide/svelte";
+  import { Search, Plus, BookOpen, LayoutGrid, List, FolderInput, Ticket, ChevronRight } from "@lucide/svelte";
   import { api } from "./api.js";
   import { rankItems, moveIndex } from "./lib/palette.js";
   import { WORKLOAD_VALUES, workloadLabel } from "./lib/labels.js";
@@ -19,6 +19,7 @@
     onclose = () => {},
     onnew = () => {},
     onview = () => {},
+    onwiki = () => {},
     ongoto = () => {},
     onopen = () => {},
     onpatch = () => {},
@@ -71,6 +72,7 @@
       icon: view === "board" ? List : LayoutGrid,
       run: () => act(() => onview(view === "board" ? "list" : "board")),
     },
+    { label: $tr("palette.wiki"), keywords: ["memory", "notes", "kennis"], icon: BookOpen, run: () => act(onwiki) },
     ...projects.map((p) => ({
       label: $tr("palette.project", {key:p.key,name:p.name}),
       keywords: ["goto", "project", p.key, p.name],

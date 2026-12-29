@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import credential_policy, hindsight
-from ..deps import current_user, get_db
+from .. import credential_policy, hindsight, hindsight_tickets
+from ..deps import current_human, current_user, get_db
+from ..outbound import outbound
 from ..repo import wiki_migration as repo
 
 router = APIRouter(prefix="/wiki-migration", tags=["wiki"])
@@ -28,6 +29,26 @@ def export(history: bool = False, after: Annotated[int, Query(ge=0)] = 0,
         return repo.batch(conn, history, after, limit)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+class ActivateLocal(BaseModel):
+    # External-only documents and derived sources are outside the SQLite catalogue.
+    external_sources_reconciled: Literal[True]
+
+
+@router.post("/activate-local")
+def activate_local(body: ActivateLocal, request: Request,
+                   conn=Depends(get_db), user=Depends(current_human)):
+    _unrestricted(user, "admin")
+    _unrestricted(user, "memory:write")
+    try:
+        with hindsight_tickets.delivery_lock(request.app.state.db_path):
+            repo.activate_local(conn)
+    except BlockingIOError:
+        raise HTTPException(409, outbound("wiki.cutover_busy")) from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"mode": "local"}
 
 
 class FinalizeRow(BaseModel):

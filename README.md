@@ -1,7 +1,7 @@
 # Betonning
 
 Betonning is a self-hosted Kanban and ticket system for people and AI agents.
-It combines projects, task progress, Hindsight-backed knowledge, MCP access and optional
+It combines projects, task progress, local knowledge, MCP access and optional
 webhook integrations.
 
 ## Built with AI assistance, with checks you can inspect
@@ -41,13 +41,10 @@ container installation requires Git metadata.
 
 ## Local container installation
 
-Requirements: Docker Engine with the Compose plugin and enough available memory
-and disk for the application, Hindsight's bundled PostgreSQL, and the local model.
-The stack starts Betonning, Hindsight (API and dashboard), Ollama, and a one-shot
-model initializer. It needs internet access on first startup to download the
-Qwen3 4B instruct model (about 2.5 GB); no cloud AI key is required. The model
-runs on CPU. The browser setup flow supports English and Dutch. English is the
-default, and Dutch can be selected in the app.
+Requirements: Docker Engine with the Compose plugin. The application stores
+approved knowledge and revisions in SQLite and can run without an inference
+service. The browser setup flow supports English and Dutch. Existing Hindsight
+installations can start the full Compose stack to recover their external sources.
 
 ### Install with an AI agent
 
@@ -56,8 +53,8 @@ From a fresh local session, ask Codex or another local agent:
 > Install Betonning locally from <https://github.com/sanderdatema/betonning>.
 
 For a local installation, check that Docker Engine is installed and running,
-then inspect container
-and volume names, Compose project labels, and ports 8000 and 9999. If Docker is
+then inspect container and volume names, Compose project labels, and port 8000.
+If Docker is
 installed but stopped, start it using supported local controls and report if
 the OS requires permission. If Docker is missing, explain the prerequisite.
 Preserve any existing `.env`, installation or data and report what you found. Resume with an existing `.env` only when the same
@@ -72,7 +69,6 @@ docker compose version
 docker ps -a --format '{{.Names}} {{.Label "com.docker.compose.project"}} {{.Status}}'
 docker volume ls --format '{{.Name}} {{.Label "com.docker.compose.project"}}'
 curl --silent --show-error --output /dev/null --write-out 'App health: HTTP %{http_code}\n' http://localhost:8000/health || true
-curl --silent --show-error --output /dev/null --write-out 'Dashboard: HTTP %{http_code}\n' http://localhost:9999/dashboard || true
 ```
 
 Only after confirming this is a fresh installation and `.env` does not exist,
@@ -113,7 +109,7 @@ With the generated `.env` in place, start the stack. Check health and whether
 setup still requires the first human administrator:
 
 ```sh
-docker compose up -d --build --wait --wait-timeout 900
+docker compose up -d --build --wait --no-deps hegemone
 curl --silent --show-error --fail --output /dev/null --write-out 'Application health: HTTP %{http_code}\n' http://localhost:8000/health
 curl --silent --show-error --fail http://localhost:8000/api/v1/setup
 ```
@@ -122,11 +118,11 @@ The human should open `.env` locally and enter `HEGEMONE_SETUP_TOKEN` directly
 into the browser setup form. The agent must not read or repeat the value in its
 output. The human creates the first administrator and project. After the human
 confirms the administrator exists, remove the setup token without displaying
-`.env`, run `docker compose up -d`, and check health and setup status again:
+`.env`, run `docker compose up -d --no-deps hegemone`, and check health and setup status again:
 
 ```sh
 python3 -c 'from pathlib import Path; p = Path(".env"); p.write_text("\n".join(line for line in p.read_text().splitlines() if not line.startswith("HEGEMONE_SETUP_TOKEN=")) + "\n")'
-docker compose up -d
+docker compose up -d --no-deps hegemone
 curl --silent --show-error --fail --output /dev/null --write-out 'Application health: HTTP %{http_code}\n' http://localhost:8000/health
 curl --silent --show-error --fail http://localhost:8000/api/v1/setup
 ```
@@ -140,19 +136,15 @@ For hardware and platform targets, see [Support and compatibility](SUPPORT.md).
 2. Generate two independent random values in your password manager, at least
    32 ASCII characters each. Set `HEGEMONE_MEDIA_SECRET` and
    `HEGEMONE_SETUP_TOKEN`. Never commit this file or send the values in URLs.
-3. Start the complete stack and wait up to 15 minutes for readiness (the first
-   run includes the model download): `docker compose up -d --build --wait
-   --wait-timeout 900`.
+3. Start the application with `docker compose up -d --build --wait --no-deps hegemone`.
 4. Open `http://localhost:8000`. Enter your setup token and create the first
    administrator. Save the displayed login key in your password manager.
 5. Create the first project. Configure agents now or continue without them.
-6. Remove `HEGEMONE_SETUP_TOKEN` from `.env`, then run `docker compose up -d`.
+6. Remove `HEGEMONE_SETUP_TOKEN` from `.env`, then run `docker compose up -d --no-deps hegemone`.
 
-The application is available at `http://localhost:8000`. Hindsight's dashboard
-is available at `http://localhost:9999/dashboard`; its API is internal to the
-Compose network. Both browser-facing ports bind to loopback by default. For
-remote access to Betonning, place the application behind your own HTTPS reverse
-proxy and forward the original host and scheme. Keep the Hindsight dashboard local.
+The application is available at `http://localhost:8000` and binds to loopback.
+For remote access, place it behind your own HTTPS reverse proxy and forward
+the original host and scheme.
 Set `HEGEMONE_PUBLIC_URL` to the URL users will open when you need a deployment override. This configuration does not
 provision a public host, domain or network route.
 
@@ -238,14 +230,13 @@ explaining how the condition was met. Other matching pauses still apply.
 ## Health and operation
 
 `docker compose ps` shows service state and health. Check `http://localhost:8000/health`
-for application startup and migrations, `http://localhost:9999/dashboard` for
-the Hindsight operator UI, and `docker compose logs hegemone hindsight ollama
-ollama-init` for startup or model-download failures. The Hindsight API is not
-published on the host. If initialization is still in progress, allow the first
-model download to finish before diagnosing the application.
+for application startup and migrations. If you also run Hindsight for legacy
+recovery, check `http://localhost:9999/dashboard` and use
+`docker compose logs hindsight ollama ollama-init` for model-download failures.
 
-For a consistent backup, pause writes and stop both services before archiving
-their data volumes. Use the same pinned Hindsight image for backup and restore
+For a consistent backup, pause writes and stop the application before archiving
+its data volume. For legacy recovery, stop Hindsight too and back up both data
+volumes as shown below. Use the same pinned Hindsight image for backup and restore
 so its `tar` utility and file ownership match the database volume:
 
 ```sh
@@ -275,28 +266,11 @@ a directory with stale WAL files. Ollama and Hindsight's model caches can be
 downloaded again; they are not needed to restore application records or memory.
 Never upload a production backup to public CI.
 
-For an existing Docker installation with a legacy wiki, pause writes and take
-a stopped backup of the old application volume and its secret configuration.
-Start this release using the same Compose project and data volume. Keep writes
-paused while migrating. The upgraded application can export the original pages
-and revisions from that volume before finalizing their move to Hindsight.
-
-Export an unrestricted administrator credential as `BETONNING_API_KEY` in the
-operator shell. It needs read, admin, and memory write scope on all projects.
-Run the packaged tool in the application container:
-
-```sh
-docker compose exec -e BETONNING_API_KEY -T hegemone python /app/tools/migrate_wiki.py export --source http://127.0.0.1:8000 /data/wiki-migration-snapshot.json
-(umask 077; docker compose exec -T hegemone cat /data/wiki-migration-snapshot.json > /path/to/private/wiki-snapshot.json)
-docker compose exec -T hegemone python /app/tools/migrate_wiki.py import /data/wiki-migration-snapshot.json
-docker compose exec -T hegemone python /app/tools/migrate_wiki.py verify /data/wiki-migration-snapshot.json
-docker compose exec -e BETONNING_API_KEY -T hegemone python /app/tools/migrate_wiki.py finalize --source http://127.0.0.1:8000 /data/wiki-migration-snapshot.json
-docker compose exec -T hegemone rm /data/wiki-migration-snapshot.json
-```
-
-Choose a new snapshot file in a private directory outside the checkout. Retain
-the verified snapshot and old volume backup. Check that the knowledge is
-readable before resuming writes. A fresh installation can skip this procedure.
+For an existing Docker installation with Hindsight sources, preserve both
+volumes and start the full stack with the existing Compose project. Follow
+[legacy knowledge recovery](NATIVE_DEPLOYMENT.md#restore-a-hindsight-installation-to-sqlite)
+while the source service is available. For SQLite-only installations, the
+application volume contains the approved wiki and its revision history.
 
 Focused tests cover schema-51 data preservation and stopped-directory restore.
 The local Linux/arm64 container smoke also verified fresh setup, non-root volume
@@ -306,8 +280,8 @@ the verification workflow repeats these automated gates for the release revision
 The separate installation review is recorded in [RELEASE_VERIFICATION.md](RELEASE_VERIFICATION.md).
 
 Before upgrades, back up and retain the previous image. Build the new source,
-then run `docker compose up -d` and check health and sign-in. Database migrations
-run on startup. A rollback across an incompatible migration requires restoring
+then start the services used by your installation and check health and sign-in.
+Database migrations run on startup. A rollback across an incompatible migration requires restoring
 the matching backup, not merely starting an old image.
 
 ## Development and current release gates

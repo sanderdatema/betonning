@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import closing
 from types import SimpleNamespace
 
 import httpx
@@ -196,7 +197,7 @@ def test_client_uses_passed_key_and_server_base_url(public_url, legacy_url, expe
 # --- Tools -----------------------------------------------------------------
 
 
-def test_set_and_load_memory_global(memory_bank, mcp_env):
+def test_set_and_load_memory_global(mcp_env):
     _run(mcp_server.set_memory("stijl", "Stijl", "wees beknopt"))
     md = _run(mcp_server.load_memory())
     assert "wees beknopt" in md
@@ -204,7 +205,7 @@ def test_set_and_load_memory_global(memory_bank, mcp_env):
     assert [p["slug"] for p in _run(mcp_server.list_memory_pages())] == ["stijl"]
 
 
-def test_set_memory_upserts(memory_bank, mcp_env):
+def test_set_memory_upserts(mcp_env):
     created = _run(mcp_server.set_memory("s", "T", "een"))
     updated = _run(mcp_server.set_memory("s", "T", "twee"))
     assert created["status"] == updated["status"] == "verified"
@@ -214,6 +215,8 @@ def test_set_memory_upserts(memory_bank, mcp_env):
 def test_set_memory_accepted_write_is_unverified_before_delivery(mcp_env, monkeypatch):
     from betonning import hindsight, hindsight_sync
 
+    with closing(db_module.connect(mcp_env.state.db_path)) as conn:
+        conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
     documents = {}
     monkeypatch.setattr(hindsight, "enabled", lambda: True)
     monkeypatch.setattr(hindsight, "ensure_bank", lambda bank: None)
@@ -274,7 +277,7 @@ def test_set_memory_pending_proposal_is_not_read_as_active(monkeypatch, mcp_env)
     assert methods == ["GET", "POST"]
 
 
-def test_project_memory_merges_global(memory_bank, mcp_env):
+def test_project_memory_merges_global(mcp_env):
     _run(mcp_server.set_memory("g", "Globaal", "voor allen"))
     _run(mcp_server.set_memory("p", "Proj", "alleen SOS", project="SOS"))
     md = _run(mcp_server.load_memory(project="SOS"))
@@ -285,7 +288,7 @@ def test_project_memory_merges_global(memory_bank, mcp_env):
 
 
 
-def test_load_memory_for_ticket(memory_bank, mcp_env):
+def test_load_memory_for_ticket(mcp_env):
     ticket = _run(mcp_server.create_item(project="SOS", title="Cache"))
     _run(mcp_server.set_memory("cache", "Cache", "Knowledge", project="SOS"))
     assert "Knowledge" in _run(mcp_server.load_memory(project="SOS", ticket_ref=ticket["ref"]))
@@ -293,7 +296,7 @@ def test_load_memory_for_ticket(memory_bank, mcp_env):
         _run(mcp_server.load_memory(project="SOS", ticket_ref="SOS-9999"))
     assert error.value.response.status_code == 404
 
-def test_get_memory_page(memory_bank, mcp_env):
+def test_get_memory_page(mcp_env):
     _run(mcp_server.set_memory("weg", "Weg", "tijdelijk"))
     assert _run(mcp_server.get_memory_page("weg"))["title"] == "Weg"
 

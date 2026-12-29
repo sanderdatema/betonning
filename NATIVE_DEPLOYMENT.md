@@ -86,12 +86,11 @@ with its matching configuration and previous release, then verify health and
 the original inventory before reopening access. A source-only rollback cannot
 restore task-attached rules.
 
-## Hindsight on the application host
+## Knowledge storage and legacy recovery
 
-Hindsight is required for agent memory. Finish the verified source transfer before
-switching from a release with local wiki content. Unmigrated text remains
-available to the migration tool only. Use the official Control Plane to manage
-knowledge. The ticket application does not provide a knowledge browser.
+New installations keep approved knowledge and its revisions in the application
+SQLite database. Keep Hindsight available while recovering an installation that
+still has external originals, queued writes or external-only sources.
 
 Run the Hindsight API and its official Control Plane as separate services on the
 application host. Bind both to loopback. The Control Plane is an operator interface
@@ -113,25 +112,27 @@ datastores, the migration snapshot and backups. Back up the Hindsight database
 alongside Betonning's application data. See the upstream service and database
 requirements in the [Hindsight installation guide](https://hindsight.vectorize.io/developer/installation).
 
-### Transfer and recovery
+### Restore a Hindsight installation to SQLite
 
-1. Export to a new private file outside the checkout with
-   `python tools/migrate_wiki.py export --source <application-origin> <snapshot>`.
-   The snapshot includes complete original text, metadata, revisions and a digest.
-   An unrestricted read credential is required to include archived projects.
-2. Set the loopback Hindsight URL for the transfer process. Run
-   `python tools/migrate_wiki.py import <snapshot>`; a retry reuses originals
-   that already match. Run `verify <snapshot>` to compare the stored originals.
-3. Pause wiki writes for the final export and comparison. Enable the Hindsight
-   URL on the application service. Run `finalize --source <application-origin>
-   <snapshot>` with an unrestricted administrative credential with memory write
-   access. This verifies the server's copy before clearing local bodies. Keep
-   the verified snapshot and service backups.
-4. Before switching back, pause writes, drain pending deliveries and export a
-   fresh snapshot from the current application. Run `rehydrate --source
-   <application-origin> <fresh-snapshot>` while Hindsight is still available.
-   Verify the restored content before removing the service setting. Recover
-   an unavailable source service from its matching backup first.
+1. Pause wiki writes and retain matching backups of the application and
+   Hindsight. Reconcile pending deliveries and verify the external inventory,
+   including dashboard-only documents and the provenance of derived knowledge.
+   Recover an unavailable source service from its matching backup first. Bring
+   any external-only knowledge that belongs in Betonning through the appropriate
+   review process before taking the final snapshot.
+2. Export a fresh verified snapshot with `python tools/migrate_wiki.py export
+   --source <application-origin> <snapshot>` to a new private file. Run
+   `python tools/migrate_wiki.py rehydrate --source <application-origin>
+   <snapshot>` while Hindsight is available. Verify the restored pages and
+   revisions, including archived sources.
+3. With an unrestricted human administrator credential that has memory write
+   access, send `POST /api/v1/wiki-migration/activate-local` with
+   `{"external_sources_reconciled": true}` once the external inventory and
+   remaining writes are accounted for. A 409 lists outstanding managed pages,
+   revisions and deliveries. The confirmation covers sources invisible to
+   the SQLite catalogue.
+4. Verify knowledge readback and history after activation. Keep the matching
+   backups and verified snapshot for recovery before retiring external services.
 
 ## Optional agent feedback
 

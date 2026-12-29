@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 
 from .. import db, hindsight
+from ..outbound import outbound
 from . import wiki
 
 
@@ -43,13 +44,9 @@ def batch(conn, history, after, limit):
 
 def _move_body(conn, table, identifier, body, digest):
     # Permit precisely this row during the verified storage update and its length trigger.
-    conn.create_function("verified_storage_move", 2,
-                         lambda target, key: (target, key) == (table, identifier))
-    try:
+    with db.verified_storage_move(conn, table, identifier):
         conn.execute(f"UPDATE {table} SET body_md=?,hindsight_digest=? WHERE id=?",
                      (body, digest, identifier))
-    finally:
-        conn.create_function("verified_storage_move", 2, lambda target, key: False)
 
 
 def finalize(conn, history, identifier, expected, *, rehydrate=False):
@@ -68,6 +65,8 @@ def finalize(conn, history, identifier, expected, *, rehydrate=False):
         raise ValueError("Snapshot digest differs.")
     table = "wiki_revisions" if history else "wiki_pages"
     with db.transaction(conn):
+        if wiki.is_local(conn):
+            raise ValueError("This installation already uses local knowledge storage.")
         raw = conn.execute(f"SELECT * FROM {table} WHERE id=?", (identifier,)).fetchone()
         if raw is None or raw["title"] != row["title"]:
             raise ValueError("Source changed.")
@@ -86,3 +85,21 @@ def finalize(conn, history, identifier, expected, *, rehydrate=False):
         if not history and wiki.serialize(raw) != row:
             raise ValueError("Page metadata changed.")
         _move_body(conn, table, identifier, "", digest)
+
+
+def activate_local(conn):
+    """Switch only when the managed sources and pending writes are reconciled."""
+    with db.transaction(conn):
+        if wiki.is_local(conn):
+            return
+        blockers = conn.execute(
+            """SELECT
+                (SELECT count(*) FROM wiki_pages WHERE hindsight_digest IS NOT NULL) AS pages,
+                (SELECT count(*) FROM wiki_revisions WHERE hindsight_digest IS NOT NULL) AS revisions,
+                (SELECT count(*) FROM hindsight_outbox) AS writes,
+                (SELECT count(*) FROM hindsight_ticket_sources WHERE generation != delivered) AS tickets"""
+        ).fetchone()
+        if any(blockers):
+            raise ValueError(outbound("wiki.cutover_incomplete", **dict(blockers)))
+        conn.execute("DELETE FROM hindsight_ticket_feed")
+        conn.execute("UPDATE wiki_storage SET mode='local' WHERE id=1")

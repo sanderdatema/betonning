@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 
 from . import db, hindsight
+from .repo import wiki
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ def deliver_next(db_path: str | Path) -> bool:
             return False
 
         with closing(db.connect(db_path)) as conn:
+            if wiki.is_local(conn):
+                return False
             job = conn.execute("SELECT * FROM hindsight_outbox ORDER BY id LIMIT 1").fetchone()
             if job is None:
                 return False

@@ -27,6 +27,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, bodylimit, feedback_peer, resource_limits, installation_runtime
+from .repo import wiki
 from .repo import installation_settings
 from . import db as db_module
 from . import deferred_worker
@@ -235,6 +236,7 @@ async def lifespan(app: FastAPI):
     # Migraties één keer draaien; requests openen daarna hun eigen connectie.
     conn = db_module.init_db(app.state.db_path)
     try:
+        legacy_knowledge = not wiki.is_local(conn)
         installation_runtime.publish(app, installation_runtime.prepare(app, installation_settings.get(conn)))
         if app.state.feedback_peer.receive_sha256:
             from .repo import feedback
@@ -261,7 +263,7 @@ async def lifespan(app: FastAPI):
                 )
             )
         )
-    if env("HEGEMONE_HINDSIGHT_URL", ""):
+    if legacy_knowledge and env("HEGEMONE_HINDSIGHT_URL", ""):
         from . import hindsight_sync
 
         tasks.append(asyncio.create_task(hindsight_sync.sync_loop(app.state.db_path, stop)))

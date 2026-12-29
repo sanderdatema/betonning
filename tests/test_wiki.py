@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 
 from betonning.repo import projects as projects_repo
 from betonning.repo import wiki as wiki_repo
-
-pytestmark = pytest.mark.usefixtures("memory_bank")
 
 
 # --- Repo -----------------------------------------------------------------

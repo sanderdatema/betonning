@@ -192,7 +192,7 @@ async def load_memory(
 async def list_memory_pages(
     project: str | None = None, ctx: Context | None = None
 ) -> list[dict]:
-    """Lijst Hindsight-bronnen met een bestaande slug — globaal of van een project."""
+    """Lijst kennisbronnen met een bestaande slug — globaal of van een project."""
     async with _client(_resolve_key(ctx)) as client:
         return await _api(client, "GET", _wiki_base(project))
 
@@ -200,7 +200,7 @@ async def list_memory_pages(
 async def get_memory_page(
     slug: str, project: str | None = None, ctx: Context | None = None
 ) -> dict:
-    """Haal een Hindsight-bron op via de bestaande slug."""
+    """Haal een kennisbron op via de bestaande slug."""
     async with _client(_resolve_key(ctx)) as client:
         return await _api(client, "GET", f"{_wiki_base(project)}/{slug}")
 
@@ -222,14 +222,18 @@ async def set_memory(
         if existing.status_code == 200:
             previous = existing.json()
             if not isinstance(previous, dict) or previous.get("slug") != slug:
-                raise RuntimeError("Invalid Hindsight source read before write.")
+                raise RuntimeError("Invalid knowledge source read before write.")
             method, destination = "PATCH", path
             fields["expected_revision"] = previous.get("revision")
         elif existing.status_code == 404:
             method, destination = "POST", base
             fields["slug"] = slug
         else:
-            raise RuntimeError(f"Hindsight source unavailable (HTTP {existing.status_code}).")
+            try:
+                existing.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                raise _nice_http_error(exc) from exc
+            raise RuntimeError(f"Unexpected knowledge response (HTTP {existing.status_code}).")
 
         try:
             written = await _api(client, method, destination, json=fields)

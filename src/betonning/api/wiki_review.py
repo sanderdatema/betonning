@@ -53,8 +53,8 @@ def protect(body: ProtectionIn, conn: sqlite3.Connection = Depends(get_db),
             raise HTTPException(404, 'Onbekende wiki-pagina')
         conn.execute('UPDATE wiki_pages SET protected=? WHERE id=?', (body.protected, page['id']))
         fresh = wiki.get_by_slug(conn, project_id, body.slug)
-        wiki.enqueue_source(conn, fresh)
+        assert fresh is not None
+        if not wiki.is_local(conn):
+            wiki.enqueue_source(conn, fresh)
         events.record(conn, type='wiki.protection_changed', payload={'slug':body.slug, 'protected':body.protected})
-    fresh = wiki.get_by_slug(conn, project_id, body.slug)
-    assert fresh is not None
     return wiki.serialize(fresh)

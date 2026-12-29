@@ -46,9 +46,9 @@ can shift offset-based pages; repeat the listing if a complete snapshot matters.
 For an exact ticket ref, use `get_item` rather than paginating a ref search.
 
 Use `load_memory` with the project and a matching `ticket_ref` or a specific
-`query`. Hindsight returns relevant sources from the global and authorized
-project banks. Project guardrails remain mandatory. Read the ticket and its plan when `has_plan` is true. Use inline `plan_md` only
-when `plan_complete` is true and `plan_content_revision` matches the ticket’s
+`query`. Memory returns relevant sources from the global and authorized project
+scopes. Project guardrails remain mandatory. Read the ticket and its plan when
+`has_plan` is true. Use inline `plan_md` only when `plan_complete` is true and `plan_content_revision` matches the ticket’s
 `content_revision`; otherwise fetch `get_plan`. If revisions differ, reread the
 ticket to reconcile its current context. Follow stand-down and blocked instructions.
 Routine ticket updates needed to track an authorized task are authorized within
@@ -66,11 +66,10 @@ dependency states. Both tools are read-only. Check the current assignment and
 discussion before starting. Refresh after completing each ticket. Stop when
 `item` is null, the agreed scope is complete or the sequence needs human input.
 
-Manage knowledge in the official Hindsight Control Plane. The existing
-`/wiki` API paths and MCP slugs are compatibility names for managed sources.
-Betonning retains authorization, approval and revision metadata and queues
-writes for verified delivery. A queued write becomes available for recall
-after delivery. Without Hindsight there is no local knowledge fallback.
+Manage pages, revisions and proposals in the Knowledge view. New installations
+use SQLite for approved knowledge and revision history. Agent changes to global
+or protected knowledge require human approval. Installations with outstanding
+Hindsight sources keep their existing remote read path until cutover.
 
 ## Server-provided agent skills
 
@@ -78,8 +77,8 @@ Start with `get_skill(name="hegemone-start-here")`. Use `list_skills()` to
 choose a procedure. Clients that support MCP resources or prompts can read
 `hegemone://skills/hegemone-start-here` or the prompt of the same name.
 Each route reads the installed server's authenticated catalogue. No local
-skill installation is required. Guides describe product procedures. Hindsight
-holds project knowledge and active guardrails remain mandatory.
+skill installation is required. Guides describe product procedures. Active
+guardrails remain mandatory.
 
 Reconnect for new tools or schema changes.
 For text changes, reload the names in `updated_skills` with `get_skill`.

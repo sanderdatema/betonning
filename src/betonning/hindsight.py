@@ -15,8 +15,8 @@ _DOCKER_URL = "http://hindsight:8888"
 
 
 class HindsightUnavailable(HTTPException):
-    def __init__(self):
-        super().__init__(503, "Hindsight source unavailable or inconsistent")
+    def __init__(self, detail: str = "Hindsight source unavailable or inconsistent"):
+        super().__init__(503, detail)
 
 
 def enabled() -> bool:

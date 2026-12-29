@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
 
+from .config import env
+
 
 def today(conn: sqlite3.Connection) -> str:
     """Vandaag volgens de DATABASE (UTC, `date('now')`), niet de lokale hostklok.
@@ -44,14 +46,34 @@ def transaction(conn: sqlite3.Connection, *, immediate: bool = True) -> Iterator
         conn.execute("COMMIT")
 
 
+class _Connection(sqlite3.Connection):
+    storage_move: tuple[str, int] | None = None
+
+    def verifies_storage_move(self, table: str, identifier: int) -> bool:
+        return self.storage_move == (table, identifier)
+
+
+@contextmanager
+def verified_storage_move(conn: sqlite3.Connection, table: str, identifier: int) -> Iterator[None]:
+    # The callback stays registered while FTS5 holds prepared statements.
+    assert isinstance(conn, _Connection)
+    previous = conn.storage_move
+    conn.storage_move = table, identifier
+    try:
+        yield
+    finally:
+        conn.storage_move = previous
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """Open een connectie met de juiste PRAGMA's en Row-factory."""
     conn = sqlite3.connect(
         str(db_path),
         check_same_thread=False,
+        factory=_Connection,
         isolation_level=None,  # autocommit; we beheren transacties expliciet
     )
-    conn.create_function("verified_storage_move", 2, lambda table, identifier: False)
+    conn.create_function("verified_storage_move", 2, conn.verifies_storage_move)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
@@ -78,6 +100,9 @@ def migrate(conn: sqlite3.Connection) -> int:
     """Draai openstaande migraties. Geeft de nieuwe schema-versie terug."""
     current = conn.execute("PRAGMA user_version").fetchone()[0]
     target = current
+    # A configured upgrade may depend on dashboard-only sources invisible to SQLite.
+    conn.create_function("legacy_wiki_configured", 0,
+                         lambda: current >= 60 and bool(env("HEGEMONE_HINDSIGHT_URL")))
     for version, sql in _migration_files():
         if version <= current:
             continue

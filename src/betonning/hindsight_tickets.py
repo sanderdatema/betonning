@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import logging
 import sqlite3
@@ -12,7 +12,7 @@ from . import db, hindsight
 from .config import env
 from .llm import clamp, fenced
 from .outbound import outbound
-from .repo import items, llm_usage, states
+from .repo import items, llm_usage, states, wiki
 
 log = logging.getLogger(__name__)
 
@@ -178,20 +178,25 @@ def _process(conn, enabled, debounce_seconds):
     return True
 
 
-def _batch(db_path, enabled, debounce_seconds):
+@contextmanager
+def delivery_lock(db_path):
     import fcntl
 
-    with Path(str(Path(db_path).resolve()) + ".hindsight-tickets.lock").open(
-        "a"
-    ) as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        with closing(db.connect(db_path)) as conn:
+    with Path(str(Path(db_path).resolve()) + ".hindsight-tickets.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _batch(db_path, enabled, debounce_seconds):
+    try:
+        with delivery_lock(db_path), closing(db.connect(db_path)) as conn:
+            if wiki.is_local(conn):
+                return
             for _ in range(3):
                 if not _process(conn, enabled(), debounce_seconds):
                     break
+    except BlockingIOError:
+        return
 
 
 async def ticket_loop(

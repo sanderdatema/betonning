@@ -671,6 +671,22 @@
     "nl": "Afgesloten ticket {ref}, bijgewerkt op {updated_at}.",
     "en": "Closed ticket {ref}, updated {updated_at}."
   },
+  "wiki.legacy_unavailable": {
+    "en": "This installation still uses Hindsight for knowledge. Reconnect Hindsight, reconcile pending writes, and restore the original pages and revisions before enabling local storage.",
+    "nl": "Deze installatie gebruikt Hindsight nog voor kennis. Herstel de verbinding, verzoen openstaande wijzigingen en zet de originele pagina’s en revisies terug voordat je lokale opslag inschakelt."
+  },
+  "wiki.pending_delivery": {
+    "en": "This source has a pending Hindsight write. Reconnect Hindsight and reconcile the pending write before enabling local storage.",
+    "nl": "Voor deze bron staat een wijziging open in Hindsight. Herstel de verbinding en verzoen de wijziging voordat je lokale opslag inschakelt."
+  },
+  "wiki.cutover_incomplete": {
+    "en": "Local storage cannot be activated. Restore the original text of {pages} pages and {revisions} revisions through /api/v1/wiki-migration/rehydrate. Reconnect Hindsight and reconcile {writes} pending wiki writes and {tickets} pending ticket sources before retrying.",
+    "nl": "Lokale opslag kan nog niet worden ingeschakeld. Zet de originele tekst van {pages} pagina’s en {revisions} revisies terug via /api/v1/wiki-migration/rehydrate. Herstel de verbinding met Hindsight en verzoen {writes} openstaande wikiwijzigingen en {tickets} openstaande ticketbronnen. Probeer het daarna opnieuw."
+  },
+  "wiki.cutover_busy": {
+    "en": "Hindsight is processing ticket sources. Retry local activation when the work has finished.",
+    "nl": "Hindsight verwerkt ticketbronnen. Probeer lokale opslag opnieuw in te schakelen wanneer dit klaar is."
+  },
   "wiki.stale_recall": {
     "nl": "Verouderde recall. De tekst hieronder komt uit de huidige bron.",
     "en": "Stale recall. The text below comes from the current source."

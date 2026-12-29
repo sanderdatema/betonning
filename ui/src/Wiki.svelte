@@ -585,7 +585,7 @@
       {#if query}<button class="icon-btn" aria-label={$tr("wiki.clearSearch")} onclick={() => query = ""}><X size={14} /></button>{/if}
     </div>
     <div class="wiki-list-tools">
-      <span>{query ? $tr("wiki.results",{count:visiblePages.length}) : $tr("wiki.pageCount",{count:scopedPages.length})}</span>
+      {#if loadedScope === currentScope}<span>{query ? $tr("wiki.results",{count:visiblePages.length}) : $tr("wiki.pageCount",{count:scopedPages.length})}</span>{/if}
       <Select value={sort} ariaLabel={$tr("wiki.sort")} options={[{value:"alphabetical",label:$tr("wiki.alphabetical")},{value:"recent",label:$tr("wiki.recent")}]} onchange={(value) => sort=value} />
     </div>
     <nav class="wiki-list" aria-label={$tr("wiki.pages")}>
@@ -595,7 +595,7 @@
           {#if query}<span class="wiki-row-snippet">{wikiSearchSnippet(page,query)}</span>{/if}</span>
         </button>
       {:else}
-        {#if !loading}<p class="wiki-nav-empty">{$tr(query ? "wiki.noSearch" : "wiki.noPages",{query})}</p>{/if}
+        {#if !loading && loadedScope === currentScope}<p class="wiki-nav-empty">{$tr(query ? "wiki.noSearch" : "wiki.noPages",{query})}</p>{/if}
       {/each}
     </nav>
     <button class="primary sm wiki-new" disabled={projectReadOnly} onclick={() => startCreate()}><Plus size={16} /> {$tr("wiki.new")}</button>

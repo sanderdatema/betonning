@@ -1,13 +1,14 @@
-"""Scoped Hindsight sources, stable identifiers and human approval metadata."""
+"""Scoped wiki sources, immutable revisions and approved knowledge context."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import re
 import sqlite3
 
-from .. import hindsight
+from .. import db, hindsight
 from ..config import env
 from ..llm import clamp, fenced
 from ..outbound import outbound
@@ -48,13 +49,38 @@ def serialize(row: sqlite3.Row) -> dict:
     }
 
 
+def is_local(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT mode FROM wiki_storage WHERE id=1").fetchone()[0] == "local"
+
+
+def _pending_source(conn, row, project_id, *, history=False):
+    return conn.execute(
+        "SELECT operation, payload FROM hindsight_outbox "
+        "WHERE document_id=? AND history=? AND project_id IS ? ORDER BY id DESC LIMIT 1",
+        (hindsight.document_id(row, history=history), int(history), project_id),
+    ).fetchone()
+
+
+def _read_source(conn, row, project_id, *, history=False):
+    if row is None:
+        return None
+    if row["hindsight_digest"] is not None:
+        return _original(row, project_id, history=history)
+    if _pending_source(conn, row, project_id, history=history):
+        raise hindsight.HindsightUnavailable(outbound("wiki.pending_delivery"))
+    return row
+
+
 def _original(row, project_id, *, history=False):
     if row is None:
         return None
     if not row["hindsight_digest"]:
-        raise hindsight.HindsightUnavailable()
-    doc = hindsight.read_document(hindsight.bank_id(project_id, history=history),
-                                  hindsight.document_id(row, history=history))
+        raise hindsight.HindsightUnavailable(outbound("wiki.legacy_unavailable"))
+    try:
+        doc = hindsight.read_document(hindsight.bank_id(project_id, history=history),
+                                      hindsight.document_id(row, history=history))
+    except hindsight.HindsightUnavailable:
+        raise hindsight.HindsightUnavailable(outbound("wiki.legacy_unavailable")) from None
     if doc is None and not history:
         return None
     if doc is None or (history and hashlib.sha256(doc["body_md"].encode()).hexdigest() != row["hindsight_digest"]):
@@ -88,10 +114,11 @@ def has_slug(conn: sqlite3.Connection, project_id: int | None, slug: str) -> boo
 def get_by_slug(
     conn: sqlite3.Connection, project_id: int | None, slug: str
 ) -> sqlite3.Row | None:
-    row = conn.execute(
-        "SELECT * FROM wiki_pages WHERE project_id IS ? AND slug=?", (project_id, slug)
-    ).fetchone()
-    return _original(row, project_id)
+    with nullcontext() if conn.in_transaction else db.transaction(conn, immediate=False):
+        row = conn.execute(
+            "SELECT * FROM wiki_pages WHERE project_id IS ? AND slug=?", (project_id, slug)
+        ).fetchone()
+        return _read_source(conn, row, project_id)
 
 
 def list_index(conn: sqlite3.Connection) -> list[dict]:
@@ -105,18 +132,29 @@ def list_index(conn: sqlite3.Connection) -> list[dict]:
 
 
 def list_pages(conn: sqlite3.Connection, project_id: int | None) -> list[sqlite3.Row]:
-    if project_id is None:
-        rows = conn.execute(
-            "SELECT * FROM wiki_pages WHERE project_id IS NULL ORDER BY slug LIMIT 1000"
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM wiki_pages WHERE project_id = ? ORDER BY slug LIMIT 1000", (project_id,)
-        ).fetchall()
-    return [
-        doc for row in rows
-        if row["hindsight_digest"] and (doc := _original(row, project_id)) is not None
-    ]
+    with nullcontext() if conn.in_transaction else db.transaction(conn, immediate=False):
+        if project_id is None:
+            rows = conn.execute(
+                "SELECT * FROM wiki_pages WHERE project_id IS NULL ORDER BY slug LIMIT 1000"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM wiki_pages WHERE project_id = ? ORDER BY slug LIMIT 1000", (project_id,)
+            ).fetchall()
+        if is_local(conn):
+            return rows
+        pending = False
+        documents = []
+        for row in rows:
+            if not row["hindsight_digest"] and _pending_source(conn, row, project_id):
+                pending = True
+                continue
+            doc = _read_source(conn, row, project_id)
+            if doc is not None:
+                documents.append(doc)
+        if pending and not documents:
+            raise hindsight.HindsightUnavailable(outbound("wiki.pending_delivery"))
+        return documents
 
 
 def _source_kind(conn, author_id):
@@ -133,8 +171,9 @@ def create(
     body_md: str = "",
     author_id: int | None = None,
 ) -> sqlite3.Row:
-    if not hindsight.enabled():
-        raise hindsight.HindsightUnavailable()
+    local = is_local(conn)
+    if not local and not hindsight.enabled():
+        raise hindsight.HindsightUnavailable(outbound("wiki.legacy_unavailable"))
     cur = conn.execute(
         "INSERT INTO wiki_pages (project_id,slug,title,body_md,protected,source_kind,source_author_id) VALUES(?,?,?,?,?,?,?)",
         (project_id, slug, title, body_md, int(project_id is None), _source_kind(conn, author_id), author_id),
@@ -145,7 +184,8 @@ def create(
     row = conn.execute(
         "SELECT * FROM wiki_pages WHERE id = ?", (cur.lastrowid,)
     ).fetchone()
-    enqueue_source(conn, row)
+    if not local:
+        enqueue_source(conn, row)
     return row
 
 
@@ -160,20 +200,19 @@ def update(
     before = conn.execute(
         "SELECT * FROM wiki_pages WHERE id = ?", (page_id,)
     ).fetchone()
-    # Only the writer can build on a queued version. Reads never expose it.
-    if before is not None and not before["hindsight_digest"]:
-        queued = conn.execute(
-            "SELECT payload FROM hindsight_outbox WHERE document_id=? AND project_id IS ? "
-            "ORDER BY id DESC LIMIT 1", (hindsight.document_id(before), before["project_id"]),
-        ).fetchone()
-        if not queued or not queued["payload"]:
-            raise hindsight.HindsightUnavailable()
-        before = {**dict(before), "body_md": json.loads(queued["payload"])["body_md"]}
-    elif before is not None:
-        before = _original(before, before["project_id"])
-    allowed = {k: v for k, v in fields.items() if k in ("title", "body_md")}
+    local = is_local(conn)
     if before is None:
-        raise hindsight.HindsightUnavailable()
+        raise LookupError("Unknown wiki page")
+    if not local:
+        # Only the writer can build on a queued version. Reads never expose it.
+        queued = _pending_source(conn, before, before["project_id"])
+        if not before["hindsight_digest"] and queued and queued["payload"]:
+            before = {**dict(before), "body_md": json.loads(queued["payload"])["body_md"]}
+        else:
+            before = _read_source(conn, before, before["project_id"])
+        if before is None:
+            raise hindsight.HindsightUnavailable()
+    allowed = {k: v for k, v in fields.items() if k in ("title", "body_md")}
     if not allowed:
         return before
     allowed.setdefault("body_md", before["body_md"])
@@ -193,7 +232,7 @@ def update(
         record_revision(
             conn, page_id, title=row["title"], body_md=row["body_md"], author_id=author_id
         )
-    if row is not None:
+    if row is not None and not local:
         enqueue_source(conn, row)
     return row
 
@@ -224,8 +263,9 @@ def record_revision(
         "SELECT r.*, u.handle AS author_handle FROM wiki_revisions r "
         "LEFT JOIN users u ON u.id=r.author_id WHERE r.id=?", (cur.lastrowid,),
     ).fetchone()
-    project_id = conn.execute("SELECT project_id FROM wiki_pages WHERE id=?", (page_id,)).fetchone()[0]
-    enqueue_source(conn, row, history=True, project_id=project_id)
+    if not is_local(conn):
+        project_id = conn.execute("SELECT project_id FROM wiki_pages WHERE id=?", (page_id,)).fetchone()[0]
+        enqueue_source(conn, row, history=True, project_id=project_id)
     return row
 
 
@@ -256,14 +296,15 @@ def list_revisions(conn: sqlite3.Connection, page_id: int) -> list[sqlite3.Row]:
 
 
 def get_revision(conn: sqlite3.Connection, revision_id: int, *, page_id: int | None = None) -> sqlite3.Row | None:
-    row = conn.execute(
-        "SELECT r.*, p.project_id, u.handle AS author_handle FROM wiki_revisions r "
-        "JOIN wiki_pages p ON p.id=r.page_id LEFT JOIN users u ON u.id=r.author_id WHERE r.id=?",
-        (revision_id,),
-    ).fetchone()
-    if row is None or (page_id is not None and row["page_id"] != page_id):
-        return None
-    return _original(row, row["project_id"], history=True)
+    with nullcontext() if conn.in_transaction else db.transaction(conn, immediate=False):
+        row = conn.execute(
+            "SELECT r.*, p.project_id, u.handle AS author_handle FROM wiki_revisions r "
+            "JOIN wiki_pages p ON p.id=r.page_id LEFT JOIN users u ON u.id=r.author_id WHERE r.id=?",
+            (revision_id,),
+        ).fetchone()
+        if row is None or (page_id is not None and row["page_id"] != page_id):
+            return None
+        return _read_source(conn, row, row["project_id"], history=True)
 
 
 def predecessor_revision(
@@ -362,25 +403,23 @@ def context_markdown(
     conn: sqlite3.Connection, project_id: int | None, *, budget: int | None = None,
     ticket_context: dict | None = None, query: str | None = None,
 ) -> str:
-    """Recall current documents from authorized banks. Never dump a local page index."""
-    item_id = ticket_context.get("id") if ticket_context else None
-    rules = guardrail_block(conn, project_id, item_id=item_id)
-    try:
-        memory = _hindsight_context(conn, project_id, budget, ticket_context, query)
-    except hindsight.HindsightUnavailable:
-        if not rules:
-            raise
-        memory = outbound("guardrails.hindsight_unavailable")
-    return "\n\n".join(part for part in (rules, memory) if part)
+    """Recall current approved knowledge and the complete binding rules."""
+    with nullcontext() if conn.in_transaction else db.transaction(conn, immediate=False):
+        item_id = ticket_context.get("id") if ticket_context else None
+        rules = guardrail_block(conn, project_id, item_id=item_id)
+        try:
+            if is_local(conn):
+                memory = _local_context(conn, project_id, budget, ticket_context, query)
+            else:
+                memory = _hindsight_context(conn, project_id, budget, ticket_context, query)
+        except hindsight.HindsightUnavailable:
+            if not rules:
+                raise
+            memory = outbound("guardrails.hindsight_unavailable")
+        return "\n\n".join(part for part in (rules, memory) if part)
 
 
-def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
-    from .. import hindsight_tickets
-
-    if not hindsight.enabled():
-        raise hindsight.HindsightUnavailable()
-    if budget is None:
-        budget = context_budget()
+def _context_query(ticket_context, query):
     task = ""
     if ticket_context:
         task = "\n".join(ticket_context.get(k) or "" for k in ("title", "description_md", "plan_md"))
@@ -388,11 +427,58 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
     links = {link.split("|", 1)[0].casefold() for link in re.findall(r"\[\[([^]\n]+)\]\]", text)}
     # Qualified links to other scopes must not also act as local keywords.
     terms = _words(re.sub(r"\[\[([^]\n]+)\]\]", "", text))
-    project_key = ""
-    if project_id is not None:
-        project = conn.execute("SELECT key FROM projects WHERE id=?", (project_id,)).fetchone()
-        if project:
-            project_key = project["key"]
+    return task, links, terms
+
+
+def _project_key(conn, project_id):
+    project = conn.execute("SELECT key FROM projects WHERE id=?", (project_id,)).fetchone()
+    return project["key"] if project else ""
+
+
+def _local_context(conn, project_id, budget, ticket_context, query) -> str:
+    if budget is None:
+        budget = context_budget()
+    _, links, terms = _context_query(ticket_context, query)
+    project_key = _project_key(conn, project_id)
+    # Quoted word tokens keep user input out of the FTS query grammar.
+    match = " OR ".join(f'"{term}"' for term in sorted(terms)[:128])
+    rows = conn.execute(
+        "SELECT id, project_id, slug, title, "
+        "id IN (SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ?) AS matches "
+        "FROM wiki_pages WHERE project_id IS NULL OR project_id=? "
+        "ORDER BY updated_at DESC, id DESC",
+        (match or '""', project_id),
+    ).fetchall()
+    project_slugs = {r["slug"] for r in rows if r["project_id"] is not None}
+    selected = []
+    for row in rows:
+        explicit, overlap = _task_relevance(row, links, terms, project_key, project_slugs)
+        if explicit or row["matches"] or not (links or terms):
+            selected.append(((-explicit, -overlap), row["id"]))
+    blocks: list[str] = []
+    used = 0
+    for _, page_id in sorted(selected, key=lambda pair: pair[0]):
+        page = conn.execute("SELECT * FROM wiki_pages WHERE id=?", (page_id,)).fetchone()
+        scope = "project" if page["project_id"] is not None else "global"
+        block = f"[{scope}/{page['slug']}]\n" + _render_page(
+            page, project_key if scope == "project" else scope, False,
+        )
+        size = len(block) + (2 if blocks else 0)
+        if budget <= 0 or used + size <= budget:
+            blocks.append(block)
+            used += size
+    return "\n\n".join(blocks)
+
+
+def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
+    from .. import hindsight_tickets
+
+    if not hindsight.enabled():
+        raise hindsight.HindsightUnavailable(outbound("wiki.legacy_unavailable"))
+    if budget is None:
+        budget = context_budget()
+    task, links, terms = _context_query(ticket_context, query)
+    project_key = _project_key(conn, project_id)
     query = query or task.strip() or "Current working agreements, project conventions and instructions"
     scopes = [None] if project_id is None else [None, project_id]
     hits = {scope: hindsight.recalled_pages(hindsight.bank_id(scope), query, budget)
@@ -420,8 +506,8 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
 
     rows = conn.execute(
         "SELECT id, project_id, slug, title, source_kind, source_author_id, protected, "
-        "hindsight_digest, updated_at FROM wiki_pages "
-        "WHERE (project_id IS NULL OR project_id=?) AND hindsight_digest IS NOT NULL "
+        "hindsight_digest, updated_at, body_md FROM wiki_pages "
+        "WHERE (project_id IS NULL OR project_id=?) "
         "ORDER BY updated_at DESC, slug DESC", (project_id,),
     ).fetchall()
     project_slugs = {r["slug"] for r in rows if r["project_id"] is not None}
@@ -430,7 +516,7 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
     for row in rows:
         key = (row["project_id"], hindsight.document_id(row))
         explicit, overlap = _task_relevance(row, links, terms, project_key, project_slugs)
-        if explicit or key in ranks:
+        if (explicit or key in ranks) and (row["hindsight_digest"] or not _pending_source(conn, row, row["project_id"])):
             # Keep recent sources first when their direct task matches are equal.
             rank = ranks[key] if not overlap and key in ranks else 0
             selected.append(((-explicit, -overlap, rank), row))
@@ -439,7 +525,7 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
         chunk = hits[scope].get(hindsight.document_id(row))
         if budget > 0 and used >= budget:
             break
-        source = _original(row, scope)
+        source = _read_source(conn, row, scope)
         if source is None:
             continue
         stale = bool(chunk and chunk not in source["body_md"])
@@ -447,7 +533,9 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
             display_source = {**source, "body_md": chunk}
         else:
             display_source = source
-        changed_since_delivery = hashlib.sha256(source["body_md"].encode()).hexdigest() != row["hindsight_digest"]
+        changed_since_delivery = bool(row["hindsight_digest"]) and (
+            hashlib.sha256(source["body_md"].encode()).hexdigest() != row["hindsight_digest"]
+        )
         label = "global" if scope is None else "project"
         append(f"[{label}/{row['slug']}]\n" + _render_page(
             display_source, project_key if scope is not None else label, stale or changed_since_delivery,

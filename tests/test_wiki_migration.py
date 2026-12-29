@@ -10,7 +10,7 @@ from betonning.repo import projects, wiki, wiki_migration
 
 
 @pytest.mark.parametrize("archived", [False, True])
-def test_verified_source_transfer_and_rollback(conn, monkeypatch, archived):
+def test_verified_source_transfer_and_rollback(conn, monkeypatch, archived, legacy_wiki):
     pid = projects.create(conn, key="DEMO", name="Demo")["id"] if archived else None
     # Seed an unmigrated installation without publishing a new document.
     monkeypatch.setattr(hindsight, "enabled", lambda: True)
