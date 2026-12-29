@@ -15,6 +15,7 @@ from importlib import resources
 from pathlib import Path
 
 from .config import env
+from .repo.knowledge_search import wiki_passages_json
 
 
 def today(conn: sqlite3.Connection) -> str:
@@ -74,6 +75,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
         isolation_level=None,  # autocommit; we beheren transacties expliciet
     )
     conn.create_function("verified_storage_move", 2, conn.verifies_storage_move)
+    conn.create_function("wiki_passages_json", 1, wiki_passages_json, deterministic=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")

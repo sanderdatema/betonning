@@ -12,6 +12,7 @@ from .. import db, hindsight
 from ..config import env
 from ..llm import clamp, fenced
 from ..outbound import outbound
+from . import knowledge_search
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -438,31 +439,27 @@ def _project_key(conn, project_id):
 def _local_context(conn, project_id, budget, ticket_context, query) -> str:
     if budget is None:
         budget = context_budget()
-    _, links, terms = _context_query(ticket_context, query)
-    project_key = _project_key(conn, project_id)
-    # Quoted word tokens keep user input out of the FTS query grammar.
-    match = " OR ".join(f'"{term}"' for term in sorted(terms)[:128])
-    rows = conn.execute(
-        "SELECT id, project_id, slug, title, "
-        "id IN (SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ?) AS matches "
-        "FROM wiki_pages WHERE project_id IS NULL OR project_id=? "
-        "ORDER BY updated_at DESC, id DESC",
-        (match or '""', project_id),
-    ).fetchall()
-    project_slugs = {r["slug"] for r in rows if r["project_id"] is not None}
-    selected = []
-    for row in rows:
-        explicit, overlap = _task_relevance(row, links, terms, project_key, project_slugs)
-        if explicit or row["matches"] or not (links or terms):
-            selected.append(((-explicit, -overlap), row["id"]))
+    passages = knowledge_search.search(
+        conn, project_id, project_key=_project_key(conn, project_id),
+        ticket_context=ticket_context, query=query,
+        reuse_tickets=env("BETONNING_WIKI_COMPILE_ENABLED", "").lower() in {"1", "true", "yes", "on"},
+    )
     blocks: list[str] = []
     used = 0
-    for _, page_id in sorted(selected, key=lambda pair: pair[0]):
-        page = conn.execute("SELECT * FROM wiki_pages WHERE id=?", (page_id,)).fetchone()
-        scope = "project" if page["project_id"] is not None else "global"
-        block = f"[{scope}/{page['slug']}]\n" + _render_page(
-            page, project_key if scope == "project" else scope, False,
-        )
+    for hit in passages:
+        if hit.kind == "wiki":
+            scope = "project" if hit.project_key is not None else "global"
+            lines = [f"### {hit.heading}", "", hit.excerpt] if hit.heading else [hit.excerpt]
+            block = f"[{scope}/{hit.ref}] · page-{hit.source_id}\n" + _render_page(
+                {"title": hit.title, "body_md": "\n".join(lines), "source_kind": hit.source_kind,
+                 "source_author_id": hit.source_author_id, "protected": hit.protected,
+                 "updated_at": hit.date},
+                hit.project_key or scope, False,
+            )
+        else:
+            anchor = f"#comment-{hit.source_id}" if hit.kind == "comment" else ""
+            block = fenced("ticket-source", f"[{hit.ref}{anchor}] · {hit.date}\n"
+                           f"## {hit.title}\n\n{hit.excerpt}")
         size = len(block) + (2 if blocks else 0)
         if budget <= 0 or used + size <= budget:
             blocks.append(block)

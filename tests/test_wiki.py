@@ -72,10 +72,10 @@ def test_context_markdown_merges_global_and_project(conn):
     wiki_repo.create(conn, project_id=p["id"], slug="pp", title="Projectregel", body_md="hier")
     conn.commit()
     # Globale context bevat alleen globaal.
-    g = wiki_repo.context_markdown(conn, None)
+    g = wiki_repo.context_markdown(conn, None, query="[[g]] [[pp]]")
     assert "Globale regel" in g and "Projectregel" not in g
     # Projectcontext bevat beide, met herkomst-koppen.
-    both = wiki_repo.context_markdown(conn, p["id"])
+    both = wiki_repo.context_markdown(conn, p["id"], query="[[g]] [[pp]]")
     assert "[global/g]" in both and "[project/pp]" in both
     assert "altijd" in both and "hier" in both
 
@@ -87,12 +87,12 @@ def test_context_markdown_under_budget_is_full(conn):
     )
     conn.commit()
     # Ruim budget → volledige inhoud, geen inkort-melding.
-    md = wiki_repo.context_markdown(conn, None, budget=10_000)
+    md = wiki_repo.context_markdown(conn, None, budget=10_000, query="alinea")
     assert "eerste alinea" in md and "tweede alinea met details" in md
     assert "# Niet geladen (index)" not in md
 
 
-def test_context_markdown_over_budget_keeps_pages_whole(conn):
+def test_context_markdown_over_budget_keeps_passages_whole(conn):
     wiki_repo.create(
         conn, project_id=None, slug="oud", title="Oud",
         body_md="# Oud\n\noude inhoud die niet meer past " + ("vulling " * 20),
@@ -103,7 +103,7 @@ def test_context_markdown_over_budget_keeps_pages_whole(conn):
         body_md="# Nieuw\n\nverse inhoud " + ("vulling " * 20),
     )
     conn.commit()
-    md = wiki_repo.context_markdown(conn, None, budget=500)
+    md = wiki_repo.context_markdown(conn, None, budget=500, query="verse inhoud")
     assert "verse inhoud" in md
     assert "oude inhoud" not in md and "global/oud" not in md
     assert len(md) <= 500
@@ -116,7 +116,7 @@ def test_context_markdown_respects_budget(conn):
             body_md=f"# P{i}\n\n" + ("inhoud " * 40),
         )
         conn.commit()
-    md = wiki_repo.context_markdown(conn, None, budget=900)
+    md = wiki_repo.context_markdown(conn, None, budget=900, query="inhoud")
     assert len(md) <= 900
     # Er gaat wél iets volledigs mee — geen lege index-only blob.
     assert "inhoud inhoud" in md
@@ -128,7 +128,7 @@ def test_context_markdown_budget_too_small_omits_source(conn):
         body_md="# Groot\n\nkop-alinea\n\n" + ("veel tekst " * 50) + "STAART",
     )
     conn.commit()
-    md = wiki_repo.context_markdown(conn, None, budget=50)
+    md = wiki_repo.context_markdown(conn, None, budget=50, query="[[groot]]")
     assert "STAART" not in md
     assert md == ""
 
@@ -149,7 +149,7 @@ def test_context_budget_zero_means_unlimited(conn):
         body_md="eerste\n\ntweede lange alinea die normaal weggelaten zou worden",
     )
     conn.commit()
-    md = wiki_repo.context_markdown(conn, None, budget=0)
+    md = wiki_repo.context_markdown(conn, None, budget=0, query="alinea")
     assert "tweede lange alinea die normaal weggelaten zou worden" in md
     assert "# Niet geladen (index)" not in md
 
@@ -217,7 +217,7 @@ def test_global_duplicate_conflict_and_invalid_slug(client, auth):
 
 def test_global_context_endpoint(client, auth):
     _create_global(client, auth, slug="a", title="Regel A", body="doe X")
-    r = client.get("/api/v1/wiki/context", headers=auth)
+    r = client.get("/api/v1/wiki/context", headers=auth, params={"query": "[[a]]"})
     assert r.status_code == 200
     assert "Regel A" in r.text and "doe X" in r.text
     # 'context' is geen slug maar de context-route.
@@ -249,7 +249,7 @@ def test_project_context_includes_global(client, auth, project):
         json={"slug": "p", "title": "Projectje", "body_md": "alleen SOS"},
         headers=auth,
     )
-    r = client.get("/api/v1/projects/SOS/wiki/context", headers=auth)
+    r = client.get("/api/v1/projects/SOS/wiki/context", headers=auth, params={"query": "[[g]] [[p]]"})
     assert "voor iedereen" in r.text and "alleen SOS" in r.text
 
 

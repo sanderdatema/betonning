@@ -169,6 +169,7 @@
 !src/betonning/migrations/082_model_usage_evidence.sql
 !src/betonning/migrations/083_rollout_links.sql
 !src/betonning/migrations/084_local_wiki.sql
+!src/betonning/migrations/086_wiki_passages.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -198,6 +199,7 @@
 !src/betonning/repo/installation_settings.py
 !src/betonning/repo/item_reads.py
 !src/betonning/repo/items.py
+!src/betonning/repo/knowledge_search.py
 !src/betonning/repo/labels.py
 !src/betonning/repo/llm_usage.py
 !src/betonning/repo/milestones.py

@@ -118,7 +118,7 @@ def test_approval_event_failure_rolls_back_page_revision_and_index(client, auth,
         assert client.get(path, headers=auth).json()["body_md"] == "unpublished"
         assert client.patch(path, headers=auth, json={"body_md": "archived edit"}).status_code == 409
         assert client.delete(path, headers=auth).status_code == 409
-        assert "unpublished" in recall("unpublished")
+        assert recall("unpublished") == ""
 
 
 def test_upgrade_indexes_preexisting_local_bytes_and_stays_local(monkeypatch, tmp_path):
