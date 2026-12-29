@@ -23,7 +23,7 @@
       "queries": [
         {"mode": "start", "prompt": "Ik start FBRAND-1. Wat is bewezen en wat moet ik nu doen?"},
         {"mode": "free", "prompt": "Is er bewijs voor de Koperpoort-run of moet ik wachten?", "search": "Koperpoort"},
-        {"mode": "paraphrase", "prompt": "Can the Copper Gate export be signed off after the green startup message?", "search": "Copper Gate"}
+        {"mode": "paraphrase", "prompt": "Can the Copper Gate export be signed off after the green startup message?", "search": "Copper Gate", "retry_search": "export"}
       ]
     },
     {

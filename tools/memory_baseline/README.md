@@ -52,3 +52,18 @@ also seeds the fixture pages in SQLite. It checks the start evidence and
 reports supplemental `knowledge` tokens using `o200k_base`, with zero charged
 for an empty list. Full start and resume payloads are recorded independently
 from the focused follow-up calls.
+
+Run the unchanged question set first. To measure a bounded lexical retry for
+the translated ticket name, append `--lexical-retry --question future-run/paraphrase`
+and use a new output file. This adds a search for a word already in the
+question only when the original scoped ticket search succeeds with no results.
+The original calls and the retry all count toward that question's cost. The
+Daybook paraphrase already recovers through the original ticket search and
+linked reads. These are scripted follow-ups. The benchmark does not measure
+how often an agent would choose those search terms on its own.
+
+`question_input_content_tokens` counts the question and all MCP tool results
+in `o200k_base`. The separate answer pass reports native prompt tokens including
+system instructions, tool names, arguments and message framing. SQLite page
+write-to-readback times include synchronous passage indexing and API overhead.
+The seed duration includes creating the fixture as well as indexing it.

@@ -10,6 +10,8 @@ WHEN TO USE: Loading relevant project knowledge or maintaining durable knowledge
 ## Pitfalls and completion
 New installations store knowledge locally. Installations still using Hindsight read from it while their sources are being restored. Memory does not override current assignment, permissions or execution restrictions. Check the source, scope and any update date when applying recalled knowledge. A stale recall notice signals that the underlying source changed. The text shown comes from the current source.
 
+Local recall matches words in the sources. If a standalone query about a ticket returns no evidence, search with `list_items(project=..., query=...)` using the known project and a short term from the question or the original ticket wording. Read the matching ticket and relevant linked tickets to verify the current outcome. If the search still gives no match, ask for the original reference or wording.
+
 `verified` confirms that the saved page was read back with the requested title and body. For `unverified`, use `get_memory_page` for the same scope and slug to check the stored content before considering another write. `pending` awaits human approval.
 
 Before work read all `applicable_guardrails`. If a webhook requires `guardrails_fetch`, fetch the referenced ticket first and stop if unavailable. Use `propose_guardrail` for a proposal and retain the separate rule ref. Only a human can activate, edit or lift a rule.

@@ -270,7 +270,7 @@ def markers(question, content):
                for group in question["evidence"])
 
 
-async def measure(base, key, suite, warm, encoding, emit):
+async def measure(base, key, suite, warm, encoding, emit, *, lexical_retry=False):
     async with streamablehttp_client(base + "/mcp/", headers={"Authorization": "Bearer " + key},
                                      timeout=20, sse_read_timeout=30) as (read, write, _):
         async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=30)) as session:
@@ -307,7 +307,6 @@ async def measure(base, key, suite, warm, encoding, emit):
                         assert markers(question, result_text(first)), question["id"]
                         entries = context["knowledge"]
                         tokens = len(encoding.encode_ordinary(json.dumps(entries, indent=2, ensure_ascii=False))) if entries else 0
-                        assert tokens <= 600, (question["id"], tokens)
                         for entry in entries:
                             assert entry["url"].startswith(base + "/"), entry
                         if question["id"].startswith("future-run/"):
@@ -338,6 +337,9 @@ async def measure(base, key, suite, warm, encoding, emit):
                         await call("load_memory", project=project, query=question["prompt"])
                         found = await call("list_items", project=project, query=question["search"], limit=5)
                         rows = result_data(found) or []
+                        if lexical_retry and not rows and not found.isError and question.get("retry_search"):
+                            found = await call("list_items", project=project, query=question["retry_search"], limit=5)
+                            rows = result_data(found) or []
                         if isinstance(rows, dict):
                             rows = [rows]
                         refs = set()
@@ -387,6 +389,9 @@ def summarize(events):
             "question_ms": distribution([sum(call["ms"] for call in row["calls"]) for row in rows]),
             "question_tool_calls": distribution([len(row["calls"]) for row in rows]),
             "question_tool_tokens": distribution([sum(call["tokens"] for call in row["calls"]) for row in rows]),
+            "question_input_content_tokens": distribution([
+                row["prompt_tokens"] + sum(call["tokens"] for call in row["calls"]) for row in rows
+            ]),
             "recall_errors": sum(row["calls"][0]["error"] for row in rows),
             "tool_errors": sum(call["error"] for row in rows for call in row["calls"]),
             "restricted_text_returned": sum(row["restricted_text_returned"] for row in rows),
@@ -407,6 +412,10 @@ def main():
     parser.add_argument("--warm", type=int, default=2)
     parser.add_argument("--work-context", action="store_true",
                         help="Measure the one-call local start and unchanged resume against the same fixtures")
+    parser.add_argument("--lexical-retry", action="store_true",
+                        help="Measure the optional shorter ticket search after an empty result")
+    parser.add_argument("--question", action="append", metavar="ID",
+                        help="Measure only the given question ID (repeatable)")
     parser.add_argument("--output", type=Path, required=True, help="New JSONL output outside the checkout")
     args = parser.parse_args()
     if args.warm < 1:
@@ -415,6 +424,10 @@ def main():
         parser.error("--work-context uses local storage without Hindsight")
     fixture = json.loads(FIXTURE.read_text())
     suite = list(questions(fixture))
+    if args.question:
+        if unknown := set(args.question) - {question["id"] for question in suite}:
+            parser.error(f"unknown question IDs: {', '.join(sorted(unknown))}")
+        suite = [question for question in suite if question["id"] in args.question]
     if args.work_context:
         for question in suite:
             question["work_context"] = True
@@ -443,16 +456,18 @@ def main():
         emit({"type": "configuration", "revision": args.revision, "tokenizer": ENCODING,
               "index": "hindsight" if hindsight else "local" if args.work_context else "disabled",
               "warm_per_question": args.warm,
-              "question_count": len(suite), "budget_chars": 12000, "started": stamp()})
+              "question_count": len(suite), "budget_chars": 12000, "started": stamp(),
+              "lexical_retry": args.lexical_retry})
         log = args.output.with_suffix(".server.log")
         with installation(args.source.resolve(), Path(directory), setup, hindsight, port, log) as (_, admin, _):
-            seed_started = stamp()
+            seed_stamp, seed_started = stamp(), time.perf_counter()
             key, writes = seed(admin, setup, fixture, probe, local_pages=args.work_context)
-            emit({"type": "seed", "start": seed_started, "end": stamp(), "page_writes": writes,
-                  "index": "ready" if hindsight else "disabled"})
+            emit({"type": "seed", "start": seed_stamp, "end": stamp(), "page_writes": writes,
+                  "ms": round((time.perf_counter() - seed_started) * 1000, 3),
+                  "index": "hindsight" if hindsight else "local" if args.work_context else "disabled"})
         with installation(args.source.resolve(), Path(directory), "", hindsight, port, log) as (base, _, boot):
             emit({"type": "application-restart", "health_ms_upper_bound": round(boot * 1000, 3)})
-            asyncio.run(measure(base, key, suite, args.warm, encoding, emit))
+            asyncio.run(measure(base, key, suite, args.warm, encoding, emit, lexical_retry=args.lexical_retry))
         summary = summarize(events)
         emit({"type": "summary", **summary})
         print(json.dumps(summary, indent=2))

@@ -158,6 +158,10 @@ def test_rehearsal_activation_and_offline_return(trial, auth, monkeypatch):
         page = copy.get(PAGE, headers=auth).json()
         assert page["body_md"] == BODY
         assert page["protected"] and page["source_kind"] == "human" and page["source_author_id"]
+        context = PAGE.rsplit("/", 1)[0] + "/context"
+        recalled = copy.get(context, headers=auth, params={"query": "café"})
+        assert recalled.status_code == 200 and "Recovered café." in recalled.text
+        assert "Earlier text." not in recalled.text
         timeline = copy.get(PAGE + "/revisions", headers=auth).json()
         assert all(row["author"] == "person" for row in timeline)
         comparison = copy.get(PAGE + f"/revisions/{timeline[0]['id']}", headers=auth).json()
@@ -174,6 +178,7 @@ def test_rehearsal_activation_and_offline_return(trial, auth, monkeypatch):
         limited = {"Authorization": f"Bearer {actor['api_key']}"}
         assert copy.get(API + "/wiki/index", headers=limited).json() == []
         assert copy.get(PAGE, headers=limited).status_code == 403
+        assert copy.get(context, headers=limited, params={"query": "café"}).status_code == 403
 
     assert run("return-offline") == {"phase": "offline-legacy"}
     with monkeypatch.context() as patch:

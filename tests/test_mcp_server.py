@@ -199,9 +199,10 @@ def test_client_uses_passed_key_and_server_base_url(public_url, legacy_url, expe
 
 def test_set_and_load_memory_global(mcp_env):
     _run(mcp_server.set_memory("stijl", "Stijl", "wees beknopt"))
-    md = _run(mcp_server.load_memory())
+    md = _run(mcp_server.load_memory(query="stijl"))
     assert "wees beknopt" in md
     assert mcp_server.outbound("agent_ticket_tracking") in md
+    assert "wees beknopt" not in _run(mcp_server.load_memory())
     assert [p["slug"] for p in _run(mcp_server.list_memory_pages())] == ["stijl"]
 
 
@@ -280,7 +281,7 @@ def test_set_memory_pending_proposal_is_not_read_as_active(monkeypatch, mcp_env)
 def test_project_memory_merges_global(mcp_env):
     _run(mcp_server.set_memory("g", "Globaal", "voor allen"))
     _run(mcp_server.set_memory("p", "Proj", "alleen SOS", project="SOS"))
-    md = _run(mcp_server.load_memory(project="SOS"))
+    md = _run(mcp_server.load_memory(project="SOS", query="[[global:g]] [[SOS:p]]"))
     assert "voor allen" in md and "alleen SOS" in md
     assert [p["slug"] for p in _run(mcp_server.list_memory_pages(project="SOS"))] == [
         "p"
