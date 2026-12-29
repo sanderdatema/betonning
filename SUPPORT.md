@@ -1,6 +1,6 @@
 # Support and compatibility
 
-Version 0.1.0 is the initial public source release for single-worker installations.
+Betonning supports single-worker installations.
 Verification is tied to a revision and platform. Check its workflow result and
 [release verification](RELEASE_VERIFICATION.md); no response-time commitment is offered.
 

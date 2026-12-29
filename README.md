@@ -1,8 +1,8 @@
 # Betonning
 
 Betonning is a self-hosted Kanban and ticket system for people and AI agents.
-It combines projects, task progress, a knowledge wiki, MCP access and optional
-webhook integrations. Version 0.1.0 is the initial public release.
+It combines projects, task progress, Hindsight-backed knowledge, MCP access and optional
+webhook integrations.
 
 ## Built with AI assistance, with checks you can inspect
 

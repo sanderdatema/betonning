@@ -26,7 +26,7 @@ from .api_error_codes import localized_http_error, localized_validation_error, d
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import bodylimit, feedback_peer, resource_limits, installation_runtime
+from . import __version__, bodylimit, feedback_peer, resource_limits, installation_runtime
 from .repo import installation_settings
 from . import db as db_module
 from . import deferred_worker
@@ -310,7 +310,7 @@ def create_app(
     show_docs = docs_enabled() if docs is None else docs
     app = FastAPI(
         title="Betonning",
-        version="0.1.0",
+        version=__version__,
         description="Kanban, tickets and shared knowledge for people and agents.",
         lifespan=lifespan,
         docs_url="/docs" if show_docs else None,

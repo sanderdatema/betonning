@@ -1,4 +1,20 @@
-# Release verification — 0.1.0
+# Release verification
+
+## 0.2.0
+
+A clean source archive was installed on Apple Silicon using Docker Engine in
+Colima. The checks used temporary volumes and fictional data. They covered
+private setup configuration, the first administrator, setup-token removal,
+project retention, dashboard access, scoped Dutch and English memory through
+MCP, recovery after Hindsight recreation, and restore of both datastores.
+An upgrade from 0.1.0 preserved a ticket and a legacy knowledge source with
+its revision through the verified migration procedure.
+
+The GitHub workflow includes a Linux x86-64 Compose smoke test. Consult the
+workflow result for the release revision. Docker Desktop is a separate
+installation target.
+
+## 0.1.0
 
 ## Separate clean-install review
 

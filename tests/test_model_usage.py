@@ -1,6 +1,10 @@
 """Model decisions, measured usage, and result attribution through the API."""
 from betonning.repo import items, users
-from test_execution import claim, configured, context, path, start, worker
+import test_execution
+from test_execution import claim, context, path, start
+
+configured = test_execution.configured
+worker = test_execution.worker
 
 
 def usage_path(work):

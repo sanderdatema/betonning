@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-29
+
+- Bundle Betonning, Hindsight with PostgreSQL and its dashboard, and a local
+  Ollama model in one Docker Compose installation.
+- Document AI-assisted installation from the GitHub repository, verified
+  legacy wiki migration, and cold backup and restore for both datastores.
+- Route knowledge proposals through the Inbox and use Hindsight for
+  persisted knowledge and MCP recall.
+- Refresh the Dutch and English screenshots and project links.
 
 - Restore the Betonning product name across the application and documentation.
 
