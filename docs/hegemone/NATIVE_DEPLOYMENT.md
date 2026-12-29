@@ -53,12 +53,51 @@ excluded to avoid recursive copies. Backups are root-private under that director
 check disk capacity and retain them according to your private operations policy.
 Health and the Betonning HTML title are checked before reporting success. Verify
 representative authenticated API/MCP operations and existing data separately.
+Review migration compatibility before activation.
 
-If activation fails, the tool switches back to the previous source and restarts
-the service. It does not overwrite live data or undo schema migrations. Review
-migration compatibility before deployment; any database restore is a separate,
-deliberate operation using the matching backup. Previous releases and staging
-bundles are retained for operator inspection; prune them deliberately as needed.
+On a confirmed activation rollback the CLI reports that the previous release
+link is back in place and the database was not restored. The previous service
+may still fail to start if a migration changed the database. If the CLI cannot
+confirm the outcome, check `current/.hegemone-release.json` and the service
+journal on the host. The helper keeps previous releases and staging bundles
+for inspection. A cold restore is a separate operator action.
+
+## Cold restore of application data
+
+1. Stop every service that can write to the data directory. Keep the failed
+   copy and the pre-activation backup in separate private locations. Use the
+   backup that matches the release and its encryption configuration.
+2. On the destination host, check the service identity with
+   `systemctl show "$service" --property=User --property=Group`. Resolve the
+   configured account with `id "$service_user"` and verify its UID and the
+   service group's GID locally. If the unit has no `Group=` override, use the
+   account's primary group from `id -gn "$service_user"`. Confirm the account
+   matches the deployment profile.
+3. Before extracting anything, create the empty data directory with the
+   verified service owner and group. Mode `0750` keeps it writable by the
+   service owner. Set `data_dir`, `backup`, `service_user` and `service_group`
+   to the verified local values and run the following from the root operator
+   shell.
+
+   ```sh
+   install -d -o "$service_user" -g "$service_group" -m 0750 "$data_dir"
+   (
+     umask 027
+     runuser -u "$service_user" -g "$service_group" -- tar -xzf - \
+       -C "$data_dir" --no-same-owner --no-same-permissions \
+       --strip-components=1 --wildcards 'data/*' < "$backup"
+   )
+   ```
+
+   Extract only the archived `data/` contents into the prepared directory.
+   Apply any matching configuration separately using the unit's original
+   ownership and permissions.
+4. Set `database` to the restored SQLite path and inspect both owners and modes
+   with `stat -c '%u:%g %a %n' "$data_dir" "$database"`. Check that they match
+   the service UID and GID. Use `runuser` with that identity to verify it
+   can traverse and write the data directory and read and write the database.
+   Start the matching release only after those checks pass. Confirm health
+   and representative data before reopening writes.
 
 ## Upgrade an older installation
 

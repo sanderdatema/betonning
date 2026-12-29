@@ -110,8 +110,9 @@ def test_backup_preserves_content_excludes_older_backups_and_is_private(profile)
         assert any(name.startswith("config/") for name in names)
 
 
-def test_failed_start_rolls_back_source_without_replacing_live_data(
-    profile, monkeypatch
+@pytest.mark.parametrize("fails_at", ["start", "health"])
+def test_failed_rollout_reports_source_rollback_without_restoring_data(
+    profile, monkeypatch, fails_at
 ):
     root, data = Path(profile["root"]), Path(profile["data_dir"])
     previous, release = root / "previous", root / "new-release"
@@ -129,15 +130,55 @@ def test_failed_start_rolls_back_source_without_replacing_live_data(
             )
         if args[:2] == ("systemctl", "start"):
             (data / "fixture.db").write_bytes(b"post-upgrade-write")
-            raise RuntimeError("start failed")
+            if fails_at == "start":
+                raise RuntimeError("start failed")
         return ""
 
     monkeypatch.setattr(remote, "call", command)
-    with pytest.raises(RuntimeError, match="vorige bron hersteld"):
+    monkeypatch.setattr(remote, "healthy", lambda url: False)
+    monkeypatch.setattr(remote.time, "sleep", lambda seconds: None)
+    with pytest.raises(RuntimeError, match="vorige bron hersteld") as failure:
         remote.activate(profile, release)
     assert (root / "current").resolve() == previous
     assert (data / "fixture.db").read_bytes() == b"post-upgrade-write"
     assert ("systemctl", "restart", profile["service"]) in calls
+    result = subprocess.CompletedProcess(
+        ["ssh"], 1, b"private fixture output", f"private fixture banner\n{failure.value}\n".encode()
+    )
+    monkeypatch.setattr(driver.subprocess, "run", lambda *args, **kwargs: result)
+    with pytest.raises(SystemExit) as reported:
+        driver.run_remote_release(["ssh"], "active")
+    assert str(reported.value).startswith(
+        "Activatie mislukt. De vorige release is teruggezet. De database is niet teruggezet."
+    )
+    assert "private fixture" not in str(reported.value)
+
+
+@pytest.mark.parametrize(
+    "returncode,stderr,expected",
+    [
+        (1, "Te weinig vrije ruimte voor consistente backup", "Te weinig vrije ruimte voor consistente backup"),
+        (1, "synthetic untrusted process failure", "Native releasestap mislukt zonder bevestigde status"),
+        (255, "synthetic untrusted connection details", "SSH kon de native releasestap niet voltooien"),
+        (0, "", "Native releasestap gaf geen bevestigde status"),
+    ],
+)
+def test_remote_release_reports_only_confirmed_diagnostics(monkeypatch, returncode, stderr, expected):
+    result = subprocess.CompletedProcess(["ssh"], returncode, b"synthetic stdout", stderr.encode())
+    monkeypatch.setattr(driver.subprocess, "run", lambda *args, **kwargs: result)
+    with pytest.raises(SystemExit) as reported:
+        driver.run_remote_release(["ssh"], "active")
+    assert str(reported.value).startswith(expected)
+    assert "synthetic" not in str(reported.value)
+    assert "vorige release is teruggezet" not in str(reported.value)
+
+
+def test_remote_release_success_returns_only_the_expected_state(monkeypatch):
+    result = subprocess.CompletedProcess(
+        ["ssh"], 0, b'{"state":"active","release":"private fixture path"}\n', b"private fixture banner"
+    )
+    monkeypatch.setattr(driver.subprocess, "run", lambda *args, **kwargs: result)
+    assert driver.run_remote_release(["ssh"], "active") == "active"
 
 
 def test_release_packages_only_committed_source_and_built_frontend(tmp_path):

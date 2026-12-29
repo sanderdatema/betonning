@@ -16,11 +16,60 @@ import tempfile
 from native_release_remote import validate_profile
 
 
+_SOURCE_ROLLBACK = "Activatie mislukt; vorige bron hersteld, data niet teruggezet"
+_REMOTE_REFUSALS = {
+    "Ongeldige release-identiteit",
+    "Releasehash komt niet overeen",
+    "Bestaande release wijkt af",
+    "Onvolledige release; inspecteer vóór opnieuw voorbereiden",
+    "Onveilig release-archief",
+    "Venv gebruikt niet de opgegeven systeem-Python",
+    "Configureer eerst de bestaande service en current-link",
+    "Service wijst niet naar de Betonning-current-link",
+    "Onverwachte applicatiegebruiker",
+    "Te weinig vrije ruimte voor consistente backup",
+}
+
+
 def run(args, cwd=None):
     result = subprocess.run(args, cwd=cwd, capture_output=True)
     if result.returncode:
         raise RuntimeError("Deploymentstap mislukt: " + args[0])
     return result.stdout
+
+
+def run_remote_release(args, expected_state):
+    result = subprocess.run(args, capture_output=True)
+    if result.returncode:
+        # The helper ends a refusal with one fixed line. SSH may prepend a banner.
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        diagnosis = lines[-1] if lines else ""
+        if result.returncode == 255:
+            raise SystemExit(
+                "SSH kon de native releasestap niet voltooien. Controleer de actieve release op de host."
+            )
+        if diagnosis == _SOURCE_ROLLBACK:
+            raise SystemExit(
+                "Activatie mislukt. De vorige release is teruggezet. De database is niet teruggezet. "
+                "Controleer het servicejournal voor de oorzaak en beoordeel de database vóór hervatting."
+            )
+        if diagnosis in _REMOTE_REFUSALS:
+            raise SystemExit(diagnosis)
+        raise SystemExit(
+            "Native releasestap mislukt zonder bevestigde status. Controleer de releaselink "
+            "en het servicejournal op de host. De tool zet geen databaseback-up terug."
+        )
+
+    try:
+        status = json.loads(result.stdout)
+    except ValueError:
+        status = None
+    if not isinstance(status, dict) or status.get("state") != expected_state:
+        raise SystemExit(
+            "Native releasestap gaf geen bevestigde status. Controleer de releaselink "
+            "en het servicejournal op de host."
+        )
+    return expected_state
 
 
 def pack_release(root, destination):
@@ -113,10 +162,11 @@ def main():
         ]
         if args.activate:
             command.append("--activate")
-        output = run(
-            ["ssh", "-o", "BatchMode=yes", profile["host"], shlex.join(command)]
+        state = run_remote_release(
+            ["ssh", "-o", "BatchMode=yes", profile["host"], shlex.join(command)],
+            "active" if args.activate else "prepared",
         )
-        print(output.decode().strip())
+        print(json.dumps({"state": state, "commit": revision}))
 
 
 if __name__ == "__main__":
