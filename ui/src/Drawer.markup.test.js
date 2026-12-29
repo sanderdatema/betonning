@@ -139,7 +139,7 @@ describe("Drawer.svelte — guardrail-sectie", () => {
     // BETON-422: een openstaand concept opent dezelfde poort — een agent moet
     // kunnen lezen dat er een wijziging aankomt, ook als er (nog) niets geldt.
     expect(section).toContain(
-      "{#if guardrail.active || guardrailProposal || editingGuardrail}",
+      '{#if item.item_type === "guardrail" && (guardrail.active || guardrailProposal || editingGuardrail || item.guardrail_status === "lifted")}',
     );
   });
 

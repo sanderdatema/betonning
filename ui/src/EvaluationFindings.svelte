@@ -1,4 +1,5 @@
 <script>
+  import AutoTextarea from "./AutoTextarea.svelte";
   import { api } from "./api.js";
   import { t } from "./lib/i18n.js";
 
@@ -109,7 +110,7 @@
             </select>
           </label>
           {#if decision === "linked"}<label>{$t("evaluation.target")}<input bind:value={target} disabled={saving || confirming} /></label>{/if}
-          <label>{$t("evaluation.reason")}<textarea bind:value={reason} disabled={saving || confirming}></textarea></label>
+          <label class="reason">{$t("evaluation.reason")}<AutoTextarea class="full" bind:value={reason} disabled={saving || confirming} /></label>
           {#if formError}<p role="alert">{formError}</p>{/if}
           {#if confirming}
             <p role="status">{$t(`evaluation.${decision}`)}: {reason}{#if decision === "linked"} · {target}{/if}</p>
@@ -144,7 +145,7 @@
   h4, p { margin: var(--space-2) 0; white-space: pre-wrap; }
   .review { margin-top: var(--space-2); }
   label { display: block; margin: var(--space-2) 0; }
-  input, select, textarea { display: block; width: 100%; }
+  input, select, .reason :global(textarea) { display: block; width: 100%; }
   summary { cursor: pointer; }
   .link { text-decoration: underline; }
 </style>
