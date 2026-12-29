@@ -12,11 +12,12 @@ from contextvars import ContextVar
 from uuid import uuid4
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import ReadResourceContents
-from mcp.types import CallToolResult, GetPromptResult, Prompt, PromptMessage, Resource, TextContent
+from mcp.types import CallToolResult, ContentBlock, GetPromptResult, Prompt, PromptMessage, Resource, TextContent
 from pydantic import AnyUrl
 
 feedback_session_id: ContextVar[str | None] = ContextVar("feedback_session_id", default=None)
@@ -249,6 +250,7 @@ class SessionUpdatesMCP(FastMCP):
                     await self._poll(watch,key,only=ref)
         token = feedback_session_id.set(watch.session_id)
         try:
+            result: Sequence[ContentBlock] | dict[str, Any] | tuple[list[TextContent], dict[str, Any]]
             result = await super().call_tool(name, arguments)
         finally:
             feedback_session_id.reset(token)
@@ -281,8 +283,8 @@ class SessionUpdatesMCP(FastMCP):
                             'unreviewed_items': pending,
                             'next_step': f'{next_step}\n\n{step}' if next_step else step,
                         }
-                        content = TextContent(type='text', text=json.dumps(item, ensure_ascii=False, indent=2))
-                        result = [content], item
+                        review_notice = TextContent(type='text', text=json.dumps(item, ensure_ascii=False, indent=2))
+                        result = [review_notice], item
             if name == 'review_dependencies':
                 for ref in _tool_data(result).get('reviewed_refs', []):
                     watch.pending_creations.pop(ref, None)

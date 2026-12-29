@@ -83,19 +83,22 @@ def configure_assessment(
             or item["archived_at"] is not None or _item_is_closed(conn, item)
         ):
             raise _assessment_error(409, "assessment_setup_state")
-        options = []
+        options: list[dict] = []
         content_keys = set()
         for option in body.options:
+            content: dict[str, str | int]
             if option.text is not None:
                 content_keys.add(("text", option.text))
                 content = {"kind": "text", "text": option.text}
             else:
-                media = assessment_repo.attachment(conn, item["id"], option.attachment_id)
+                attachment_id = option.attachment_id
+                assert attachment_id is not None
+                media = assessment_repo.attachment(conn, item["id"], attachment_id)
                 if media is None or media["content_type"] not in attachments_repo.ASSESSMENT_MEDIA_TYPES:
                     raise _assessment_error(422, "assessment_media")
                 content_keys.add(("media", media["sha256"]))
                 kind = "image" if attachments_repo.is_image(media["content_type"]) else "audio"
-                content = {"kind": kind, "attachment_id": option.attachment_id}
+                content = {"kind": kind, "attachment_id": attachment_id}
             options.append({"id": uuid4().hex, **content})
         if len(content_keys) != len(options):
             raise _assessment_error(422, "assessment_distinct")
@@ -106,7 +109,7 @@ def configure_assessment(
     return {"configured": True}
 
 
-def _review(conn: sqlite3.Connection, ref: str, user: sqlite3.Row):
+def _review(conn: sqlite3.Connection, ref: str, user: sqlite3.Row) -> tuple[sqlite3.Row, sqlite3.Row]:
     item = require_item(conn, ref)
     row = assessment_repo.get(conn, item["id"])
     if row is None or (not item["human_test_pending"] and row["selected_option_id"] is None):
@@ -172,9 +175,10 @@ def submit_assessment(
             raise _assessment_error(422, "assessment_option")
         if not assessment_repo.submit(conn, item["id"], body.option_id):
             raise _assessment_error(409, "assessment_submitted")
-        row = assessment_repo.get(conn, item["id"])
+        saved = assessment_repo.get(conn, item["id"])
+        assert saved is not None
     response.headers.update(NO_STORE)
-    return _presentation(ref, row)
+    return _presentation(ref, saved)
 
 
 @router.get(PATH + "/media/{option_id}")

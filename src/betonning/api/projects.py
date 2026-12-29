@@ -15,6 +15,7 @@ from ..models import (
     AccessLevelUpdate,
     BatchItem,
     RelationCreate,
+    RelationType,
     ItemCreate,
     ItemUpdate,
     LabelCreate,
@@ -599,6 +600,7 @@ def create_item(
         data = items_repo.serialize(conn, row)
         if body.human_test_by and user["kind"] == "agent" and data["state"]:
             state = states_repo.get_by_name(conn, project["id"], data["state"])
+            assert state is not None
             if states_repo.is_closed_group(state["grp"]):
                 raise HTTPException(422, CATALOG["test_open"]["nl"])
         payload = {"ref": data["ref"], "title": data["title"]}
@@ -634,14 +636,15 @@ def create_linked_items(
             if spec.key in keys:
                 raise HTTPException(422, f"Duplicate batch key: {spec.key}")
             keys[spec.key] = i
-    links = []
-    parents = TopologicalSorter()
-    blockers = TopologicalSorter()
+    links: list[tuple[int, RelationType, str, str | None]] = []
+    parents: TopologicalSorter[int] = TopologicalSorter()
+    blockers: TopologicalSorter[int] = TopologicalSorter()
+    relation_kinds: tuple[RelationType, ...] = ("blocked_by", "relates_to")
     for i, spec in enumerate(body):
         parents.add(i)
         if spec.parent in keys:
             parents.add(i, keys[spec.parent])
-        for kind in ("blocked_by", "relates_to"):
+        for kind in relation_kinds:
             for target in getattr(spec, kind):
                 links.append((i, kind, target, None))
                 if kind == "blocked_by" and target in keys:
@@ -656,7 +659,7 @@ def create_linked_items(
     except CycleError as exc:
         raise HTTPException(422, "Cycle in parent or blocked_by references.") from exc
 
-    created = {}
+    created: dict[int, dict] = {}
     with db_module.transaction(conn):
         # Resolve external refs before allocating sequence numbers. A typo must
         # never accidentally select a new ticket or bypass a project scope.

@@ -932,7 +932,8 @@ def propose_guardrail(
             _require_unlocked(item, user)
 
         text = reason = review_by = None
-        scope_kind, label_ids = "project", []
+        scope_kind = "project"
+        label_ids: list[int] = []
         if kind == "lift":
             reason = (body.reason or "").strip()
             if not reason or len(reason) > models.GUARDRAIL_MAX_CHARS:

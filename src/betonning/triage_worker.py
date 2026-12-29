@@ -807,7 +807,8 @@ def _feedback_request_authorized(
     author = users_repo.get(conn, comment["author_id"])
     triage_user = users_repo.get(conn, triage_user_id)
     return (
-        credential_policy.valid(author)
+        author is not None
+        and credential_policy.valid(author)
         and author["kind"] == "human"
         and feedback.can_read(author, project_key)
         and "write" in credential_policy.scopes(author)
@@ -841,9 +842,10 @@ def _apply_feedback_reply(
             and result.comment.strip()
             and not comments_repo.open_questions_for_item(conn, item["id"])
         ):
+            handle = users_repo.handle_of(conn, comment["author_id"])
             triage_mod.post_triage_comment(
                 conn, item, result.comment, triage_user_id,
-                addressed_to=[users_repo.handle_of(conn, comment["author_id"])],
+                addressed_to=[handle] if handle is not None else [],
                 observe_execution=False,
             )
         events_repo._touch(conn, "comments", "evaluated_at", comment["id"])

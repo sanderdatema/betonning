@@ -166,7 +166,7 @@ async def submit_feedback(
     approval."""
     from .mcp_session_updates import feedback_session_id
 
-    body = {"category": category, "title": title, "description": description,
+    body: dict[str, str | list[str] | bool] = {"category": category, "title": title, "description": description,
             "session_id": feedback_session_id.get() or str(uuid4())}
     body.update({k: v for k, v in {"suggestion": suggestion, "tool": tool,
         "source_project": source_project, "existing_ref": existing_ref,
@@ -218,7 +218,7 @@ async def set_memory(
     path = f"{base}/{quote(slug, safe='')}"
     async with _client(_resolve_key(ctx)) as client:
         existing = await client.get(path)
-        fields = {"title": title, "body_md": body_md}
+        fields: dict[str, str | None] = {"title": title, "body_md": body_md}
         if existing.status_code == 200:
             previous = existing.json()
             if not isinstance(previous, dict) or previous.get("slug") != slug:
@@ -579,7 +579,7 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
                     c.get("author") != "triage" for c in item.get("comments") or []
                 )
             )
-        payload = {"body_md": body_md}
+        payload: dict[str, str | int] = {"body_md": body_md}
         if reviewed_comment_id is not None:
             payload["reviewed_comment_id"] = reviewed_comment_id
         comment = await _call(
@@ -949,7 +949,7 @@ async def get_work_queue(
     """Lees werkvolgorde en stopvoorwaarden. Kies detail voor een revisie. Pas added, changed,
     removed en order toe op de vorige ready-lijst. Vervang bij full de hele selectie.
     parallel_possible betreft alleen harde afhankelijkheden."""
-    params = {"limit": limit}
+    params: dict[str, int | str] = {"limit": limit}
     if detail is not None:
         params["detail"] = detail
     if previous_revision is not None:
@@ -964,7 +964,7 @@ async def get_next_item(
 ) -> dict:
     """Lees één kandidaat. Controleer actualiteit, toewijzing, regels en discussie vóór starten.
     Stop bij null of menselijke overdracht."""
-    params = {"next_only": True}
+    params: dict[str, bool | str] = {"next_only": True}
     if detail is not None:
         params["detail"] = detail
     async with _client(_resolve_key(ctx)) as client:
@@ -1304,7 +1304,7 @@ async def list_evaluations(
     offset: int = 0, ctx: Context | None = None,
 ) -> dict:
     """Read ticket findings and decision history. Follow next_offset to the end."""
-    params = {"offset": offset}
+    params: dict[str, int | str] = {"offset": offset}
     if status:
         params["status"] = status
     async with _client(_resolve_key(ctx)) as client:
@@ -1317,7 +1317,7 @@ async def resume_project(
 ) -> dict:
     """Read current recovery points, checks, scope and next action for a project or work package.
     Verify discrepancies before continuing. This does not start work."""
-    params = {"limit": limit}
+    params: dict[str, int | str] = {"limit": limit}
     if package_id is not None:
         params["package_id"] = package_id
     if since_revision:
@@ -1385,7 +1385,7 @@ async def get_coordination(
     ctx: Context | None = None,
 ) -> dict:
     """Read ownership and overlaps. Optional candidate paths and interface version preview a change."""
-    params = {}
+    params: dict[str, str | list[str]] = {}
     if files is not None:
         params["files"] = files
     if interface_version is not None:

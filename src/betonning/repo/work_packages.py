@@ -63,7 +63,9 @@ def approve(
         (project["id"], goal, json.dumps(selection), json.dumps([f"{key}-{seq}" for seq in excluded]),
          json.dumps(exclusions), json.dumps(stop_conditions), valid_until.astimezone(timezone.utc).isoformat(), actor_id),
     )
-    return cursor.lastrowid
+    package_id = cursor.lastrowid
+    assert package_id is not None
+    return package_id
 
 
 def _action(status, row, signal, pauses, *, user, can_work, links):

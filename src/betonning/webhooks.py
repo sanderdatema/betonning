@@ -1483,6 +1483,7 @@ def instruction_context(
     if item_row is not None:
         access_level = access.effective_level(conn, item_row["project_id"], user)
         allowed_projects = credential_policy.projects(user)
+        assert slim_item is not None
         if ("read" not in credential_policy.scopes(user)
                 or (allowed_projects is not None and slim_item["project"] not in allowed_projects)):
             access_level = "none"

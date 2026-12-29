@@ -24,7 +24,7 @@ QueueDetail = Literal["compact", "execution", "full"]
 # from another server process safely fall back to a fresh authorized snapshot.
 _REVISION_NAMESPACE = uuid4().hex
 _REVISION_LIMIT = 256
-_revisions = OrderedDict()
+_revisions: OrderedDict[str, tuple[tuple, dict[str, str]]] = OrderedDict()
 _revisions_lock = Lock()
 
 
@@ -41,8 +41,8 @@ def _revisioned(result, scope, previous_revision, *, next_only):
     order = list(fingerprints)
     revision = _fingerprint([_REVISION_NAMESPACE, scope, metadata, fingerprints, order])
     with _revisions_lock:
-        prior = _revisions.get(previous_revision)
-        if prior is not None and prior[0] == scope:
+        prior = _revisions.get(previous_revision) if previous_revision is not None else None
+        if previous_revision is not None and prior is not None and prior[0] == scope:
             _revisions.move_to_end(previous_revision)
         else:
             prior = None
@@ -94,7 +94,7 @@ def _cycles(graph, limit):
 def _ordered(ready, advice):
     """Respect preferences between eligible peers. Break soft ties and loops by priority."""
     following = defaultdict(list)
-    degrees = Counter()
+    degrees: Counter[str] = Counter()
     for ref in ready:
         for earlier in advice.get(ref, ()):
             if earlier in ready:
@@ -103,7 +103,7 @@ def _ordered(ready, advice):
     ranked = sorted((PRIORITIES.index(row["priority"]), row["seq"], ref)
                     for ref, row in ready.items())
     available = [entry for entry in ranked if not degrees[entry[2]]]
-    emitted = set()
+    emitted: set[str] = set()
     fallback = iter(ranked)
     while len(emitted) < len(ready):
         if available:
@@ -209,7 +209,7 @@ def eligibility(row, *, can_work, visible, signal, pauses, links):
 
 def visible_blockers(deps, allowed):
     shown = [r for r in deps if allowed is None or r.rsplit("-", 1)[0] in allowed]
-    entry = {"waiting_for": shown}
+    entry: dict[str, list[str] | bool] = {"waiting_for": shown}
     if len(shown) < len(deps):
         entry["restricted_blocker"] = True
     return entry
@@ -231,7 +231,7 @@ def work_queue(
     signals, pauses_by_item, links = work_inputs(conn, pid, rows)
     ready, graph, advice = {}, {}, {}
     blocked, waiting, paused = [], [], []
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for row in rows:
         ref = f"{key}-{row['seq']}"
         signal = signals[row["id"]]

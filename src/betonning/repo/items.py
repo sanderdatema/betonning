@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypeGuard, TypedDict
 from collections.abc import Callable
 
 from . import access
@@ -24,7 +24,7 @@ from ..mentions import parse as parse_mentions
 from ..models import PRIORITIES, WORKLOADS  # noqa: F401 — BETON-327: één bron
 
 
-def is_task(row: sqlite3.Row | None) -> bool:
+def is_task(row: sqlite3.Row | None) -> TypeGuard[sqlite3.Row]:
     return row is not None and row["item_type"] == "task"
 
 

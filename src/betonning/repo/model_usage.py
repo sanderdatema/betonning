@@ -11,7 +11,7 @@ from . import model_classes
 _METRICS = ('active_seconds', 'input_tokens', 'output_tokens', 'cost_usd', 'tool_calls', 'retries', 'escalations')
 
 
-def advice_for(conn: sqlite3.Connection, item_id: int, handle: str) -> dict:
+def advice_for(conn: sqlite3.Connection, item_id: int, handle: str | None) -> dict:
     cls = model_classes.class_of_item(conn, item_id)
     return {'class': cls, 'model': model_classes.model_for(conn, handle, cls), 'effort': None}
 
@@ -38,10 +38,10 @@ def _same_known(left, right):
 
 def _totals(reports):
     """Combine nonoverlapping reported measurements and mark incomplete totals."""
-    values = {key: [] for key in _METRICS}
+    values: dict[str, list[int | float]] = {key: [] for key in _METRICS}
     complete = {key: bool(reports) for key in _METRICS}
     for report in reports:
-        branches = {}
+        branches: dict[str | None, list[dict]] = {}
         for child in (report or {}).get('delegated_runs') or []:
             branches.setdefault(child.get('parent_id'), []).append(child)
 
@@ -117,7 +117,7 @@ def _attributed_outcomes(conn, item_id, user):
     if user['kind'] != 'human':
         query += ' AND r.user_id=?'
         params.append(user['id'])
-    results = {}
+    results: dict[int, list[dict]] = {}
     for row in conn.execute(query + ' ORDER BY e.id', params):
         results.setdefault(row['run_id'], []).append(
             _signal(row, row['kind'], row['rationale'], 'human_attributed') | {

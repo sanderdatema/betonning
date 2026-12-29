@@ -141,7 +141,7 @@ def _target_seq(target: str, project_key: str) -> int | None:
 
 
 def _declared_targets(draft: dict) -> list[tuple[str, str, str | None]]:
-    targets = [(target, "blocked_by", None) for target in draft["blocked_by"]]
+    targets: list[tuple[str, str, str | None]] = [(target, "blocked_by", None) for target in draft["blocked_by"]]
     targets.extend((link["target"], "prefer_after", link["reason"]) for link in draft["prefer_after"])
     targets.extend((target, "relates_to", None) for target in draft["relates_to"])
     if draft["parent"]:
@@ -267,13 +267,13 @@ def preview(conn: sqlite3.Connection, project: sqlite3.Row, drafts: list[dict], 
     key = project["key"]
     subjects = [_draft_subject(index, draft) for index, draft in enumerate(drafts)]
     batch_keys = {draft["key"]: index for index, draft in enumerate(drafts) if draft["key"]}
-    links = {}
+    links: dict[tuple[int, tuple[str, int | str]], tuple[str, str | None]] = {}
     symmetric_links = []
     target_seqs = set()
     for index, draft in enumerate(drafts):
         for target, relation, reason in _declared_targets(draft):
             if target in batch_keys:
-                target_identity = ("index", batch_keys[target])
+                target_identity: tuple[str, int | str] = ("index", batch_keys[target])
             else:
                 seq = _target_seq(target, key)
                 if seq is None:
@@ -283,8 +283,8 @@ def preview(conn: sqlite3.Connection, project: sqlite3.Row, drafts: list[dict], 
             links.setdefault((index, target_identity), (relation, reason))
             if relation == "relates_to" and target in batch_keys:
                 symmetric_links.append(((batch_keys[target], ("index", index)), (relation, reason)))
-    for pair, relation in symmetric_links:
-        links.setdefault(pair, relation)
+    for pair, link in symmetric_links:
+        links.setdefault(pair, link)
     excluded_seqs = {seq for ref in excluded if (seq := _target_seq(ref, key)) is not None}
     history, history_truncated = _history(conn, project, target_seqs, excluded_seqs)
 

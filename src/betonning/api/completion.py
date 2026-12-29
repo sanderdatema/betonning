@@ -86,10 +86,10 @@ def complete_work(
             ):
                 previous = latest
         if previous is not None:
-            note = comments.get(conn, previous["comment_id"]) if previous["comment_id"] else None
+            stored_note = comments.get(conn, previous["comment_id"]) if previous["comment_id"] else None
             return {
                 "item": current,
-                "comment": comments.serialize(conn, note) if note is not None else None,
+                "comment": comments.serialize(conn, stored_note) if stored_note is not None else None,
                 "completion": completion.serialize(previous),
             }
 

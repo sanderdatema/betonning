@@ -137,7 +137,7 @@ def recalled_pages(bank, query, budget):
     if result is None:
         return {}
     chunks = result.get("chunks") or {}
-    matches = {}
+    matches: dict[str, str] = {}
     for item in result["results"]:
         identifier = item.get("document_id")
         if identifier:

@@ -296,7 +296,7 @@ def context_budget() -> int:
         return DEFAULT_CONTEXT_BUDGET
 
 
-def _render_page(page: sqlite3.Row, scope: str, stale: bool) -> str:
+def _render_page(page: sqlite3.Row | dict, scope: str, stale: bool) -> str:
     kind = page["source_kind"]
     author = page["source_author_id"]
     status = outbound("wiki.protected_source" if page["protected"] else "wiki.ordinary_source")
@@ -397,7 +397,7 @@ def _hindsight_context(conn, project_id, budget, ticket_context, query) -> str:
     scopes = [None] if project_id is None else [None, project_id]
     hits = {scope: hindsight.recalled_pages(hindsight.bank_id(scope), query, budget)
             for scope in scopes}
-    sections = []
+    sections: list[str] = []
     used = 0
 
     def append(block):

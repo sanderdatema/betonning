@@ -33,7 +33,7 @@ def overlaps(conn, item, files, interface_version):
         WHERE i.project_id=? AND i.id<>? AND i.archived_at IS NULL
         ORDER BY i.seq""", (item["project_id"], item["id"]))
     wanted = set(files)
-    result = []
+    result: list[dict] = []
     for row in rows:
         shared = sorted(wanted.intersection(json.loads(row["files_json"])))
         interface_match = bool(interface_version and interface_version == row["interface_version"])

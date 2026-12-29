@@ -91,8 +91,10 @@ def _create(conn, project, backlog, user, report):
     for name in ("agent-feedback", CATEGORY_LABEL[report.category]):
         label = labels.get_by_name(conn, project["id"], name)
         if label is None:
-            label = labels.create(conn, project_id=project["id"], name=name)
-        labels.add_to_item(conn, item["id"], label["id"])
+            label_id = labels.create(conn, project_id=project["id"], name=name)["id"]
+        else:
+            label_id = label["id"]
+        labels.add_to_item(conn, item["id"], label_id)
     events.record(conn, type="item.created", item_id=item["id"], actor_id=user["id"],
                   payload={"ref": f"{project['key']}-{item['seq']}", "title": item["title"]},
                   observe_execution=False)
@@ -216,7 +218,7 @@ def _list_feedback(conn, destination, limit, offset, *, peer):
 
 def _cause_groups(conn, project_id, findings):
     """Only explicit duplicate relations establish a shared cause."""
-    neighbors = {finding_id: [] for finding_id in findings}
+    neighbors: dict[int, list[int]] = {finding_id: [] for finding_id in findings}
     duplicates = set()
     for source, target in conn.execute(
         """SELECT r.item_id, r.related_item_id FROM relations r

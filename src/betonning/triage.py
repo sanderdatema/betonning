@@ -542,9 +542,10 @@ def apply_comment_eval(
     if not items_repo.is_task(item):
         return
     with db_module.transaction(conn):
-        item = items_repo.get(conn, item["id"])
-        if not items_repo.is_task(item):
+        current_item = items_repo.get(conn, item["id"])
+        if not items_repo.is_task(current_item):
             return
+        item = current_item
         if feedback.pending(conn, item["id"]):
             return
         # BETON-282: een reactie op één specifieke comment is gericht aan de
@@ -1282,9 +1283,10 @@ def apply_triage(
     if not items_repo.is_task(item):
         return
     with db_module.transaction(conn):
-        item = items_repo.get(conn, item["id"])
-        if not items_repo.is_task(item):
+        current_item = items_repo.get(conn, item["id"])
+        if not items_repo.is_task(current_item):
             return
+        item = current_item
         project_id = item["project_id"]
         if feedback.pending(conn, item["id"]):
             return

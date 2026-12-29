@@ -27,7 +27,7 @@
 
 Initial public source release.
 
-- Hegemone branding, GPL-3.0-only licensing and explicit Claude Code/Codex credits.
+- GPL-3.0-only licensing and explicit Claude Code/Codex credits.
 - First-administrator setup with a dedicated token and resumable onboarding.
 - Six default project columns and canonical routine/standaard/complex work classes.
 - Versioned installation settings, write-only encrypted provider keys and controlled

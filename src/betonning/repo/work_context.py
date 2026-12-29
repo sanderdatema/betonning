@@ -85,7 +85,7 @@ def _stop_conditions(
     conn: sqlite3.Connection, item: sqlite3.Row, detail: dict, user: sqlite3.Row,
     state: sqlite3.Row | None, allowed: frozenset[str] | None, parent_plan: dict | None,
 ) -> list[dict]:
-    causes = []
+    causes: list[dict] = []
     for field in ("project_archived_at", "archived_at", "locked_at", "human_test_pending",
                   "deferred_until", "has_open_question"):
         if detail[field]:

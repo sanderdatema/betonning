@@ -46,6 +46,8 @@ def for_item(conn: sqlite3.Connection, item: sqlite3.Row) -> dict:
     content = _latest(created, event["content"], revision)
     human = _latest(comment["human_comment"], comment["human_answer"], event["human"])
     activity = _latest(item["updated_at"], created, comment["activity"], comment["answer_activity"], event["activity"])
+    last_review_activity = _latest(content, human)
+    assert last_review_activity is not None
     now = datetime.now(timezone.utc)
     return {
         "created_at": created,
@@ -53,5 +55,5 @@ def for_item(conn: sqlite3.Connection, item: sqlite3.Row) -> dict:
         "last_activity_at": activity,
         "last_content_change_at": content,
         "last_human_interaction_at": human,
-        "review_recommended": (now - _time(_latest(content, human))).days >= 14,
+        "review_recommended": (now - _time(last_review_activity)).days >= 14,
     }

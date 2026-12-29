@@ -307,7 +307,7 @@ def _delivery_rules(
     *, draft_labels: tuple[str, ...] | None = None, limit: int = -1,
 ) -> list[dict]:
     scope_sql = _scope_matches("?")
-    scope_value = item_id
+    scope_value: int | str | None = item_id
     if draft_labels is not None:
         scope_sql = """(i.guardrail_scope_kind = 'project'
             OR (i.guardrail_scope_kind = 'labels' AND EXISTS (

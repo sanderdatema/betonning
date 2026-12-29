@@ -190,7 +190,7 @@ def observations_for_commit(conn: sqlite3.Connection, item_id: int, commit: str)
            ORDER BY ri.rollout_id DESC""", (item_id,),
     )
     targets = set()
-    observations = {}
+    observations: dict[str, dict] = {}
     for row in rows:
         env = json.loads(row["environment"])
         key = env["name"].casefold()

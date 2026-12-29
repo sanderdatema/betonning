@@ -118,8 +118,8 @@ def _evidence(conn, row, item, progress):
     recovery = _recovery_point(conn, item_id, latest, rollout)
     checks = [
         {**check, "recorded_at": latest["created_at"]}
-        for check in (latest or {}).get("checks", []) if check["outcome"] != "passed"
-    ]
+        for check in latest.get("checks", []) if check["outcome"] != "passed"
+    ] if latest is not None else []
     human_checks = []
     for question in comments.open_questions_for_item(conn, item_id):
         recipient = question_assign.resolve_human_addressee(conn, item, question["body_md"])

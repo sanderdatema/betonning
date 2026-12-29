@@ -99,7 +99,7 @@ def list_findings(conn, ref, user, *, status, limit, offset):
         params.append(status)
     page = conn.execute(query + " ORDER BY f.id DESC LIMIT ? OFFSET ?", (*params, limit + 1, offset)).fetchall()
     findings = page[:limit]
-    decisions = {finding["id"]: [] for finding in findings}
+    decisions: dict[int, list[dict]] = {finding["id"]: [] for finding in findings}
     if findings:
         placeholders = ", ".join("?" for finding in findings)
         for row in conn.execute(
@@ -242,7 +242,7 @@ def decide(conn, ref, finding_id, user, *, decision, reason, followup_ref):
             target = _link_target(conn, item, followup_ref, user, retry=is_resolved)
         if (
             previous is not None and previous["decision"] == decision and previous["reason"] == reason
-            and (decision != "linked" or previous["followup_item_id"] == target["id"])
+            and (target is None or previous["followup_item_id"] == target["id"])
             and (decision != "open" or previous["decided_by"] == user["id"])
         ):
             return _saved(conn, item, finding, user)
