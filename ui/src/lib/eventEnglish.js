@@ -34,7 +34,7 @@ export function describeEventEnglish(event) {
     case 'item.locked': return p.reason === 'comment_limit' ? 'locked the ticket — too many comments' : 'locked the ticket (emergency stop)';
     case 'item.unlocked': return p.headroom ? `unlocked the ticket — room for ${p.headroom} comments` : 'unlocked the ticket';
     case 'item.guardrail_proposed': return p.guardrail?.proposal === 'lift' ? 'proposed lifting the guardrail' : 'proposed a guardrail';
-    case 'wiki.compiled': return p.skipped || !Array.isArray(p.pages) || !p.pages.length ? 'wiki compilation skipped' : `wiki updated: ${p.pages.join(', ')}`;
+    case 'wiki.compiled': return p.skipped || !Array.isArray(p.pages) || !p.pages.length ? 'historical wiki compilation skipped' : `historical wiki update: ${p.pages.join(', ')}`;
     case 'relation.created': return `relation added: ${p.type} ${p.target}`;
     case 'relation.deleted': return `relation removed: ${p.type} ${p.target}`;
     default: return event.type;

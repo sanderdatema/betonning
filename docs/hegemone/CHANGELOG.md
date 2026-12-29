@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Store knowledge and revisions in SQLite and use local, scoped source recall.
+- Prepare installations that used the retired external knowledge service with
+  the [versioned transfer procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation)
+  before upgrading.
+
 ## 0.2.0 — 2026-12-29
 
 - Bundle Betonning, Hindsight with PostgreSQL and its dashboard, and a local

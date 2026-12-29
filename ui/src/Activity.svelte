@@ -30,8 +30,7 @@
   // is bewust niet de Drawer-tijdlijn (die verbergt comments, ze staan al in
   // het gesprek van het ticket) maar een projectbrede activiteitenlog.
   const TYPE_OPTIONS = $derived([
-    // BETON-463: standaard zonder interne bot-events (wiki.compiled);
-    // "Alle types" toont ze wel.
+    // Eerder opgeslagen bot-events blijven zichtbaar onder "Alle types".
     { value: DEFAULT_TYPE, label: $t("activity.default") },
     { value: "", label: $t("activity.allTypes") },
     { value: "item.created", label: $t("activity.type.item.created") },

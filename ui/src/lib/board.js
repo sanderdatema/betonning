@@ -649,8 +649,8 @@ export function describeEvent(event, locale = "nl") {
     // BETON-463: interne bot-event; zonder deze case stond het rauwe type in de feed.
     case "wiki.compiled": {
       const pages = Array.isArray(p.pages) ? p.pages : [];
-      if (p.skipped || !pages.length) return "wiki-compilatie overgeslagen";
-      return `wiki bijgewerkt: ${pages.join(", ")}`;
+      if (p.skipped || !pages.length) return "historische wiki-compilatie overgeslagen";
+      return `historische wiki-update: ${pages.join(", ")}`;
     }
     case "comment.created":
       return "reageerde";

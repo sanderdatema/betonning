@@ -23,7 +23,7 @@ def isolate(monkeypatch):
             "EMBED_API_KEY",
             "EMBED_MODEL",
             "TRIAGE_ENABLED",
-            "WIKI_COMPILE_ENABLED",
+            "KNOWLEDGE_TICKET_REUSE",
         ]:
             monkeypatch.delenv(prefix + suffix, raising=False)
     monkeypatch.setenv(

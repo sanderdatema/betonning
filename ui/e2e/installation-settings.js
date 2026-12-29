@@ -50,6 +50,7 @@ export default async function installationSettings(page, base = 'http://127.0.0.
   await page.getByRole('button',{name:'More actions',exact:true}).click();
   await page.getByRole('menuitem',{name:'Installation settings',exact:true}).click();
   await page.locator('.installation-settings').getByRole('heading',{name:'Installation settings',exact:true}).waitFor();
+  await page.getByRole('checkbox',{name:'Include completed tickets in local knowledge recall',exact:true}).waitFor();
   const group=page.getByRole('group',{name:'Language model provider',exact:true});
   if(testCalls) throw new Error('Test startte automatisch');
   // A saved provider must be testable while disabled.
@@ -87,12 +88,13 @@ export default async function installationSettings(page, base = 'http://127.0.0.
   await page.getByRole('button',{name:'Discard and reload',exact:true}).click();
   await page.screenshot({animations:'disabled',path:'/tmp/hegemone-installation-settings-light.png'});
   await page.getByRole('button',{name:'Back',exact:true}).click();
-  await page.getByRole('button',{name:'Account (@operator)',exact:true}).click();
+  await page.getByRole('button',{name:/^Account \(@operator\)/}).click();
   await page.getByRole('menuitem',{name:/Nederlands/}).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Meer acties',exact:true}).click();
   await page.getByRole('menuitem',{name:'Installatie-instellingen',exact:true}).click();
   await page.locator('.installation-settings').getByRole('heading',{name:'Installatie-instellingen',exact:true}).waitFor();
+  await page.getByRole('checkbox',{name:'Afgeronde tickets lokaal als kennisbron gebruiken',exact:true}).waitFor();
   await page.getByRole('group',{name:'Taalmodelprovider',exact:true}).getByText('Uitgeschakeld',{exact:true}).waitFor();
   const dutch=page.getByRole('group',{name:'Taalmodelprovider',exact:true});
   await dutch.getByLabel('Opgeslagen key verwijderen',{exact:true}).check();

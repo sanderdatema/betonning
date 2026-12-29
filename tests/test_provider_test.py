@@ -13,7 +13,7 @@ KEY = 'synthetic-key-must-never-be-returned'
 def isolated_config(monkeypatch):
     monkeypatch.setattr(server,'load_dotenv',lambda:None)
     for prefix in ['HEGEMONE_','BETONNING_']:
-        for suffix in ['LLM_BASE_URL','LLM_API_KEY','LLM_MODEL','LLM_ENABLED','LLM_TIMEOUT','LLM_MAX_OUTPUT_TOKENS','LLM_TOKEN_LIMIT_FIELD','EMBED_BASE_URL','EMBED_API_KEY','EMBED_MODEL','EMBED_ENABLED','TRIAGE_ENABLED','WIKI_COMPILE_ENABLED']:
+        for suffix in ['LLM_BASE_URL','LLM_API_KEY','LLM_MODEL','LLM_ENABLED','LLM_TIMEOUT','LLM_MAX_OUTPUT_TOKENS','LLM_TOKEN_LIMIT_FIELD','EMBED_BASE_URL','EMBED_API_KEY','EMBED_MODEL','EMBED_ENABLED','TRIAGE_ENABLED','KNOWLEDGE_TICKET_REUSE']:
             monkeypatch.delenv(prefix+suffix,raising=False)
     monkeypatch.setenv('HEGEMONE_SETTINGS_SECRET','synthetic-provider-test-encryption-00000000000000')
 

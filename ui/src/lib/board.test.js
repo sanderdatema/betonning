@@ -1281,8 +1281,8 @@ describe("milestone-sortering (BETON-446)", () => {
 
 describe("describeEvent wiki.compiled (BETON-463)", () => {
   it("noemt de pagina's, of dat het overgeslagen is", () => {
-    expect(describeEvent({ type: "wiki.compiled", payload: { pages: ["sessies"] } })).toBe("wiki bijgewerkt: sessies");
-    expect(describeEvent({ type: "wiki.compiled", payload: { skipped: true, pages: [] } })).toBe("wiki-compilatie overgeslagen");
+    expect(describeEvent({ type: "wiki.compiled", payload: { pages: ["sessies"] } })).toBe("historische wiki-update: sessies");
+    expect(describeEvent({ type: "wiki.compiled", payload: { skipped: true, pages: [] } })).toBe("historische wiki-compilatie overgeslagen");
   });
 });
 

@@ -17,7 +17,7 @@ KEY = 'synthetic-runtime-provider-key'
 def clean_config(monkeypatch):
     monkeypatch.setattr(server, 'load_dotenv', lambda: None)
     for prefix in ['HEGEMONE_', 'BETONNING_']:
-        for suffix in ['LLM_BASE_URL','LLM_API_KEY','LLM_MODEL','LLM_ENABLED','LLM_TIMEOUT','EMBED_BASE_URL','EMBED_API_KEY','EMBED_MODEL','EMBED_ENABLED','EMBED_TIMEOUT','AI_LANGUAGE','PUBLIC_URL','TRIAGE_ENABLED','WIKI_COMPILE_ENABLED']:
+        for suffix in ['LLM_BASE_URL','LLM_API_KEY','LLM_MODEL','LLM_ENABLED','LLM_TIMEOUT','EMBED_BASE_URL','EMBED_API_KEY','EMBED_MODEL','EMBED_ENABLED','EMBED_TIMEOUT','AI_LANGUAGE','PUBLIC_URL','TRIAGE_ENABLED','KNOWLEDGE_TICKET_REUSE']:
             monkeypatch.delenv(prefix + suffix, raising=False)
     monkeypatch.setenv('HEGEMONE_SETTINGS_SECRET', 'synthetic-runtime-encryption-key-0000000000000')
 
