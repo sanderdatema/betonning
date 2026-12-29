@@ -333,6 +333,9 @@ async def measure(base, key, suite, warm, encoding, emit, *, lexical_retry=False
                             if ref.startswith(project + "-") and ref not in refs:
                                 await call("get_item", ref=ref)
                                 refs.add(ref)
+                    elif lexical_retry and question.get("retry_recall"):
+                        await call("load_memory", project=project, query=question["prompt"])
+                        await call("load_memory", project=project, query=question["retry_recall"])
                     else:
                         await call("load_memory", project=project, query=question["prompt"])
                         found = await call("list_items", project=project, query=question["search"], limit=5)
@@ -413,7 +416,7 @@ def main():
     parser.add_argument("--work-context", action="store_true",
                         help="Measure the one-call local start and unchanged resume against the same fixtures")
     parser.add_argument("--lexical-retry", action="store_true",
-                        help="Measure the optional shorter ticket search after an empty result")
+                        help="Measure the optional lexical follow-ups for translated queries")
     parser.add_argument("--question", action="append", metavar="ID",
                         help="Measure only the given question ID (repeatable)")
     parser.add_argument("--output", type=Path, required=True, help="New JSONL output outside the checkout")

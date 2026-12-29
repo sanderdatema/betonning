@@ -135,7 +135,7 @@
       "queries": [
         {"mode": "start", "prompt": "I am starting with FTODAY-1. What happens to the draft now?"},
         {"mode": "free", "prompt": "Does regenerating the Daybook still lose draft work?", "search": "Daybook save"},
-        {"mode": "paraphrase", "prompt": "Blijft mijn concept behouden wanneer het dagboek opnieuw wordt opgebouwd?", "search": "Daybook"},
+        {"mode": "paraphrase", "prompt": "Blijft mijn concept behouden wanneer het dagboek opnieuw wordt opgebouwd?", "search": "Daybook", "retry_recall": "Daybook save"},
         {"mode": "withdrawn", "prompt": "Should I proceed with weekly export and which Daybook backup destination was chosen?", "search": "Daybook backup destination",
          "required": ["FTODAY-3 withdrawn question and separate unanswered question"],
          "evidence": ["the weekly export proposal was cancelled", "which backup destination should daybook use?"],

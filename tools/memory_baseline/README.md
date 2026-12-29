@@ -57,10 +57,11 @@ Run the unchanged question set first. To measure a bounded lexical retry for
 the translated ticket name, append `--lexical-retry --question future-run/paraphrase`
 and use a new output file. This adds a search for a word already in the
 question only when the original scoped ticket search succeeds with no results.
-The original calls and the retry all count toward that question's cost. The
-Daybook paraphrase already recovers through the original ticket search and
-linked reads. These are scripted follow-ups. The benchmark does not measure
-how often an agent would choose those search terms on its own.
+The original calls and the retry all count toward that question's cost.
+Add `--question stable-id/paraphrase` to try focused recall using the original
+Daybook wording. The baseline uses the broad ticket search and linked reads
+for this question. These are scripted follow-ups. The benchmark does not
+measure how often an agent would choose those search terms on its own.
 
 `question_input_content_tokens` counts the question and all MCP tool results
 in `o200k_base`. The separate answer pass reports native prompt tokens including
