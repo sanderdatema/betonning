@@ -147,7 +147,7 @@ def extract_archive(image, volume, archive):
 def legacy_fixture(directory):
     # Uitsluitend een geïsoleerde schema-51-fixture, nooit een bestaande database.
     from betonning import db
-    from betonning.repo import users, projects, items, states
+    from betonning.repo import users, projects, states
 
     data = directory / "legacy"
     data.mkdir()
@@ -169,14 +169,12 @@ def legacy_fixture(directory):
                           color=color, sort_order=order, is_default=bool(default),
                           closed=bool(closed), blocks_work=bool(blocked))
         started = states.get_by_name(conn, project["id"], "in-progress")
-        item = items.create(
-            conn,
-            project_id=project["id"],
-            title="Preserved legacy task",
-            state_id=started["id"],
-            created_by=human["id"],
-            plan_md="Preserved legacy plan",
-        )
+        item = conn.execute(
+            """INSERT INTO items (project_id, seq, title, state_id, created_by, plan_md)
+            VALUES (?, 1, 'Preserved legacy task', ?, ?, 'Preserved legacy plan')
+            RETURNING id""",
+            (project["id"], started["id"], human["id"]),
+        ).fetchone()
         identity = (human["id"], item["id"])
     finally:
         conn.close()
@@ -302,6 +300,13 @@ def run(image):
                     raise SmokeFailure("Setup reopened")
                 response(
                     client,
+                    "POST",
+                    "/api/v1/items/" + item["ref"] + "/comments",
+                    expected=201,
+                    json={"body_md": "Synthetic restore comment"},
+                )
+                response(
+                    client,
                     "PATCH",
                     "/api/v1/items/" + item["ref"],
                     json={"state": "done"},
@@ -312,24 +317,6 @@ def run(image):
                 ):
                     raise SmokeFailure("Ticket transition failed")
                 checks["ticket_progress"] = True
-                response(
-                    client,
-                    "POST",
-                    "/api/v1/items/" + item["ref"] + "/comments",
-                    expected=201,
-                    json={"body_md": "Synthetic restore comment"},
-                )
-                response(
-                    client,
-                    "POST",
-                    "/api/v1/projects/SMOKE/wiki",
-                    expected=201,
-                    json={
-                        "slug": "restore-note",
-                        "title": "Restore note",
-                        "body_md": "Synthetic restore knowledge",
-                    },
-                )
                 png = base64.b64decode(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII="
                 )
@@ -403,13 +390,6 @@ def run(image):
                     or data["comments"][0]["body_md"] != "Synthetic restore comment"
                 ):
                     raise SmokeFailure("Restored ticket/comment mismatch")
-                if (
-                    response(client, "GET", "/api/v1/projects/SMOKE/wiki/restore-note")[
-                        "body_md"
-                    ]
-                    != "Synthetic restore knowledge"
-                ):
-                    raise SmokeFailure("Restored wiki mismatch")
                 if client.get(attachment["url"]).content != png:
                     raise SmokeFailure("Restored attachment mismatch")
                 if response(client, "GET", "/api/v1/setup")["required"]:

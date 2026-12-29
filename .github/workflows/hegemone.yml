@@ -11,7 +11,7 @@ permissions:
 jobs:
   application:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -60,3 +60,12 @@ jobs:
         run: docker build -t hegemone:ci .
       - name: Verify container setup, MCP, persistence, restore and upgrade
         run: uv run python tools/smoke_container.py --image hegemone:ci
+      - name: Verify the full Compose stack with local memory
+        run: |
+          # The published images and model caches need more than the standard
+          # runner's free disk. Free space from unused SDKs on this hosted runner.
+          if [ "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" -lt 30 ]; then
+            sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          fi
+          docker tag hegemone:ci hegemone:local
+          uv run python tools/smoke_compose_memory.py

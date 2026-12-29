@@ -1,4 +1,4 @@
-"""Loopback client for source documents and scoped memory retrieval."""
+"""Local client for source documents and scoped memory retrieval."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from urllib.parse import quote, urlsplit
 import httpx
 from starlette.exceptions import HTTPException
 
-from .config import env
+from .config import env, raw_env
+
+_DOCKER_URL = "http://hindsight:8888"
 
 
 class HindsightUnavailable(HTTPException):
@@ -32,15 +34,21 @@ def document_id(row, *, history: bool = False) -> str:
 
 def _request(method, bank, path="", *, payload=None, missing=False):
     base = env("HEGEMONE_HINDSIGHT_URL", "").rstrip("/")
-    location = urlsplit(base)
-    if (location.scheme not in {"http", "https"}
-            or location.hostname not in {"127.0.0.1", "::1", "localhost"}
-            or location.username or location.password or location.query or location.fragment):
-        raise HindsightUnavailable()
-    key = env("HEGEMONE_HINDSIGHT_API_KEY")
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
-        with httpx.Client(trust_env=False, timeout=httpx.Timeout(180, connect=3)) as client:
+        location = urlsplit(base)
+        loopback = (
+            location.scheme in {"http", "https"}
+            and location.hostname in {"127.0.0.1", "::1", "localhost"}
+            and not (location.username or location.password or location.query or location.fragment)
+        )
+        docker = base == _DOCKER_URL and raw_env("HEGEMONE_HINDSIGHT_ALLOW_DOCKER") == "true"
+        if not (loopback or docker):
+            raise HindsightUnavailable()
+        key = env("HEGEMONE_HINDSIGHT_API_KEY")
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        # CPU inference in Compose can take longer than the native provider.
+        timeout = 300 if docker and method == "POST" and path == "/memories" else 180
+        with httpx.Client(trust_env=False, timeout=httpx.Timeout(timeout, connect=3)) as client:
             response = client.request(method, f"{base}/v1/default/banks/{quote(bank, safe='')}{path}",
                                       json=payload, headers=headers)
         if response.status_code == 404 and missing:

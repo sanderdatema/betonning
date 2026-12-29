@@ -1,3 +1,19 @@
+# Install Betonning
+
+For a request to **install Betonning**, follow
+[Install with an AI agent](README.md#install-with-an-ai-agent). Check Docker
+and Compose, identify existing containers, volumes and port listeners, and
+preserve existing installations. Start an installed Docker Engine using
+supported local controls. If the OS requires permission, tell the human which
+step needs their input.
+
+For a fresh installation, create the private `.env` and start the documented
+Compose stack. Report the application URL and observed health and setup status
+without showing secrets. The human creates the first administrator and project
+in the browser. After setup, remove the setup token and verify that the
+application is healthy and setup is closed. Use the development rules below
+when changing source code.
+
 # Working on Betonning
 
 Betonning is a FastAPI/sqlite3 application with a Svelte UI. The Python package

@@ -1,9 +1,50 @@
 from contextlib import closing
 
+import httpx
 import pytest
 
 from betonning import db, hindsight, hindsight_sync
 from betonning.repo import wiki
+
+
+@pytest.mark.parametrize(
+    ("url", "docker", "allowed"),
+    [
+        ("http://127.0.0.1:8888", None, True),
+        ("https://[::1]:8888", None, True),
+        ("http://localhost:8888", None, True),
+        ("http://hindsight:8888", None, False),
+        ("http://hindsight:8888", "true", True),
+        ("http://hindsight:9999", "true", False),
+        ("http://hindsight:8888/prefix", "true", False),
+        ("https://hindsight:8888", "true", False),
+        ("http://hindsight.example:8888", "true", False),
+        ("http://user@hindsight:8888", "true", False),
+        ("http://hindsight:8888?query=1", "true", False),
+    ],
+)
+def test_hindsight_http_destinations(monkeypatch, url, docker, allowed):
+    monkeypatch.setenv("HEGEMONE_HINDSIGHT_URL", url)
+    if docker is None:
+        monkeypatch.delenv("HEGEMONE_HINDSIGHT_ALLOW_DOCKER", raising=False)
+    else:
+        monkeypatch.setenv("HEGEMONE_HINDSIGHT_ALLOW_DOCKER", docker)
+    real_client = httpx.Client
+
+    def respond(request):
+        assert allowed
+        assert str(request.url) == f"{url}/v1/default/banks/test/config"
+        return httpx.Response(200, json={})
+
+    def mock_client(**kwargs):
+        return real_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(hindsight.httpx, "Client", mock_client)
+    if allowed:
+        assert hindsight._request("GET", "test", "/config") == {}
+    else:
+        with pytest.raises(hindsight.HindsightUnavailable):
+            hindsight._request("GET", "test", "/config")
 
 
 def test_verify_retry_and_concurrent_edit(tmp_path, monkeypatch):
