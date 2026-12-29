@@ -48,6 +48,24 @@ def list_for_project(
     return [_serialize(row) for row in rows]
 
 
+def recall_rows(conn: sqlite3.Connection, project_id: int, item_id: int | None):
+    """Return canonical records, with current topic applicability when directed."""
+    return conn.execute(f"""
+        SELECT d.*, i.id IS NOT NULL AS applies_to_item FROM ({_WITH_SUCCESSOR}) d
+        JOIN projects p ON p.id = d.project_id
+        LEFT JOIN labels l ON l.project_id = d.project_id AND l.name = d.scope_label
+        LEFT JOIN item_labels il ON il.label_id = l.id AND il.item_id = :item_id
+        LEFT JOIN items i ON i.id = il.item_id AND i.project_id = d.project_id AND i.archived_at IS NULL
+        WHERE p.id = :project_id AND p.archived_at IS NULL
+    """, {"project_id": project_id, "item_id": item_id})
+
+
+def recall_successor(conn: sqlite3.Connection, project_id: int, decision_id: int):
+    return conn.execute(
+        _WITH_SUCCESSOR + " WHERE d.project_id = ? AND d.id = ?", (project_id, decision_id),
+    ).fetchone()
+
+
 def create(
     conn: sqlite3.Connection, project_id: int, *, kind: str, source: str, reason: str,
     scope_label: str | None, resume_condition: str | None, supersedes: int | None, actor_id: int,

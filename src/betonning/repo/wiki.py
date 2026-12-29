@@ -457,9 +457,15 @@ def _local_context(conn, project_id, budget, ticket_context, query) -> str:
                 hit.project_key or scope, False,
             )
         else:
-            anchor = f"#comment-{hit.source_id}" if hit.kind == "comment" else ""
-            block = fenced("ticket-source", f"[{hit.ref}{anchor}] · {hit.date}\n"
-                           f"## {hit.title}\n\n{hit.excerpt}")
+            anchor = f"#{hit.kind}-{hit.source_id}" if hit.kind in ("comment", "completion", "finding") else ""
+            notes = "\n".join(outbound(f"recall.{key}", value=value) for key, value in hit.notes)
+            parts: tuple[str, ...]
+            if hit.kind == "decision":
+                tag, parts = "decision-source", (notes, hit.excerpt)
+            else:
+                tag, parts = "ticket-source", (f"## {hit.title}", hit.excerpt, notes)
+            body = "\n\n".join(filter(None, parts))
+            block = fenced(tag, f"[{hit.ref}{anchor}] · {hit.date}\n{body}")
         size = len(block) + (2 if blocks else 0)
         if budget <= 0 or used + size <= budget:
             blocks.append(block)

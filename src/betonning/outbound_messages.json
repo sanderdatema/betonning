@@ -647,6 +647,150 @@
     "nl": "Onbekend commando: {verb}",
     "en": "Unknown command: {verb}"
   },
+  "recall.ticket_description": {
+    "en": "Ticket description",
+    "nl": "Ticketomschrijving"
+  },
+  "recall.ticket_state": {
+    "en": "Current ticket state · {value}",
+    "nl": "Actuele ticketstatus · {value}"
+  },
+  "recall.related_ticket": {
+    "en": "Related to {value}. The relation conveys no approval.",
+    "nl": "Gerelateerd aan {value}. De relatie geeft geen toestemming."
+  },
+  "recall.multiple_neighbors": {
+    "en": "Multiple related candidates. Compare their scope and checks before choosing.",
+    "nl": "Meerdere gerelateerde kandidaten. Vergelijk hun reikwijdte en controles voordat je kiest."
+  },
+  "recall.reopened": {
+    "en": "Reopened · event-{value}. Check what remains open.",
+    "nl": "Heropend · event-{value}. Controleer wat nog openstaat."
+  },
+  "recall.pending_test": {
+    "en": "Await the human test.",
+    "nl": "Wacht op de menselijke test."
+  },
+  "recall.required_test": {
+    "en": "A human test is required.",
+    "nl": "Een menselijke test is vereist."
+  },
+  "recall.accepted_test": {
+    "en": "Human accepted the test handoff · event-{value}",
+    "nl": "Mens accepteerde de testoverdracht · event-{value}"
+  },
+  "recall.missing_check": {
+    "en": "Current verification is unconfirmed. Verify the reported outcome before relying on it.",
+    "nl": "Actuele verificatie is onbevestigd. Controleer de gemelde uitkomst voordat je erop vertrouwt."
+  },
+  "recall.recorded_result": {
+    "en": "Recorded work result",
+    "nl": "Vastgelegd werkresultaat"
+  },
+  "recall.result_comment": {
+    "en": "Delivery note · {value}",
+    "nl": "Opleverreactie · {value}"
+  },
+  "recall.open_finding": {
+    "en": "Open evaluation finding",
+    "nl": "Open evaluatiebevinding"
+  },
+  "recall.rejected_finding": {
+    "en": "Rejected evaluation finding · {value}",
+    "nl": "Afgewezen evaluatiebevinding · {value}"
+  },
+  "recall.linked_finding": {
+    "en": "Evaluation finding with a recorded follow-up",
+    "nl": "Evaluatiebevinding met een vastgelegd vervolg"
+  },
+  "recall.historical_result": {
+    "en": "Historical work result. Recheck against the current ticket and evidence.",
+    "nl": "Historisch werkresultaat. Vergelijk met de actuele ticketstatus en het huidige bewijs."
+  },
+  "recall.check_passed": {
+    "en": "Passed check · {value}",
+    "nl": "Geslaagde controle · {value}"
+  },
+  "recall.check_failed": {
+    "en": "Failed check · {value}",
+    "nl": "Mislukte controle · {value}"
+  },
+  "recall.check_skipped": {
+    "en": "Skipped check · {value}",
+    "nl": "Overgeslagen controle · {value}"
+  },
+  "recall.more_checks": {
+    "en": "Additional recorded checks · {value}",
+    "nl": "Aanvullende vastgelegde controles · {value}"
+  },
+  "recall.handover": {
+    "en": "Current handoff",
+    "nl": "Actuele overdracht"
+  },
+  "recall.withdrawn_question": {
+    "en": "Withdrawn question · {value}",
+    "nl": "Ingetrokken vraag · {value}"
+  },
+  "recall.open_question": {
+    "en": "Open question. Await an answer.",
+    "nl": "Open vraag. Wacht op een antwoord."
+  },
+  "recall.proposed_answer": {
+    "en": "Proposed answer awaiting a decision · {value}",
+    "nl": "Voorgesteld antwoord in afwachting van een besluit · {value}"
+  },
+  "recall.human_answer": {
+    "en": "Recorded human answer · {value}",
+    "nl": "Vastgelegd menselijk antwoord · {value}"
+  },
+  "recall.recorded_answer": {
+    "en": "Recorded answer · {value}",
+    "nl": "Vastgelegd antwoord · {value}"
+  },
+  "recall.human_note": {
+    "en": "Human discussion note",
+    "nl": "Reactie van een mens"
+  },
+  "recall.discussion_note": {
+    "en": "Discussion note",
+    "nl": "Reactie in de discussie"
+  },
+  "recall.effective_decision": {
+    "en": "Current human decision in the stated scope",
+    "nl": "Actueel menselijk besluit binnen de vermelde reikwijdte"
+  },
+  "recall.historical_decision": {
+    "en": "Historical record. Its instruction has expired.",
+    "nl": "Historisch besluit. De instructie is vervallen."
+  },
+  "recall.active_pause": {
+    "en": "Active topic pause",
+    "nl": "Actieve onderwerppauze"
+  },
+  "recall.resume": {
+    "en": "Human confirmation that the topic pause ended",
+    "nl": "Menselijke bevestiging dat de onderwerppauze eindigde"
+  },
+  "recall.project_scope": {
+    "en": "Scope applies to this project.",
+    "nl": "Geldt binnen dit project."
+  },
+  "recall.label_scope": {
+    "en": "Scope limited to the topic label {value}.",
+    "nl": "Geldt alleen binnen het onderwerplabel {value}."
+  },
+  "recall.decision_source": {
+    "en": "Decision source · {value}",
+    "nl": "Bron van het besluit · {value}"
+  },
+  "recall.superseded_by": {
+    "en": "Superseded by {value}",
+    "nl": "Vervangen door {value}"
+  },
+  "recall.resume_condition": {
+    "en": "Resume condition · {value}",
+    "nl": "Hervatvoorwaarde · {value}"
+  },
   "wiki.pending_review": {
     "nl": "Wacht op menselijke goedkeuring",
     "en": "Awaiting human approval"

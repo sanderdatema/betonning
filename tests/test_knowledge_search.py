@@ -131,7 +131,8 @@ def test_ticket_reuse_follows_installation_project_state_and_move(client, auth, 
     assert ref in recall(client, auth, query=ref, ticket_ref=ref)
     assert client.put("/api/v1/projects/SOS/wiki-compile", headers=auth, json={"enabled": True}).status_code == 200
     assert client.patch(root, headers=auth, json={"state": "todo"}).status_code == 200
-    assert recall(client, auth, query=ref) == ""
+    reopened = recall(client, auth, query=ref)
+    assert f"[{ref}]" in reopened and "Reopened" in reopened
     assert client.patch(root, headers=auth, json={"state": "done"}).status_code == 200
     response = client.post(f"{root}/move", headers=auth, json={"project": "OTHER"})
     assert response.status_code == 200

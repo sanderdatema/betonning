@@ -11,12 +11,12 @@ def latest(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def latest_verified(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+def latest_verified(conn: sqlite3.Connection, item_id: int, *, before_id: int | None = None) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT * FROM work_completions c WHERE c.item_id=?
+        """SELECT * FROM work_completions c WHERE c.item_id=? AND (? IS NULL OR c.id < ?)
            AND EXISTS (SELECT 1 FROM json_each(c.request_json, '$.checks') AS check_entry
                        WHERE json_extract(check_entry.value, '$.outcome')='passed')
-           ORDER BY c.id DESC LIMIT 1""", (item_id,),
+           ORDER BY c.id DESC LIMIT 1""", (item_id, before_id, before_id),
     ).fetchone()
 
 
