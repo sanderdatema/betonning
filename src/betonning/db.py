@@ -10,11 +10,10 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from importlib import resources
 from pathlib import Path
 
-from .config import env
 from .repo.knowledge_search import wiki_passages_json
 
 
@@ -47,34 +46,13 @@ def transaction(conn: sqlite3.Connection, *, immediate: bool = True) -> Iterator
         conn.execute("COMMIT")
 
 
-class _Connection(sqlite3.Connection):
-    storage_move: tuple[str, int] | None = None
-
-    def verifies_storage_move(self, table: str, identifier: int) -> bool:
-        return self.storage_move == (table, identifier)
-
-
-@contextmanager
-def verified_storage_move(conn: sqlite3.Connection, table: str, identifier: int) -> Iterator[None]:
-    # The callback stays registered while FTS5 holds prepared statements.
-    assert isinstance(conn, _Connection)
-    previous = conn.storage_move
-    conn.storage_move = table, identifier
-    try:
-        yield
-    finally:
-        conn.storage_move = previous
-
-
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """Open een connectie met de juiste PRAGMA's en Row-factory."""
     conn = sqlite3.connect(
         str(db_path),
         check_same_thread=False,
-        factory=_Connection,
         isolation_level=None,  # autocommit; we beheren transacties expliciet
     )
-    conn.create_function("verified_storage_move", 2, conn.verifies_storage_move)
     conn.create_function("wiki_passages_json", 1, wiki_passages_json, deterministic=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -98,33 +76,64 @@ def _migration_files() -> list[tuple[int, str]]:
     return migrations
 
 
+def _check_knowledge_upgrade(conn: sqlite3.Connection) -> int:
+    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    if 60 <= current < 87:
+        prepared = current >= 85 and conn.execute("""
+            SELECT (SELECT mode FROM wiki_storage WHERE id=1) = 'local'
+                AND EXISTS (SELECT 1 FROM wiki_recovery WHERE id=1 AND phase='local')
+                AND NOT EXISTS (SELECT 1 FROM wiki_pages WHERE hindsight_digest IS NOT NULL)
+                AND NOT EXISTS (SELECT 1 FROM wiki_revisions WHERE hindsight_digest IS NOT NULL)
+                AND NOT EXISTS (SELECT 1 FROM hindsight_outbox)
+                AND NOT EXISTS (SELECT 1 FROM hindsight_ticket_feed)
+                AND NOT EXISTS (SELECT 1 FROM hindsight_ticket_sources WHERE generation != delivered OR attempts != 0)
+        """).fetchone()[0]
+        if not prepared:
+            raise RuntimeError(
+                "Knowledge transfer required before upgrade. Keep the existing installation and backup; "
+                "prepare a stopped copy with knowledge-transfer-v1 as described in "
+                "NATIVE_DEPLOYMENT.md#upgrade-an-older-installation, then start with the verified copy."
+            )
+    return current
+
+
 def migrate(conn: sqlite3.Connection) -> int:
     """Draai openstaande migraties. Geeft de nieuwe schema-versie terug."""
-    current = conn.execute("PRAGMA user_version").fetchone()[0]
-    target = current
-    # A configured upgrade may depend on dashboard-only sources invisible to SQLite.
-    conn.create_function("legacy_wiki_configured", 0,
-                         lambda: current >= 60 and bool(env("HEGEMONE_HINDSIGHT_URL")))
-    for version, sql in _migration_files():
-        if version <= current:
-            continue
-        # Bestaande scripts hebben soms hun eigen buitenste transactie. De
-        # runner neemt die over zodat ook de versiemarkering erbij hoort.
-        sql = re.sub(r"(?im)^\s*(?:BEGIN IMMEDIATE|COMMIT);[^\S\n]*$", "", sql)
-        try:
-            conn.executescript(
-                f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
-            )
-        except BaseException:
-            if conn.in_transaction:
-                conn.rollback()
-            raise
-        target = version
-    return target
+    current = _check_knowledge_upgrade(conn)
+    pending = [(version, sql) for version, sql in _migration_files() if version > current]
+    if not pending:
+        return current
+
+    # Historical migrations need these callbacks while replaying the old schema.
+    # This release performs no external source moves and starts no external store.
+    conn.create_function("legacy_wiki_configured", 0, lambda: False)
+    conn.create_function("verified_storage_move", 2, lambda _table, _identifier: False)
+    statements = ["BEGIN IMMEDIATE;"]
+    for _, sql in pending:
+        # Bestaande scripts hebben soms hun eigen buitenste transactie.
+        statements.append(re.sub(r"(?im)^\s*(?:BEGIN IMMEDIATE|COMMIT);[^\S\n]*$", "", sql))
+    statements.extend([f"PRAGMA user_version = {pending[-1][0]};", "COMMIT;"])
+    try:
+        conn.executescript("\n".join(statements))
+    except BaseException:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    return pending[-1][0]
 
 
 def init_db(db_path: str | Path) -> sqlite3.Connection:
     """Open een connectie en draai migraties. Handig eenregelig startpunt."""
+    path = Path(db_path)
+    if path.is_file():
+        # Reject unprepared copies before opening them for writes or changing
+        # their journal mode.
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as reader:
+            _check_knowledge_upgrade(reader)
     conn = connect(db_path)
-    migrate(conn)
+    try:
+        migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn

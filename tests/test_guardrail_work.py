@@ -2,7 +2,7 @@
 
 import pytest
 
-from betonning import decompose, hindsight_tickets, triage_commands, triage_worker
+from betonning import decompose, triage_commands, triage_worker
 from betonning.api.stream import _enrich_item
 from betonning.repo import (
     comments,
@@ -16,6 +16,7 @@ from betonning.repo import (
     relations,
     states,
     users,
+    wiki,
     work_queue,
 )
 
@@ -89,7 +90,7 @@ def test_rules_do_not_change_board_queue_counts_or_execution(conn, seed_cast):
 def test_rule_review_and_discussion_stay_out_of_automated_work(conn, seed_cast, monkeypatch):
     project_id = projects.create(conn, key="DEMO", name="Demo")["id"]
     projects.set_triage_enabled(conn, project_id, True)
-    projects.set_wiki_compile_enabled(conn, project_id, True)
+    projects.set_knowledge_ticket_reuse(conn, project_id, True)
     person = users.get(conn, seed_cast["person"]["id"])
     triage_id = seed_cast["triage"]["id"]
     task = items.create(conn, project_id=project_id, title="Write the release notes")
@@ -134,10 +135,9 @@ def test_rule_review_and_discussion_stay_out_of_automated_work(conn, seed_cast, 
     data = {}
     _enrich_item(conn, data, rule["id"], person["id"])
     assert data == {"ref": "DEMO-2", "project": "DEMO", "item_type": "guardrail"}
-    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "1")
-    conn.execute("INSERT INTO hindsight_ticket_feed VALUES(1)")
-    assert projects.backfill_uncompiled(conn, project_id) == 0
-    assert hindsight_tickets.context_source(conn, project_id, f"ticket-{rule['id']}") is None
+    monkeypatch.setenv("HEGEMONE_KNOWLEDGE_TICKET_REUSE", "1")
+    recalled = wiki.recall_passages(conn, project_id, None, "Review guidance")
+    assert not any(hit.kind == "ticket" and hit.source_id == rule["id"] for hit in recalled)
 
 
 def test_rule_cannot_be_a_parent_or_blocker(client, auth, project):

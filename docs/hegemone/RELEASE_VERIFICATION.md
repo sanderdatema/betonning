@@ -1,5 +1,8 @@
 # Release verification
 
+The verification notes below describe their named releases. For current setup
+and upgrade instructions, use the [README](README.md).
+
 ## 0.2.0
 
 A clean source archive was installed on Apple Silicon using Docker Engine in

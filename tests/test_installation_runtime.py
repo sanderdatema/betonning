@@ -144,7 +144,7 @@ def test_active_provider_survives_restart_and_embedding_uses_saved_settings(clie
     monkeypatch.setattr(llm.httpx,'post',post)
     assert client.app.state.embed_client.embed('Eigen invoer') == [0.1,0.2]
     assert calls[0][0].endswith('/embeddings') and calls[0][1]['timeout'] == 12
-    with TestClient(server.create_app(db_path, enable_dispatcher=False, enable_mcp=False, enable_triage=False, enable_wiki_compile=False)) as restarted:
+    with TestClient(server.create_app(db_path, enable_dispatcher=False, enable_mcp=False, enable_triage=False, enable_ticket_reuse=False)) as restarted:
         data = restarted.get(PATH,headers=auth).json()
         assert data['runtime']['providers']['llm']['ready']
         assert restarted.app.state.llm_client._model == 'saved-model'

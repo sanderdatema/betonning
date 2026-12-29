@@ -36,7 +36,7 @@ def baseline(conn):
         'models': 'SELECT * FROM model_classes ORDER BY harness,class',
         'template': 'SELECT * FROM project_template ORDER BY id',
         'users': 'SELECT id,handle,display_name,kind,agent_type,active,is_virtual,subscribe_all,webhook_url,webhook_secret,api_key_hash,api_key_scopes,api_key_projects FROM users ORDER BY id',
-        'projects': 'SELECT id,key,name,triage_enabled,wiki_compile_enabled,archived_at FROM projects ORDER BY id',
+        'projects': 'SELECT id,key,name,triage_enabled,knowledge_ticket_reuse AS wiki_compile_enabled,archived_at FROM projects ORDER BY id',
         'types': 'SELECT * FROM project_agent_type_access ORDER BY project_id,agent_type',
         'access': 'SELECT * FROM project_agent_access ORDER BY project_id,user_id',
     }

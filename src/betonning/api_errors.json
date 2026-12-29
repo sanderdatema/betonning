@@ -387,10 +387,6 @@
     "nl": "Triage staat uit voor dit project; zet eerst opt-in aan.",
     "en": "Triage is disabled for this project; enable it first."
   },
-  "wiki_compiler_disabled": {
-    "nl": "Wiki-compiler staat uit voor dit project; zet eerst opt-in aan.",
-    "en": "Wiki compilation is disabled for this project; enable it first."
-  },
   "question_human_only": {
     "nl": "De vraagmodule is alleen voor vragen aan een mens. Voor een vraag aan een andere agent: gebruik een gewone comment met `@handle`.",
     "en": "The question module is for questions to a person. To ask another agent, use a regular comment with `@handle`."
@@ -1098,16 +1094,6 @@
     "en": "Unknown skill",
     "nl": "Onbekende skill",
     "detail": "Unknown skill"
-  },
-  "wiki_migration_unrestricted_scope_required": {
-    "en": "An unrestricted project credential with the required scope is needed.",
-    "nl": "Een aanmelding zonder projectbeperkingen en met de vereiste scope is nodig.",
-    "detail": "An unrestricted project credential with the required scope is needed."
-  },
-  "wiki_migration_hindsight_required": {
-    "en": "Hindsight must be configured before finalization.",
-    "nl": "Configureer Hindsight voordat je de migratie afrondt.",
-    "detail": "Hindsight must be configured before finalization."
   },
   "work_package_unknown": {
     "en": "Unknown work package.",

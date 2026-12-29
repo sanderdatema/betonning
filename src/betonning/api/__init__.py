@@ -36,7 +36,6 @@ from . import (
     users,
     wiki,
     wiki_review,
-    wiki_migration,
     work,
 )
 
@@ -57,7 +56,6 @@ router.include_router(search.router)
 router.include_router(stream.router)
 router.include_router(attachments.router)
 router.include_router(media.router)
-router.include_router(wiki_migration.router)
 router.include_router(wiki_review.router)
 router.include_router(wiki.router)
 router.include_router(triage_chat.router)

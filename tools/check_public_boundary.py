@@ -20,12 +20,6 @@ FIXTURE_ADDRESSES = {
     ".".join(map(str, parts)) for parts in [(10, 23, 45, 67), (10, 0, 0, 5)]
 }
 PERSONAL_PATH = re.compile(r"/(?:Users|home|root)/[A-Za-z0-9_.-]+")
-# Fixed paths inside the upstream Compose images, independent of host accounts.
-CONTAINER_STORAGE_PATHS = re.compile(
-    r"/(?:home/hindsight/\.(?:pg0|cache/huggingface)|root/\.ollama)"
-    r"(?![A-Za-z0-9_./-])"
-)
-COMPOSE_DOCUMENTS = {"compose.yaml", "README.md", "docs/hegemone/README.md", "tools/smoke_compose_memory.py"}
 LAN = re.compile(
     r"(?<![0-9.])(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![0-9.])"
 )
@@ -74,8 +68,7 @@ def violations(path, text, names, repository):
             and identity.search(visible)
         ):
             results.append((number, "personal-reference"))
-        path_text = CONTAINER_STORAGE_PATHS.sub("", visible) if path in COMPOSE_DOCUMENTS else visible
-        if PERSONAL_PATH.search(path_text):
+        if PERSONAL_PATH.search(visible):
             results.append((number, "personal-path"))
         for address in LAN.findall(visible):
             if not (path.startswith("tests/") and address in FIXTURE_ADDRESSES):

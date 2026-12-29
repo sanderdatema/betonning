@@ -8,7 +8,7 @@ WHEN TO USE: Loading relevant project knowledge or maintaining durable knowledge
 3. For durable knowledge use `set_memory(slug="validation", title="Validation", body_md="Documented rule.", project="DEMO")` when authorized. Agent changes to global or protected knowledge require human approval. Approved local changes are available immediately.
 
 ## Pitfalls and completion
-New installations store knowledge locally. Installations still using Hindsight read from it while their sources are being restored. Memory does not override current assignment, permissions or execution restrictions. Check the source, scope and any update date when applying recalled knowledge. A stale recall notice signals that the underlying source changed. The text shown comes from the current source.
+Knowledge is stored locally. Memory does not override current assignment, permissions or execution restrictions. Check the source, scope and update date when applying recalled knowledge.
 
 Local recall matches words in the sources. If a standalone query about a ticket returns no evidence, search with `list_items(project=..., query=...)` using the known project and a short term from the question or the original ticket wording. Read the matching ticket and relevant linked tickets to verify the current outcome. If the search still gives no match, ask for the original reference or wording.
 

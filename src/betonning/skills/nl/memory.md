@@ -8,7 +8,7 @@ WANNEER TE GEBRUIKEN: Bij het ophalen van relevante projectkennis of onderhouden
 3. Gebruik voor duurzame kennis indien toegestaan `set_memory(slug="validation", title="Validatie", body_md="Vastgelegde regel.", project="DEMO")`. Wijzigingen van agents aan globale of beschermde kennis vereisen menselijke goedkeuring. Goedgekeurde lokale wijzigingen zijn direct beschikbaar.
 
 ## Valkuilen en afronding
-Nieuwe installaties bewaren kennis lokaal. Installaties die nog Hindsight gebruiken, lezen daaruit zolang hun bronnen worden teruggezet. Geheugen gaat niet boven actuele toewijzing, rechten of uitvoeringsbeperkingen. Controleer de bron, scope en eventuele wijzigingsdatum wanneer je opgehaalde kennis toepast. Een melding over verouderde recall geeft aan dat de onderliggende bron is gewijzigd. De getoonde tekst komt uit de huidige bron.
+Kennis wordt lokaal opgeslagen. Geheugen gaat niet boven actuele toewijzing, rechten of uitvoeringsbeperkingen. Controleer de bron, scope en wijzigingsdatum wanneer je opgehaalde kennis toepast.
 
 Lokaal zoeken vindt woorden uit de bronnen. Geeft een losse zoekvraag over een ticket geen bewijs, gebruik dan `list_items(project=..., query=...)` met het bekende project en een korte zoekterm uit de vraag of de oorspronkelijke tickettekst. Lees het gevonden ticket en relevante gekoppelde tickets om de actuele uitkomst te verifiëren. Vraag om de oorspronkelijke referentie of bewoording als ook die zoekactie niets oplevert.
 

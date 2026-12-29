@@ -35,7 +35,6 @@ def build_files(root):
         "Dockerfile",
         "LICENSE",
         "pyproject.toml",
-        "tools/migrate_wiki.py",
         "uv.lock",
         "ui/package.json",
         "ui/package-lock.json",

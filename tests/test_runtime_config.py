@@ -62,7 +62,7 @@ def test_databasepad_wordt_na_dotenv_opgelost_en_injectie_wint(monkeypatch, tmp_
     monkeypatch.setenv('HEGEMONE_DB', 'temporary-fixture')
     monkeypatch.delenv('HEGEMONE_DB')
     (tmp_path / '.env').write_text('HEGEMONE_DB=from-config.db\n')
-    options = dict(llm_client=None, embed_client=None, enable_mcp=False, enable_dispatcher=False, enable_triage=False, enable_wiki_compile=False)
+    options = dict(llm_client=None, embed_client=None, enable_mcp=False, enable_dispatcher=False, enable_triage=False, enable_ticket_reuse=False)
     app = server.create_app(**options)
     assert app.state.db_path == 'from-config.db'
     assert server.create_app(tmp_path/'injected.db', **options).state.db_path == str(tmp_path/'injected.db')
@@ -86,7 +86,7 @@ def test_appflags_en_bijlagenpad_gebruiken_publieke_namen(monkeypatch, tmp_path)
     monkeypatch.setenv('HEGEMONE_ATTACHMENTS_DIR', str(tmp_path/'media'))
     monkeypatch.setenv('HEGEMONE_DOCS', '1')
     monkeypatch.setenv('HEGEMONE_TRIAGE_ENABLED', '0')
-    app = server.create_app(tmp_path/'test.db', llm_client=None, embed_client=None, enable_mcp=False, enable_dispatcher=False, enable_wiki_compile=False)
+    app = server.create_app(tmp_path/'test.db', llm_client=None, embed_client=None, enable_mcp=False, enable_dispatcher=False, enable_ticket_reuse=False)
     assert app.state.attachments_dir == str(tmp_path/'media')
     assert app.state.enable_triage is False
     assert app.openapi_url == '/openapi.json'

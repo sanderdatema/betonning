@@ -80,7 +80,7 @@ def serialize(row: sqlite3.Row) -> dict:
         "next_seq": row["next_seq"],
         "archived_at": row["archived_at"],
         "triage_enabled": bool(row["triage_enabled"]),
-        "wiki_compile_enabled": bool(row["wiki_compile_enabled"]),
+        "wiki_compile_enabled": bool(row["knowledge_ticket_reuse"]),
         "auto_lock_enabled": bool(row["auto_lock_enabled"]),
     }
 
@@ -126,12 +126,12 @@ def set_triage_enabled(
     return conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
 
 
-def set_wiki_compile_enabled(
+def set_knowledge_ticket_reuse(
     conn: sqlite3.Connection, project_id: int, enabled: bool
 ) -> sqlite3.Row | None:
-    """Zet de per-project wiki-compiler-opt-in (BETON-24)."""
+    """Allow local recall of completed tickets for this project."""
     conn.execute(
-        "UPDATE projects SET wiki_compile_enabled = ? WHERE id = ?",
+        "UPDATE projects SET knowledge_ticket_reuse = ? WHERE id = ?",
         (1 if enabled else 0, project_id),
     )
     return conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
@@ -158,22 +158,6 @@ def backfill_untriage(conn: sqlite3.Connection, project_id: int) -> int:
         (project_id, project_id),
     )
     return cur.rowcount
-
-
-def backfill_uncompiled(conn: sqlite3.Connection, project_id: int) -> int:
-    """Queue opted-in closed tickets through the same feed as new completions."""
-    rows = conn.execute(
-        f"""SELECT i.id FROM items i JOIN states s ON s.id=i.state_id
-            JOIN projects p ON p.id=i.project_id
-            WHERE i.project_id=? AND i.archived_at IS NULL AND p.archived_at IS NULL
-              AND {items_repo.task_sql("i")}
-              AND p.wiki_compile_enabled=1 AND {states_repo.state_closed_sql('s')}""",
-        (project_id,),
-    ).fetchall()
-    if not conn.execute("SELECT 1 FROM hindsight_ticket_feed").fetchone():
-        return 0
-    conn.executemany("INSERT INTO hindsight_ticket_touch(item_id) VALUES(?)", rows)
-    return len(rows)
 
 
 def create(

@@ -115,35 +115,3 @@ def inject_llm(client: TestClient, value) -> None:
             installation_runtime.publish(app, snapshot)
     finally:
         conn.close()
-
-
-@pytest.fixture
-def legacy_wiki(conn):
-    """Select the legacy path for explicit Hindsight compatibility tests."""
-    conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
-
-
-@pytest.fixture
-def memory_bank(monkeypatch, legacy_wiki):
-    """Synchronous Hindsight fixture for source, scope and approval tests."""
-    import hashlib
-    from betonning import hindsight
-    from betonning.repo import wiki
-
-    docs = {}
-    def publish(conn, row, *, history=False, project_id=None):
-        scope = project_id if history else row["project_id"]
-        key = hindsight.document_id(row, history=history)
-        docs[hindsight.bank_id(scope, history=history), key] = dict(row)
-        digest = hashlib.sha256(row["body_md"].encode()).hexdigest()
-        table = "wiki_revisions" if history else "wiki_pages"
-        conn.execute(f"UPDATE {table} SET hindsight_digest=?, body_md='' WHERE id=?", (digest, row["id"]))
-
-    def recall(bank, query, budget):
-        return {key: "" for scope, key in reversed(docs) if scope == bank}
-
-    monkeypatch.setattr(hindsight, "enabled", lambda: True)
-    monkeypatch.setattr(hindsight, "read_document", lambda bank, key: docs.get((bank, key)))
-    monkeypatch.setattr(hindsight, "recalled_pages", recall)
-    monkeypatch.setattr(wiki, "enqueue_source", publish)
-    return docs

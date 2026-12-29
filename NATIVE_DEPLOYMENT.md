@@ -86,53 +86,51 @@ with its matching configuration and previous release, then verify health and
 the original inventory before reopening access. A source-only rollback cannot
 restore task-attached rules.
 
-## Knowledge storage and legacy recovery
+## Upgrade an older installation
 
-New installations keep approved knowledge and its revisions in the application
-SQLite database. Keep Hindsight available while recovering an installation that
-still has external originals, queued writes or external-only sources.
+Take a consistent, stopped backup of the complete application data directory
+and its matching secret configuration, and retain the previous release. Fresh
+databases and SQLite schemas below 60 can run the current migrations directly.
+For a source from the era of the retired knowledge service, use the separate
+`knowledge-transfer-v1` revision at
+`549456783a56b2102d207d039d48c4ed26d69d11`. The current release requires a
+verified transfer receipt in existing schemas 60–86, including installations
+whose pages already reside in SQLite.
 
-Run the Hindsight API and its official Control Plane as separate services on the
-application host. Bind both to loopback. The Control Plane is an operator interface
-with access to all banks. Operators can forward its port over their authenticated
-SSH connection and open `http://localhost:9999/dashboard`. Keep the API token and
-model credentials in private service configuration. Betonning uses
-`HEGEMONE_HINDSIGHT_URL=http://127.0.0.1:8888` and supports a server-side
-`HEGEMONE_HINDSIGHT_API_KEY`.
+1. Open a separate checkout with `git worktree add --detach /private/knowledge-transfer-v1
+   549456783a56b2102d207d039d48c4ed26d69d11`, or unpack the matching source
+   archive. Run `uv sync --locked --extra mcp` there. Use this checkout's
+   `tools/knowledge_archive.md` and `tools/knowledge_recovery.md`.
+2. Work from consistent copies in private directories, with source and target
+   at separate paths. Reconcile pending writes and proposals on the matching
+   legacy installation, then freeze its writers. Keep any external originals
+   and evidence readable with the matching configuration. On the source copy,
+   use the transfer revision's `tools/serve_knowledge_archive.py` to apply
+   schema 86 as needed and serve loopback-only archive reads without starting
+   integration workers. Make a consistent stopped target copy at schema 86
+   and verify all authorized source scopes and dispositions. Use the
+   provider-absence procedure only if you verified that no external source
+   or pending delivery belongs to the installation.
+3. Export with the pinned archive tool, review the private report, and run
+   `rehearse` and `activate` from the pinned recovery tool on the stopped
+   target named `trial.sqlite3`. Preserve the source backup, manifest,
+   recovery report, and any restricted archive outside the application. The
+   offline return exercise belongs to the transfer revision. Run `resume-local`
+   there after the exercise so the receipt again records local activation.
+4. With all writers still stopped, use the verified target database together
+   with the matching attachments and configuration on an isolated replacement
+   installation. Before opening writes, check page bodies, revisions,
+   protections, scopes, linked sources and project memory. Start the current
+   release only with the verified copy. Use the matching stopped backup and
+   previous release if you need to return after the schema upgrade.
 
-Start the Control Plane with the same release as the API, for example:
-
-```sh
-npx @vectorize-io/hindsight-control-plane@1.3.0 --hostname 127.0.0.1 --port 9999 --api-url http://127.0.0.1:8888
-```
-
-Use the application to edit or remove migrated source documents so the review
-history, permissions and links stay consistent. Budget disk space for both
-datastores, the migration snapshot and backups. Back up the Hindsight database
-alongside Betonning's application data. See the upstream service and database
-requirements in the [Hindsight installation guide](https://hindsight.vectorize.io/developer/installation).
-
-### Restore a Hindsight installation to SQLite
-
-1. Pause wiki writes and retain matching backups of the application and
-   Hindsight. Reconcile pending deliveries and verify the external inventory,
-   including dashboard-only documents and the provenance of derived knowledge.
-   Recover an unavailable source service from its matching backup first. Bring
-   any external-only knowledge that belongs in Betonning through the appropriate
-   review process before taking the final snapshot.
-2. Export a fresh verified snapshot with `python tools/migrate_wiki.py export
-   --source <application-origin> <snapshot>` to a new private file. Run
-   `python tools/migrate_wiki.py rehydrate --source <application-origin>
-   <snapshot>` while Hindsight is available. Verify the restored pages and
-   revisions, including archived sources.
-3. With an unrestricted human administrator credential that has memory write
-   access, send `POST /api/v1/wiki-migration/activate-local` with
-   `{"external_sources_reconciled": true}` once the external inventory and
-   remaining writes are accounted for. A 409 lists outstanding managed pages,
-   revisions and deliveries. The confirmation covers sources invisible to
-   the SQLite catalogue.
-4. Verify knowledge readback and history after activation. Keep the matching
-   backups and verified snapshot for recovery before retiring external services.
+Keep the old service, volumes and backup intact during the procedure. For Compose,
+use a separate project and retain the original installation's Compose file.
+For a native service, prepare the replacement data directory before activating the
+release. Remove the retired service configuration from the replacement app
+environment. Configure **Include completed tickets in local knowledge recall**
+in Installation settings or use `HEGEMONE_KNOWLEDGE_TICKET_REUSE` to carry
+forward a previous environment-based ticket recall opt-in.
 
 ## Optional agent feedback
 

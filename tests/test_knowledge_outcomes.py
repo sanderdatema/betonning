@@ -10,7 +10,7 @@ from betonning.repo import users
 
 
 SCENARIOS = json.loads(
-    (Path(__file__).resolve().parents[1] / "tools/memory_baseline/scenarios.json").read_text()
+    (Path(__file__).with_name("knowledge_recall_scenarios.json")).read_text()
 )["cases"]
 
 
@@ -29,7 +29,7 @@ def recall(client, auth, project, **params):
 
 
 def enable_reuse(client, auth, monkeypatch, project):
-    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "1")
+    monkeypatch.setenv("HEGEMONE_KNOWLEDGE_TICKET_REUSE", "1")
     client.put(
         f"/api/v1/projects/{project}/wiki-compile", headers=auth, json={"enabled": True},
     ).raise_for_status()

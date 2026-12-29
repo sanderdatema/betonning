@@ -1,10 +1,11 @@
 """Acceptance checks for compact, current, local recall."""
 
 from contextlib import closing
+import socket
 
 import pytest
 
-from betonning import db, hindsight
+from betonning import db
 from betonning.repo import knowledge_search, wiki
 
 GLOBAL = "/api/v1/wiki"
@@ -16,7 +17,8 @@ def offline(monkeypatch):
     def unexpected_request(*args, **kwargs):
         pytest.fail("Local recall contacted an external service")
 
-    monkeypatch.setattr(hindsight, "_request", unexpected_request)
+    monkeypatch.setattr(socket.socket, "connect", unexpected_request)
+    monkeypatch.setattr(socket.socket, "connect_ex", unexpected_request)
 
 
 def recall(client, auth, *, path=PROJECT, **params):
@@ -112,7 +114,7 @@ def test_open_discussion_edits_and_retires_on_next_read(client, auth, project):
 
 
 def test_ticket_reuse_follows_installation_project_state_and_move(client, auth, project, monkeypatch):
-    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "0")
+    monkeypatch.setenv("HEGEMONE_KNOWLEDGE_TICKET_REUSE", "0")
     assert client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).status_code == 201
     page(client, auth, PROJECT, "runbook", "Rotate", "Rotate the sample seal.")
     ticket = client.post("/api/v1/projects/SOS/items", headers=auth,
@@ -122,7 +124,7 @@ def test_ticket_reuse_follows_installation_project_state_and_move(client, auth, 
     assert client.put("/api/v1/projects/SOS/wiki-compile", headers=auth, json={"enabled": True}).status_code == 200
     assert client.patch(root, headers=auth, json={"state": "done"}).status_code == 200
     assert recall(client, auth, query="sapphire") == ""
-    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "1")
+    monkeypatch.setenv("HEGEMONE_KNOWLEDGE_TICKET_REUSE", "1")
     assert "sapphire" in recall(client, auth, query="sapphire")
     ordered = recall(client, auth, query=f"rotate [[{ref}]]")
     assert ordered.index(f"[{ref}]") < ordered.index("[project/runbook]")

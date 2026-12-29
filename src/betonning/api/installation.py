@@ -35,7 +35,7 @@ def runtime_view(request, row):
     snapshot = getattr(request.app.state, 'installation_runtime', None)
     if snapshot is not None:
         result['runtime'] = {'revision': snapshot.revision, 'providers': snapshot.status, 'overrides': snapshot.overrides,
-                             'triage_enabled': snapshot.triage, 'wiki_compile_enabled': snapshot.wiki}
+                             'triage_enabled': snapshot.triage, 'wiki_compile_enabled': snapshot.ticket_reuse}
     return result
 
 

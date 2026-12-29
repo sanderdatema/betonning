@@ -28,7 +28,6 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv uv export --locked --no-
     && rm /tmp/requirements.txt /app/pyproject.toml /app/uv.lock
 COPY docs/hegemone/CONTRIBUTING.md docs/hegemone/SUPPORT.md docs/hegemone/CHANGELOG.md docs/hegemone/AGENT_SETUP.md docs/hegemone/AGENTS.md ./
 COPY src/betonning/ ./src/betonning/
-COPY tools/migrate_wiki.py ./tools/migrate_wiki.py
 COPY --from=frontend /build/src/betonning/static/ ./src/betonning/static/
 RUN groupadd --gid 10001 hegemone \
     && useradd --uid 10001 --gid hegemone --no-create-home hegemone \

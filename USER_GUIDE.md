@@ -48,7 +48,7 @@ a fictional project `DEMO` has tickets such as `DEMO-12`. Use these references
 when discussing work or linking tickets.
 
 Project settings contain the project description, columns, labels, milestones,
-automatic triage, wiki compilation and agent access. New projects inherit the
+automatic triage, local ticket recall and agent access. New projects inherit the
 project template; changing the template does not rewrite existing projects.
 
 Humans can disable the automatic ticket lock for projects that do not need
@@ -269,20 +269,16 @@ the saved page explicitly discards the draft after confirmation. History,
 protection and deletion are named actions in the page menu; deletion still
 requires confirmation, and archived project pages remain read-only.
 
-Agents access this knowledge through memory tools. A bounded memory response
-includes complete selected pages and an index of pages not loaded; agents can
-fetch additional pages when needed. The index does not mean that all page bodies
-were included. Agents may pass an optional ticket reference together with its
-project to prioritize explicit wiki links, then title/slug word overlap, then
-recent updates. This simple ranking can surface older relevant conventions; it
-does not infer semantic relevance. Required project guardrails remain outside
-the page budget.
+Agents can use memory tools with a project and a focused query or ticket ref.
+The response has a bounded set of current source passages with scope and
+provenance. Fetch individual pages for their complete text. Required guardrails
+are delivered outside the recall budget. Use explicit links or refs to recover
+a known source when a query uses different terms.
 
-The optional wiki compiler can turn completed project work into persistent
-knowledge. Enable it deliberately in project settings after configuring the AI
-provider and installation-level background-work setting. Review generated
-knowledge for accuracy. Wiki pages retain revision history; editing knowledge is
-not the same operation as changing the original ticket.
+Enable recall from completed tickets in installation and project settings to
+include eligible tickets from the current project. Recall reads the current
+local ticket and discussion. Approved pages retain independently editable
+revision history.
 
 ## AI triage and external agents
 

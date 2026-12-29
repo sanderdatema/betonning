@@ -199,8 +199,7 @@ def parse_json_result(
     ``logging.DEBUG`` mee zodat de triage-lus niet structureel op WARNING
     logt voor iets wat geen fout is (BETON-322).
 
-    Gedeelde helper voor alle LLM→JSON-parsers (triage, decompose, enrich, chat,
-    wiki-compiler). De écht afwijkende terugvalpaden — triage's partial-salvage
+    Gedeelde helper voor alle LLM→JSON-parsers (triage, decompose, enrich, chat). De écht afwijkende terugvalpaden — triage's partial-salvage
     via ``_safe_str``, chat's ``kind``-whitelist — blijven in de aanroepende
     ``fallback``-callback; deze helper draagt alleen het gedeelde idioom."""
     raw: dict = {}

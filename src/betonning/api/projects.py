@@ -176,35 +176,17 @@ def backfill_triage(
 
 
 @router.put("/projects/{key}/wiki-compile")
-def set_wiki_compile_optin(
+def set_knowledge_ticket_reuse(
     key: str,
     body: TriageOptIn,
     conn: sqlite3.Connection = Depends(get_db),
     _: sqlite3.Row = Depends(current_user),
 ) -> dict:
-    """Enable or disable the Hindsight ticket feed for this project."""
+    """Control local recall of completed tickets for this project."""
     project = require_project(conn, key)
     with db_module.transaction(conn):
-        projects_repo.set_wiki_compile_enabled(conn, project["id"], body.enabled)
+        projects_repo.set_knowledge_ticket_reuse(conn, project["id"], body.enabled)
     return projects_repo.serialize(require_project(conn, key))
-
-
-@router.post("/projects/{key}/wiki-compile/backfill")
-def backfill_wiki_compile(
-    key: str,
-    conn: sqlite3.Connection = Depends(get_db),
-    _: sqlite3.Row = Depends(current_user),
-) -> dict:
-    """Queue completed tickets for the Hindsight ticket feed."""
-    project = require_project(conn, key)
-    if not project["wiki_compile_enabled"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Wiki-compiler staat uit voor dit project; zet eerst opt-in aan.",
-        )
-    with db_module.transaction(conn):
-        queued = projects_repo.backfill_uncompiled(conn, project["id"])
-    return {"queued": queued}
 
 
 @router.get("/projects/{key}/access")

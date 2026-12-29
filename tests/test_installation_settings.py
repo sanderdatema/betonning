@@ -125,7 +125,7 @@ def test_saved_config_survives_new_app_instance(client, auth, db_path):
     from fastapi.testclient import TestClient
     from betonning.server import create_app
     assert patch(client, auth, {'embedding': {'api_key': KEY}, 'language': 'nl'}).status_code == 200
-    with TestClient(create_app(db_path, enable_dispatcher=False, enable_mcp=False, enable_triage=False, enable_wiki_compile=False, llm_client=None, embed_client=None)) as restarted:
+    with TestClient(create_app(db_path, enable_dispatcher=False, enable_mcp=False, enable_triage=False, enable_ticket_reuse=False, llm_client=None, embed_client=None)) as restarted:
         data = restarted.get(PATH, headers=auth).json()
         assert data['revision'] == 1 and data['settings']['language'] == 'nl'
         assert data['settings']['embedding']['has_api_key']

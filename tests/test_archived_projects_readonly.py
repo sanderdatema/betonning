@@ -8,9 +8,6 @@ import pytest
 from betonning import db, triage_commands, triage_worker
 from betonning.repo import items, projects, triage_chat, users, wiki_review
 
-pytestmark = pytest.mark.usefixtures("memory_bank")
-
-
 @pytest.fixture
 def frozen(client, auth, conn, project):
     client.post('/api/v1/projects', json={'key': 'LIVE', 'name': 'Active project'}, headers=auth)
@@ -22,7 +19,7 @@ def frozen(client, auth, conn, project):
     client.post('/api/v1/projects/SOS/milestones', json={'name': 'Example milestone'}, headers=auth)
     client.post('/api/v1/projects/SOS/wiki', json={'slug': 'guide', 'title': 'Guide', 'body_md': 'Preserved knowledge'}, headers=auth)
     pid = projects.get_by_key(conn, 'SOS')['id']
-    projects.set_wiki_compile_enabled(conn, pid, True)
+    projects.set_knowledge_ticket_reuse(conn, pid, True)
     projects.set_triage_enabled(conn, pid, True)
     actor = users.get_by_handle(conn, 'person')['id']
     proposal = wiki_review.submit(conn, pid, 'guide', 'Proposed guide', 'Proposed knowledge', actor)
@@ -59,7 +56,6 @@ def frozen(client, auth, conn, project):
     ('put', '/projects/SOS/triage', {'enabled': True}),
     ('post', '/projects/SOS/triage/backfill', None),
     ('put', '/projects/SOS/wiki-compile', {'enabled': True}),
-    ('post', '/projects/SOS/wiki-compile/backfill', None),
     ('post', '/projects/SOS/wiki', {'slug': 'new', 'title': 'New'}),
     ('patch', '/projects/SOS/wiki/guide', {'body_md': 'Changed'}),
     ('delete', '/projects/SOS/wiki/guide', None),

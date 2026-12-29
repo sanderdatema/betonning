@@ -874,9 +874,9 @@ def test_mention_triggers_signed_webhook_delivery(
     assert got["headers"]["X-Betonning-Signature"] == expected
 
 
-def test_webhook_payload_advertises_wiki_memory(memory_bank, client, auth, conn, project, receiver):
+def test_webhook_payload_advertises_wiki_memory(client, auth, conn, project, receiver):
     # BETON-24/42/290: elke webhook-delivery draagt een SLANKE wegwijzer naar de
-    # memory-provider mee (alleen context_url + hint), niet de volledige inhoud
+    # kenniscontext mee (alleen context_url + hint), niet de volledige inhoud
     # en (sinds BETON-290) ook niet meer de paginalijst — die groeit onbegrensd
     # mee met de wiki en sloopt de truncatie-garantie net als de rest van de
     # brondata.
@@ -896,7 +896,7 @@ def test_webhook_payload_advertises_wiki_memory(memory_bank, client, auth, conn,
     assert "wees beknopt" not in json.dumps(body["wiki"])
     assert "pages" not in body["wiki"]
     assert body["wiki"]["context_url"].endswith("/projects/SOS/wiki/context")
-    assert "memory-provider" in body["wiki"]["hint"]
+    assert "load_memory" in body["wiki"]["hint"]
 
 
 # --- Payload-volgorde + afslanken onder de gateway-knip (BETON-290) ---------

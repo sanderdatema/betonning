@@ -22,13 +22,8 @@ services:
       HEGEMONE_EMBED_ENABLED:
       HEGEMONE_EMBED_TIMEOUT:
       HEGEMONE_EMBED_MODEL:
+      HEGEMONE_KNOWLEDGE_TICKET_REUSE:
       HEGEMONE_TRIAGE_ENABLED:
-      HEGEMONE_WIKI_COMPILE_ENABLED:
-      HEGEMONE_HINDSIGHT_URL: http://hindsight:8888
-      HEGEMONE_HINDSIGHT_ALLOW_DOCKER: "true"
-    depends_on:
-      hindsight:
-        condition: service_healthy
     volumes:
       - hegemone-data:/data
     read_only: true
@@ -41,80 +36,6 @@ services:
     restart: unless-stopped
     stop_grace_period: 15s
 
-  hindsight:
-    image: ghcr.io/vectorize-io/hindsight:1.3.0@sha256:469ca4b49bf3863ec383cc0c509483bb58180def7c6ae0e6a592dc27369c9ff5
-    ports:
-      - "127.0.0.1:${HINDSIGHT_DASHBOARD_PORT:-9999}:9999"
-    environment:
-      HINDSIGHT_API_WORKER_ID: hegemone-hindsight
-      HINDSIGHT_CP_DATAPLANE_API_URL: http://127.0.0.1:8888
-      HINDSIGHT_API_LLM_PROVIDER: ollama
-      HINDSIGHT_API_LLM_BASE_URL: http://ollama:11434/v1
-      HINDSIGHT_API_LLM_MODEL: &ollama-model qwen3:4b-instruct
-      HINDSIGHT_API_LLM_MAX_CONCURRENT: "1"
-      HINDSIGHT_API_LLM_TIMEOUT: "240"
-      HINDSIGHT_API_LLM_OLLAMA_NUM_CTX: "8192"
-      HINDSIGHT_API_EMBEDDINGS_PROVIDER: local
-      HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-      HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: "true"
-      HINDSIGHT_API_RERANKER_PROVIDER: local
-      HINDSIGHT_API_RERANKER_LOCAL_MODEL: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
-      HINDSIGHT_API_RERANKER_LOCAL_FORCE_CPU: "true"
-      HINDSIGHT_API_MODEL_INIT_TIMEOUT: "900"
-      HF_HUB_DOWNLOAD_TIMEOUT: "60"
-      OMP_NUM_THREADS: "2"
-    depends_on:
-      ollama:
-        condition: service_healthy
-      ollama-init:
-        condition: service_completed_successfully
-    volumes:
-      - hindsight-data:/home/hindsight/.pg0
-      - hindsight-models:/home/hindsight/.cache/huggingface
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          python3 -m hindsight_api.http_probe http://127.0.0.1:8888/health 3 &&
-          python3 -m hindsight_api.http_probe 'http://127.0.0.1:9999/api/banks?limit=1' 3
-      interval: 15s
-      timeout: 8s
-      start_period: 16m
-      retries: 5
-    restart: unless-stopped
-    stop_grace_period: 75s
-
-  ollama:
-    image: &ollama-image ollama/ollama:0.19.0@sha256:bf240c2847a8bc7b2c630b85dab5d1dedcba257b551d5fc9b290ce544d59272a
-    environment:
-      NVIDIA_VISIBLE_DEVICES: void
-      OLLAMA_NO_CLOUD: "true"
-      OLLAMA_VULKAN: "false"
-    volumes:
-      - ollama-models:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 5s
-      timeout: 3s
-      start_period: 15s
-      retries: 5
-    restart: unless-stopped
-    stop_grace_period: 30s
-
-  ollama-init:
-    image: *ollama-image
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: *ollama-model
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - ollama show "$$OLLAMA_MODEL" >/dev/null || exec ollama pull "$$OLLAMA_MODEL"
 
 volumes:
   hegemone-data:
-  hindsight-data:
-  hindsight-models:
-  ollama-models:

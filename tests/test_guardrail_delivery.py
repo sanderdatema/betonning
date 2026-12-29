@@ -7,13 +7,10 @@ import sqlite3
 
 import pytest
 
-from betonning import hindsight, webhooks
+from betonning import webhooks
 from betonning.repo import access, events, guardrails as guardrails_repo, users
 from betonning.repo import items as items_repo
 from betonning.repo import wiki as wiki_repo
-
-pytestmark = pytest.mark.usefixtures("memory_bank")
-
 
 @pytest.fixture
 def seeded(client, auth, conn: sqlite3.Connection):
@@ -63,7 +60,7 @@ def _set(conn, ref, text="Houd prompts kort.", review_by="2099-01-01", scope=())
 def test_blok_staat_bovenaan_de_projectcontext(seeded):
     conn = seeded
     _set(conn, "SOS-1", text="Houd prompts kort.")
-    md = wiki_repo.context_markdown(conn, _project_id(conn))
+    md = wiki_repo.context_markdown(conn, _project_id(conn), query="[[globaal]] [[lokaal]]")
     assert md.startswith(wiki_repo.GUARDRAIL_HEADING)
     assert "SOS-1" in md
     assert "Houd prompts kort." in md
@@ -101,9 +98,10 @@ def test_blok_verdringt_geen_wiki_paginas(seeded):
     geladen zou worden, blijft exact hetzelfde mét blok."""
     conn = seeded
     pid = _project_id(conn)
-    zonder = wiki_repo.context_markdown(conn, pid, budget=200)
+    zonder = wiki_repo.context_markdown(conn, pid, budget=200, query="[[globaal]]")
     _set(conn, "SOS-1", text="x" * 400)
-    met = wiki_repo.context_markdown(conn, pid, budget=200)
+    met = wiki_repo.context_markdown(conn, pid, budget=200, query="[[globaal]]")
+    assert "globale kennis" in zonder
     assert met.endswith(zonder)
     assert met.startswith(wiki_repo.GUARDRAIL_HEADING)
 
@@ -161,7 +159,7 @@ def _standalone(conn, title, text, *, scope=(), active=True):
     return ref
 
 
-def test_complete_sets_reach_item_queue_executor_and_ticket_memory(seeded, client, auth, monkeypatch):
+def test_complete_sets_reach_item_queue_executor_and_ticket_memory(seeded, client, auth):
     conn = seeded
     project_ref = _standalone(conn, "Project rule", "Read the entire project rule.")
     scoped_refs = [
@@ -210,10 +208,6 @@ def test_complete_sets_reach_item_queue_executor_and_ticket_memory(seeded, clien
     assert context["applicable_guardrails"] == rules
     assert context["guardrails_warning"] == item["guardrails_warning"]
 
-    def unavailable(*args):
-        raise hindsight.HindsightUnavailable()
-
-    monkeypatch.setattr(hindsight, "recalled_pages", unavailable)
     memory_url = "/api/v1/projects/SOS/wiki/context"
     project_memory = client.get(memory_url, headers=auth)
     assert project_memory.status_code == 200 and project_ref in project_memory.text

@@ -153,6 +153,6 @@ def apply_document(conn, document: Document, actor_id: int) -> dict:
             project_id = project_row['id']
             projects.update(conn, project_id, {'name': project.name})
         projects.set_triage_enabled(conn, project_id, project.triage_enabled)
-        projects.set_wiki_compile_enabled(conn, project_id, project.wiki_compile_enabled)
+        projects.set_knowledge_ticket_reuse(conn, project_id, project.wiki_compile_enabled)
         repo.replace_access(conn, project_id, project.type_defaults, project.agent_overrides)
     return result

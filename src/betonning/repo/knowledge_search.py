@@ -145,7 +145,7 @@ class Passage:
 
 
 _WIKI_SCOPE = """
-    w.hindsight_digest IS NULL AND (w.project_id IS NULL OR
+    (w.project_id IS NULL OR
         (p.id = :project_id AND p.archived_at IS NULL))
 """
 _WIKI_FIELDS = "w.id, w.slug, w.title, w.updated_at, w.source_kind, w.source_author_id, w.protected, p.key"
@@ -216,7 +216,7 @@ def _ticket_scope() -> str:
     return f"""
         p.id = :project_id AND p.archived_at IS NULL AND i.archived_at IS NULL
         AND {items.task_sql('i')}
-        AND (i.id = :current_item OR (:reuse AND p.wiki_compile_enabled = 1))
+        AND (i.id = :current_item OR (:reuse AND p.knowledge_ticket_reuse = 1))
     """
 
 
@@ -677,5 +677,4 @@ def rebuild_indexes(conn: sqlite3.Connection) -> None:
             INSERT INTO wiki_passages(page_id, title, slug, heading, heading_start, body_md, body_start)
             SELECT w.id, w.title, w.slug, value->>0, value->>1, value->>2, value->>3
             FROM wiki_pages w, json_each(wiki_passages_json(w.body_md))
-            WHERE w.hindsight_digest IS NULL
         """)

@@ -27,12 +27,10 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, bodylimit, feedback_peer, resource_limits, installation_runtime
-from .repo import wiki, wiki_migration
 from .repo import installation_settings
 from . import db as db_module
 from . import deferred_worker
 from . import embeddings as embeddings_module
-from . import hindsight_tickets
 from . import llm as llm_module
 from . import mcp_stats
 from . import ratelimit as ratelimit_module
@@ -179,12 +177,12 @@ def kickstart_payload() -> dict:
         "service": "Betonning",
         "purpose": (
             "Lokaal FastAPI + SQLite ticketsysteem met MCP/REST en een "
-            "Hindsight-geheugen voor agents."
+            "lokaal geheugen voor agents."
         ),
         "api_base": "/api/v1",
         "mcp_url": "/mcp/",
         "auth": {
-            "required_for": ["REST API", "MCP tools", "Hindsight context"],
+            "required_for": ["REST API", "MCP tools", "knowledge context"],
             "header": "Authorization: Bearer <api-key>",
             "note": (
                 "Alleen /kickstart is publiek. Gebruik voor alle operationele "
@@ -194,7 +192,8 @@ def kickstart_payload() -> dict:
             ),
         },
         "first_steps": [
-            "Laad eerst memory: MCP load_memory(project='BETON') of GET /api/v1/projects/{KEY}/wiki/context.",
+            "Start of hervat met MCP get_work_context(ref) of GET /api/v1/items/{ref}/work-context.",
+            "Gebruik load_memory met project en query voor gericht zoeken.",
             "Kies de project-scope en lees tickets via MCP of REST; refs zijn globaal zoals BETON-155.",
             "Pak je een ticket op, zet het meteen op in-progress.",
             "Werk via voorstel/preview/bevestiging wanneer een flow dat vereist.",
@@ -203,7 +202,7 @@ def kickstart_payload() -> dict:
         "instructions_md": (
             "# Betonning agent-kickstart\n\n"
             "Gebruik Betonning als taak-tracker en persistent geheugen. Begin elke "
-            "taak met het laden van het Hindsight-geheugen voor de juiste project-key. "
+            "taak met get_work_context. Gebruik load_memory voor gericht zoeken in lokaal geheugen. "
             "Praat met Betonning via MCP of via de REST API onder `/api/v1`; stuur "
             "altijd `Authorization: Bearer <api-key>` mee behalve op dit publieke "
             "kickstart-endpoint.\n\n"
@@ -236,10 +235,6 @@ async def lifespan(app: FastAPI):
     # Migraties één keer draaien; requests openen daarna hun eigen connectie.
     conn = db_module.init_db(app.state.db_path)
     try:
-        receipt = wiki_migration.recovery_receipt(conn)
-        if receipt and receipt[3] == "offline-legacy" and env("HEGEMONE_HINDSIGHT_URL", ""):
-            raise RuntimeError("The offline knowledge recovery copy requires Hindsight to be disabled.")
-        legacy_knowledge = not wiki.is_local(conn)
         installation_runtime.publish(app, installation_runtime.prepare(app, installation_settings.get(conn)))
         if app.state.feedback_peer.receive_sha256:
             from .repo import feedback
@@ -266,15 +261,6 @@ async def lifespan(app: FastAPI):
                 )
             )
         )
-    if legacy_knowledge and env("HEGEMONE_HINDSIGHT_URL", ""):
-        from . import hindsight_sync
-
-        tasks.append(asyncio.create_task(hindsight_sync.sync_loop(app.state.db_path, stop)))
-        tasks.append(asyncio.create_task(hindsight_tickets.ticket_loop(
-            app.state.db_path, stop, lambda: app.state.installation_runtime.wiki,
-            debounce_seconds=app.state.wiki_compile_debounce,
-            interval_seconds=app.state.wiki_compile_interval,
-        )))
     tasks.append(asyncio.create_task(installation_runtime.supervise(app, stop)))
     # MCP-server (BETON-24) draait mee in de app op /mcp; z'n streamable-http
     # session-manager moet in de lifespan lopen. Alleen als gemount (mcp geïnstalleerd).
@@ -301,7 +287,7 @@ def create_app(
     llm_client=_UNSET,
     embed_client=_UNSET,
     enable_triage: bool | None = None,
-    enable_wiki_compile: bool | None = None,
+    enable_ticket_reuse: bool | None = None,
     enable_mcp: bool | None = None,
     enable_api_limits: bool = True,
     docs: bool | None = None,
@@ -328,7 +314,7 @@ def create_app(
     for name, value in [('llm_client', llm_client), ('embed_client', embed_client)]:
         if value is not _UNSET:
             app.state.runtime_overrides[name] = value
-    for name, value in [('enable_triage', enable_triage), ('enable_wiki_compile', enable_wiki_compile)]:
+    for name, value in [('enable_triage', enable_triage), ('enable_ticket_reuse', enable_ticket_reuse)]:
         if value is not None:
             app.state.runtime_overrides[name] = value
     app.state.db_path = str(db_path)
@@ -370,18 +356,6 @@ def create_app(
     app.state.triage_interval = int(
         env("BETONNING_TRIAGE_INTERVAL", triage_worker.DEFAULT_INTERVAL_SECONDS)
     )
-    # Leren van afgeronde tickets in Hindsight staat standaard uit.
-    if enable_wiki_compile is None:
-        enable_wiki_compile = env("BETONNING_WIKI_COMPILE_ENABLED", "").lower() in (
-            "1", "true", "yes", "on",
-        )
-    app.state.enable_wiki_compile = enable_wiki_compile
-    app.state.wiki_compile_debounce = int(
-        env("BETONNING_WIKI_COMPILE_DEBOUNCE", hindsight_tickets.DEFAULT_DEBOUNCE_SECONDS)
-    )
-    app.state.wiki_compile_interval = int(
-        env("BETONNING_WIKI_COMPILE_INTERVAL", hindsight_tickets.DEFAULT_INTERVAL_SECONDS)
-    )
     app.state.enable_dispatcher = enable_dispatcher
     app.state.deferred_interval = int(
         env("BETONNING_DEFERRED_INTERVAL", deferred_worker.DEFAULT_INTERVAL_SECONDS)
@@ -409,7 +383,7 @@ def create_app(
     def kickstart_head() -> Response:
         return Response(media_type="application/json")
 
-    # MCP-server (BETON-24) op /mcp: memory-provider voor MCP-native agents.
+    # MCP-server (BETON-24) op /mcp: kennis voor MCP-native agents.
     # Vóór de static-catch-all zodat /mcp voorrang houdt. Optioneel: alleen als de
     # 'mcp'-extra geïnstalleerd is (de dev/prod-venv heeft die; anders overgeslagen).
     if enable_mcp is None:

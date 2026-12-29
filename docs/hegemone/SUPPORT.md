@@ -13,11 +13,9 @@ Verification is tied to a revision and platform. Check its workflow result and
 | Backups | Stopped complete data directory plus persistent secret configuration | Native and Linux-container restore fixtures checked, including ownership and saved keys; fresh-operator persistence/relogin checked |
 | Windows native | No supported native procedure declared | Not verified |
 
-The local memory stack targets Linux x86-64 and Apple Silicon. Start with
-12 GiB of memory available to Docker and 30 GiB of free disk for images and
-model caches, plus space for your data and backups. These are starting
-allocations. CPU model processing can take several minutes per source;
-check the verification status for the exact release and platform.
+The standalone container targets Linux x86-64 and Apple Silicon. Allow room for
+the application images, the data volume and backups. Consult the release
+verification for the exact revision and platform.
 
 Run one application worker. Background tasks, in-memory request budgets and live
 session handling assume one process. A reverse proxy is required for public HTTPS;

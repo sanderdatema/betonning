@@ -16,7 +16,7 @@ class Snapshot:
     llm: object = field(repr=False)
     embedding: object = field(repr=False)
     triage: bool
-    wiki: bool
+    ticket_reuse: bool
     status: dict
     overrides: list[str]
 
@@ -71,15 +71,17 @@ def prepare(app, row, *, test_provider=None) -> Snapshot:
     flags = {}
     overrides = [name for name, variable in [("language", "LANGUAGE"), ("ai_language", "AI_LANGUAGE"), ("public_url", "PUBLIC_URL")]
                  if config.raw_env("BETONNING_" + variable) is not None]
-    for name, variable, injected in [('triage', 'TRIAGE_ENABLED', 'enable_triage'), ('wiki', 'WIKI_COMPILE_ENABLED', 'enable_wiki_compile')]:
-        setting = 'triage_enabled' if name == 'triage' else 'wiki_compile_enabled'
+    for name, variable, injected, setting in [
+        ('triage', 'TRIAGE_ENABLED', 'enable_triage', 'triage_enabled'),
+        ('ticket_reuse', 'KNOWLEDGE_TICKET_REUSE', 'enable_ticket_reuse', 'wiki_compile_enabled'),
+    ]:
         value = config.raw_env('BETONNING_' + variable)
         flags[name] = app.state.runtime_overrides.get(injected, truth(value) if value is not None else settings[setting])
         if injected in app.state.runtime_overrides or value is not None:
             overrides.append(setting)
-    values['BETONNING_WIKI_COMPILE_ENABLED'] = '1' if flags['wiki'] else '0'
+    values['BETONNING_KNOWLEDGE_TICKET_REUSE'] = '1' if flags['ticket_reuse'] else '0'
     return Snapshot(row['revision'] if row else 0, values, clients['llm'], clients['embedding'],
-                    flags['triage'], flags['wiki'], status, overrides)
+                    flags['triage'], flags['ticket_reuse'], status, overrides)
 
 
 def publish(app, snapshot):
@@ -91,7 +93,6 @@ def publish(app, snapshot):
         app.state.llm_client = snapshot.llm
         app.state.embed_client = snapshot.embedding
         app.state.enable_triage = snapshot.triage
-        app.state.enable_wiki_compile = snapshot.wiki
     loop = getattr(app.state, 'runtime_loop', None)
     if loop and loop.is_running():
         loop.call_soon_threadsafe(app.state.runtime_changed.set)

@@ -1347,7 +1347,7 @@ def build_instructions(
 
 
 def wiki_advertisement(conn: sqlite3.Connection, event: sqlite3.Row) -> dict:
-    """Adverteer Betonnings memory-provider aan de getriggerde agent (BETON-24).
+    """Adverteer Betonnings kenniscontext aan de getriggerde agent (BETON-24).
 
     De agent krijgt bij elke trigger een *slanke* wegwijzer naar zijn geheugen:
     alleen de URL om de volledige context op te halen — NIET de complete

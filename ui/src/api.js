@@ -205,9 +205,8 @@ export const api = {
   setAutoLock: (key, enabled) => req("PUT", `/projects/${key}/auto-lock`, { enabled }),
   setTriage: (key, enabled) => req("PUT", `/projects/${key}/triage`, { enabled }),
   backfillTriage: (key) => req("POST", `/projects/${key}/triage/backfill`),
-  setWikiCompile: (key, enabled) =>
+  setTicketReuse: (key, enabled) =>
     req("PUT", `/projects/${key}/wiki-compile`, { enabled }),
-  backfillWikiCompile: (key) => req("POST", `/projects/${key}/wiki-compile/backfill`),
   // Per-project agent-toegang (BETON-123). level=null bij setAgentAccess = inherit.
   access: (key) => req("GET", `/projects/${key}/access`),
   setTypeAccess: (key, type, level) =>
@@ -329,7 +328,7 @@ export const api = {
     req("POST", `/items/${ref}/relations`, { type, target }),
   deleteRelation: (ref, type, target) =>
     req("DELETE", `/items/${ref}/relations`, { type, target }),
-  // Wiki / memory-provider (BETON-24). project=null → globale wiki.
+  // Wiki (BETON-24). project=null → globale wiki.
   wikiProposals: (project) => req("GET", `/wiki-proposals${project ? `?project=${encodeURIComponent(project)}` : ""}`),
   wikiProposalScopes: () => req("GET", "/wiki-proposals/scopes"),
   wikiReview: (id, approve) => req("POST", `/wiki-proposals/${id}/review`, { approve }),

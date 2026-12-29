@@ -13,7 +13,7 @@ def application(directory: Path):
     return create_app(
         directory/'hegemone.db', attachments_dir=directory/'attachments',
         enable_dispatcher=False, enable_mcp=False, enable_triage=False,
-        enable_wiki_compile=False, llm_client=None, embed_client=None,
+        enable_ticket_reuse=False, llm_client=None, embed_client=None,
     )
 
 

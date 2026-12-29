@@ -79,7 +79,7 @@
           projectName={settingsProject.name}
           projectDescription={settingsProject.description}
           triageEnabled={settingsProject.triage_enabled}
-          wikiCompileEnabled={settingsProject.wiki_compile_enabled}
+          ticketReuseEnabled={settingsProject.wiki_compile_enabled}
           onback={() => (settingsProject = null)}
           onchanged={() => { load(); onchanged?.(); }}
         />

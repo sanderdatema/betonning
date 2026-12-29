@@ -1,4 +1,4 @@
-"""Wiki / memory-provider: repo-scoping + CRUD-API + agent-context (BETON-24)."""
+"""Lokale wiki: repo-scoping + CRUD-API + agent-context (BETON-24)."""
 
 from __future__ import annotations
 

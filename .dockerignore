@@ -54,7 +54,6 @@
 !src/betonning/api/triage_chat.py
 !src/betonning/api/users.py
 !src/betonning/api/wiki.py
-!src/betonning/api/wiki_migration.py
 !src/betonning/api/wiki_review.py
 !src/betonning/api/work.py
 !src/betonning/api/work_packages.py
@@ -72,9 +71,6 @@
 !src/betonning/execution_adapter.py
 !src/betonning/execution_errors.py
 !src/betonning/feedback_peer.py
-!src/betonning/hindsight.py
-!src/betonning/hindsight_sync.py
-!src/betonning/hindsight_tickets.py
 !src/betonning/installation_config.py
 !src/betonning/installation_runtime.py
 !src/betonning/llm.py
@@ -171,6 +167,7 @@
 !src/betonning/migrations/084_local_wiki.sql
 !src/betonning/migrations/085_wiki_recovery.sql
 !src/betonning/migrations/086_wiki_passages.sql
+!src/betonning/migrations/087_local_knowledge_schema.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -221,7 +218,6 @@
 !src/betonning/repo/users.py
 !src/betonning/repo/webhook_tests.py
 !src/betonning/repo/wiki.py
-!src/betonning/repo/wiki_migration.py
 !src/betonning/repo/wiki_review.py
 !src/betonning/repo/work_context.py
 !src/betonning/repo/work_packages.py
@@ -256,7 +252,6 @@
 !src/betonning/uploads.py
 !src/betonning/webhook_targets.py
 !src/betonning/webhooks.py
-!tools/migrate_wiki.py
 !ui/index.html
 !ui/package-lock.json
 !ui/package.json

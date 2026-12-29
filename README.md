@@ -42,9 +42,9 @@ container installation requires Git metadata.
 ## Local container installation
 
 Requirements: Docker Engine with the Compose plugin. The application stores
-approved knowledge and revisions in SQLite and can run without an inference
-service. The browser setup flow supports English and Dutch. Existing Hindsight
-installations can start the full Compose stack to recover their external sources.
+approved knowledge and revisions in SQLite. The browser setup flow supports
+English and Dutch. Before reusing an existing installation, follow the
+[upgrade procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation).
 
 ### Install with an AI agent
 
@@ -148,12 +148,10 @@ the original host and scheme.
 Set `HEGEMONE_PUBLIC_URL` to the URL users will open when you need a deployment override. This configuration does not
 provision a public host, domain or network route.
 
-The application runs as an unprivileged user and stores its SQLite database and
-attachments in a named volume. Hindsight stores its PostgreSQL data and Ollama
-stores downloaded models in separate named volumes. Do not use `docker compose
-down -v` unless you intend to delete all application, memory, and model data.
-Run a single application worker; background work and rate limits assume one
-process.
+The application runs as an unprivileged user. The named data volume holds
+SQLite, including approved knowledge and revision history, and attachments.
+Preserve this volume across container replacement. Run one application worker
+because background work and rate limits assume one process.
 
 ## Configuration and integrations
 
@@ -163,8 +161,9 @@ Further users and agents are managed after sign-in through the application.
 API keys are shown once; the browser uses an HttpOnly session and does not persist
 your key in local storage.
 
-AI triage and wiki compilation are off by default. Configure users, agent types,
-model mappings and webhook delivery settings deliberately before enabling them.
+AI triage and recall from completed tickets are off by default. Enable ticket
+recall in both installation and project settings to include eligible tickets in
+local agent memory. AI triage uses its own provider and opt-ins.
 No Hermes endpoint is assumed by the container configuration.
 In **Agents & users**, human administrators can test an active agent's saved
 webhook. This queues one synthetic stand-down event through the normal signed
@@ -229,48 +228,33 @@ explaining how the condition was met. Other matching pauses still apply.
 
 ## Health and operation
 
-`docker compose ps` shows service state and health. Check `http://localhost:8000/health`
-for application startup and migrations. If you also run Hindsight for legacy
-recovery, check `http://localhost:9999/dashboard` and use
-`docker compose logs hindsight ollama ollama-init` for model-download failures.
+Use `docker compose ps hegemone` to see service health and
+`docker compose logs hegemone` for startup or migrations. The application
+also reports startup readiness at `http://localhost:8000/health`.
 
 For a consistent backup, pause writes and stop the application before archiving
-its data volume. For legacy recovery, stop Hindsight too and back up both data
-volumes as shown below. Use the same pinned Hindsight image for backup and restore
-so its `tar` utility and file ownership match the database volume:
+its data volume. Keep the archive and persistent secret configuration outside
+the checkout.
 
 ```sh
-docker compose stop hegemone hindsight
-docker compose run --rm --no-deps -T --entrypoint tar hegemone -C /data -cf - . > hegemone-backup.tar
-docker compose run --rm --no-deps -T --entrypoint tar hindsight -C /home/hindsight/.pg0 -cf - . > hindsight-backup.tar
-docker compose up -d --wait --wait-timeout 900
+docker compose stop hegemone
+(umask 077; docker compose run --rm --no-deps -T --entrypoint tar hegemone -C /data -cf - . > hegemone-backup.tar)
+docker compose up -d --wait hegemone
 ```
 
-Store both archives and persistent runtime secret configuration in a private
-backup location. Restore only to empty data volumes in a separate replacement
-installation. The example uses a new Compose project, `hegemone-restore`, with
-its `.env` and the same encryption material configured. Choose a free
-`HEGEMONE_PORT` and `HINDSIGHT_DASHBOARD_PORT` on the same host:
+Restore to an empty volume in a separate Compose project. Configure its private
+`.env` with the matching encryption material and an unused `HEGEMONE_PORT`.
 
 ```sh
 docker compose -p hegemone-restore create hegemone
 docker compose -p hegemone-restore run --rm --no-deps -T --entrypoint tar hegemone -C /data -xf - --no-same-owner < hegemone-backup.tar
-docker compose -p hegemone-restore create hindsight
-docker compose -p hegemone-restore run --rm --no-deps -T --entrypoint tar hindsight -C /home/hindsight/.pg0 -xf - --no-same-owner < hindsight-backup.tar
-docker compose -p hegemone-restore up -d --wait --wait-timeout 900
+docker compose -p hegemone-restore up -d --wait hegemone
 ```
 
-Each helper runs under the service's own volume identity and creates restored
-files under that identity. Do not extract over an existing running database or
-a directory with stale WAL files. Ollama and Hindsight's model caches can be
-downloaded again; they are not needed to restore application records or memory.
-Never upload a production backup to public CI.
-
-For an existing Docker installation with Hindsight sources, preserve both
-volumes and start the full stack with the existing Compose project. Follow
-[legacy knowledge recovery](NATIVE_DEPLOYMENT.md#restore-a-hindsight-installation-to-sqlite)
-while the source service is available. For SQLite-only installations, the
-application volume contains the approved wiki and its revision history.
+The helper writes files with the application's volume identity. For a backup
+from an older installation, complete the
+[upgrade procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation) before
+starting the current version.
 
 Focused tests cover schema-51 data preservation and stopped-directory restore.
 The local Linux/arm64 container smoke also verified fresh setup, non-root volume

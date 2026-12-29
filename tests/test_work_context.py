@@ -144,7 +144,7 @@ def test_knowledge_delta_and_live_sources(client, auth, project, monkeypatch, la
 
 
 def test_related_conclusion_changes_and_disappears(client, auth, project, monkeypatch):
-    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "1")
+    monkeypatch.setenv("HEGEMONE_KNOWLEDGE_TICKET_REUSE", "1")
     assert client.put(f"/api/v1/projects/{project}/wiki-compile", headers=auth,
                       json={"enabled": True}).status_code == 200
     ref = _create(client, auth, project, title="Validate fixture").json()["ref"]

@@ -14,7 +14,7 @@ from ..models import WikiPageCreate, WikiPageUpdate
 from ..repo import wiki as wiki_repo
 from ..repo import wiki_review
 
-router = APIRouter(tags=["Hindsight"])
+router = APIRouter(tags=["Knowledge"])
 
 
 def _submit_review(conn, *args, **kwargs):

@@ -61,7 +61,7 @@ def test_mcp_owner_cleanup_and_limits(tmp_path):
         enable_mcp=True,
         enable_dispatcher=False,
         enable_triage=False,
-        enable_wiki_compile=False,
+        enable_ticket_reuse=False,
     )
     manager = app.state.mcp.session_manager
     manager.max_sessions = 1

@@ -54,8 +54,8 @@ def test_kickstart_is_public_agent_json(tmp_path):
         assert body["api_base"] == "/api/v1"
         assert body["mcp_url"] == "/mcp/"
         assert body["auth"]["header"] == "Authorization: Bearer <api-key>"
-        assert "load_memory" in body["first_steps"][0]
-        assert "Hindsight-geheugen" in body["instructions_md"]
+        assert "get_work_context" in body["first_steps"][0]
+        assert "lokaal geheugen" in body["instructions_md"]
         assert "Betonning UI" not in r.text
 
         head = c.head("/kickstart")

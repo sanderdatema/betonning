@@ -59,3 +59,49 @@ the service. It does not overwrite live data or undo schema migrations. Review
 migration compatibility before deployment; any database restore is a separate,
 deliberate operation using the matching backup. Previous releases and staging
 bundles are retained for operator inspection; prune them deliberately as needed.
+
+## Upgrade an older installation
+
+Take a consistent, stopped backup of the complete application data directory
+and its matching secret configuration, and retain the previous release. Fresh
+databases and SQLite schemas below 60 can run the current migrations directly.
+For a source from the era of the retired knowledge service, use the separate
+`knowledge-transfer-v1` revision at
+`549456783a56b2102d207d039d48c4ed26d69d11`. The current release requires a
+verified transfer receipt in existing schemas 60–86, including installations
+whose pages already reside in SQLite.
+
+1. Open a separate checkout with `git worktree add --detach /private/knowledge-transfer-v1
+   549456783a56b2102d207d039d48c4ed26d69d11`, or unpack the matching source
+   archive. Run `uv sync --locked --extra mcp` there. Use this checkout's
+   `tools/knowledge_archive.md` and `tools/knowledge_recovery.md`.
+2. Work from consistent copies in private directories, with source and target
+   at separate paths. Reconcile pending writes and proposals on the matching
+   legacy installation, then freeze its writers. Keep any external originals
+   and evidence readable with the matching configuration. On the source copy,
+   use the transfer revision's `tools/serve_knowledge_archive.py` to apply
+   schema 86 as needed and serve loopback-only archive reads without starting
+   integration workers. Make a consistent stopped target copy at schema 86
+   and verify all authorized source scopes and dispositions. Use the
+   provider-absence procedure only if you verified that no external source
+   or pending delivery belongs to the installation.
+3. Export with the pinned archive tool, review the private report, and run
+   `rehearse` and `activate` from the pinned recovery tool on the stopped
+   target named `trial.sqlite3`. Preserve the source backup, manifest,
+   recovery report, and any restricted archive outside the application. The
+   offline return exercise belongs to the transfer revision. Run `resume-local`
+   there after the exercise so the receipt again records local activation.
+4. With all writers still stopped, use the verified target database together
+   with the matching attachments and configuration on an isolated replacement
+   installation. Before opening writes, check page bodies, revisions,
+   protections, scopes, linked sources and project memory. Start the current
+   release only with the verified copy. Use the matching stopped backup and
+   previous release if you need to return after the schema upgrade.
+
+Keep the old service, volumes and backup intact during the procedure. For Compose,
+use a separate project and retain the original installation's Compose file.
+For a native service, prepare the replacement data directory before activating the
+release. Remove the retired service configuration from the replacement app
+environment. Configure **Include completed tickets in local knowledge recall**
+in Installation settings or use `HEGEMONE_KNOWLEDGE_TICKET_REUSE` to carry
+forward a previous environment-based ticket recall opt-in.

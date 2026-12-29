@@ -156,7 +156,7 @@ def test_durable_quota_returns_429_before_handler(tmp_path, monkeypatch):
         enable_dispatcher=False,
         enable_mcp=False,
         enable_triage=False,
-        enable_wiki_compile=False,
+        enable_ticket_reuse=False,
     )
     with TestClient(app) as client:
         response = client.post(

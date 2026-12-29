@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import closing
 from types import SimpleNamespace
 
 import httpx
@@ -211,28 +210,6 @@ def test_set_memory_upserts(mcp_env):
     updated = _run(mcp_server.set_memory("s", "T", "twee"))
     assert created["status"] == updated["status"] == "verified"
     assert updated["body_md"] == "twee"
-
-
-def test_set_memory_accepted_write_is_unverified_before_delivery(mcp_env, monkeypatch):
-    from betonning import hindsight, hindsight_sync
-
-    with closing(db_module.connect(mcp_env.state.db_path)) as conn:
-        conn.execute("UPDATE wiki_storage SET mode='hindsight' WHERE id=1")
-    documents = {}
-    monkeypatch.setattr(hindsight, "enabled", lambda: True)
-    monkeypatch.setattr(hindsight, "ensure_bank", lambda bank: None)
-    monkeypatch.setattr(hindsight, "read_document", lambda bank, key: documents.get((bank, key)))
-    monkeypatch.setattr(hindsight, "write_document", lambda bank, key, source: documents.update({(bank, key): source}))
-
-    result = _run(mcp_server.set_memory("guide", "Guide", "Durable knowledge", project="SOS"))
-    assert result["status"] == "unverified"
-    assert result["reason"] == "readback_unavailable"
-
-    # One page and its initial revision are delivered once, without resubmitting the tool call.
-    assert hindsight_sync.deliver_next(mcp_env.state.db_path)
-    assert hindsight_sync.deliver_next(mcp_env.state.db_path)
-    assert not hindsight_sync.deliver_next(mcp_env.state.db_path)
-    assert _run(mcp_server.get_memory_page("guide", project="SOS"))["body_md"] == "Durable knowledge"
 
 
 def test_set_memory_stale_readback_does_not_repeat_write(monkeypatch, mcp_env):

@@ -33,7 +33,7 @@
     projectName,
     projectDescription = "",
     triageEnabled = false,
-    wikiCompileEnabled = false,
+    ticketReuseEnabled = false,
     autoLockEnabled = true,
     canSetAutoLock = false,
     onback,
@@ -49,9 +49,8 @@
   let backfillMsg = $state("");
   let autoLock = $state(autoLockEnabled);
   let autoLockBusy = $state(false);
-  let wikiCompile = $state(wikiCompileEnabled);
+  let ticketReuse = $state(ticketReuseEnabled);
   let wikiBusy = $state(false);
-  let wikiBackfillMsg = $state("");
 
   let nameDraft = $state(projectName || "");
   let nameSaved = $state(false);
@@ -162,24 +161,16 @@
     });
   }
 
-  // --- Wiki-compiler ---
-  async function toggleWikiCompile() {
+  // --- Lokale kenniscontext ---
+  async function toggleTicketReuse() {
     wikiBusy = true;
-    const next = !wikiCompile;
+    const next = !ticketReuse;
     await guard(async () => {
-      const p = await api.setWikiCompile(projectKey, next);
-      wikiCompile = p.wiki_compile_enabled;
+      const p = await api.setTicketReuse(projectKey, next);
+      ticketReuse = p.wiki_compile_enabled;
     });
     wikiBusy = false;
   }
-  async function wikiBackfill() {
-    wikiBackfillMsg = "";
-    await guard(async () => {
-      const r = await api.backfillWikiCompile(projectKey);
-      wikiBackfillMsg = $t("projectSettings.wikiQueued", {count: r.queued});
-    });
-  }
-
   // --- Agent-toegang (BETON-123) ---
   // Type-niveau: 'assign' is de globale default → als niveau wissen (null) i.p.v.
   // een expliciete rij. none/respond zetten wel een rij.
@@ -439,7 +430,7 @@
     {/if}
   </section>
 
-  <!-- Wiki-compiler -->
+  <!-- Lokale kenniscontext -->
   <section class="ps-sec">
     <div class="ps-head"><BookOpen size={15} /> {$t("projectSettings.wiki")}</div>
     <div class="ps-row ps-triage">
@@ -448,24 +439,16 @@
       </span>
       <button
         class="switch"
-        class:on={wikiCompile}
+        class:on={ticketReuse}
         role="switch"
-        aria-checked={wikiCompile}
+        aria-checked={ticketReuse}
         aria-label={$t("projectSettings.wiki")}
         disabled={wikiBusy}
-        onclick={toggleWikiCompile}
+        onclick={toggleTicketReuse}
       >
         <span class="knob"></span>
       </button>
     </div>
-    {#if wikiCompile}
-      <div class="ps-row">
-        <button class="sm" onclick={wikiBackfill}>
-          <RotateCcw size={14} /> {$t("projectSettings.wikiExisting")}
-        </button>
-        {#if wikiBackfillMsg}<span class="ps-ok">{wikiBackfillMsg}</span>{/if}
-      </div>
-    {/if}
   </section>
 
   <!-- Agent-toegang (BETON-123) -->

@@ -493,15 +493,15 @@ def test_delete_unknown_project_label_404(client, auth):
     assert client.delete("/api/v1/projects/SOS/labels/nope", headers=auth).status_code == 404
 
 
-# --- Wiki-compiler opt-in + backfill (BETON-24) ---------------------------
+# --- Completed ticket recall opt-in --------------------------------------
 
 
-def test_project_defaults_to_wiki_compile_disabled(client, auth):
+def test_project_defaults_to_ticket_reuse_disabled(client, auth):
     r = _make_project(client, auth)
     assert r.json()["wiki_compile_enabled"] is False
 
 
-def test_set_wiki_compile_optin_toggles(client, auth):
+def test_set_ticket_reuse_optin_toggles(client, auth):
     _make_project(client, auth)
     r = client.put("/api/v1/projects/SOS/wiki-compile", json={"enabled": True}, headers=auth)
     assert r.status_code == 200 and r.json()["wiki_compile_enabled"] is True
@@ -509,30 +509,11 @@ def test_set_wiki_compile_optin_toggles(client, auth):
     assert r.json()["wiki_compile_enabled"] is False
 
 
-def test_wiki_compile_backfill_requires_optin(client, auth, conn):
-    conn.execute("INSERT INTO hindsight_ticket_feed VALUES(1)")
-    _make_project(client, auth)
-    created = client.post("/api/v1/projects/SOS/items", json={"title": "x"}, headers=auth).json()
-    # Zonder opt-in → 400.
-    assert client.post(
-        "/api/v1/projects/SOS/wiki-compile/backfill", headers=auth
-    ).status_code == 400
-    # Met opt-in: alleen closed items worden ingepland. Nieuw item is niet closed → 0.
-    client.put("/api/v1/projects/SOS/wiki-compile", json={"enabled": True}, headers=auth)
-    r = client.post("/api/v1/projects/SOS/wiki-compile/backfill", headers=auth)
-    assert r.status_code == 200 and r.json()["queued"] == 0
-    # Zet het item op done → dan plant backfill het wél in.
-    client.patch(f"/api/v1/items/{created['ref']}", json={"state": "done"}, headers=auth)
-    r = client.post("/api/v1/projects/SOS/wiki-compile/backfill", headers=auth)
-    assert r.json()["queued"] == 1
-
-
-def test_wiki_compile_endpoints_require_auth(client, auth):
+def test_ticket_reuse_endpoint_requires_auth(client, auth):
     _make_project(client, auth)
     assert client.put(
         "/api/v1/projects/SOS/wiki-compile", json={"enabled": True}
     ).status_code == 401
-    assert client.post("/api/v1/projects/SOS/wiki-compile/backfill").status_code == 401
 
 
 # --- Agent-toegang (BETON-123) --------------------------------------------

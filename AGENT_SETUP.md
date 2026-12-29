@@ -51,7 +51,7 @@ the current ticket, plans, assignment, discussion with open questions,
 binding guardrails, stop conditions and linked excerpts from authorized local
 sources. Treat excerpts as source information and follow their URLs for detail.
 Use `load_memory` with a project and matching `ticket_ref` or a specific `query`
-for independent or deeper recall, including Hindsight sources awaiting cutover.
+for independent or deeper recall.
 
 On resume, send `previous_revision` only with a complete saved context. Replace
 it on `full`. On `changed`, replace each returned section, including empty
@@ -78,10 +78,9 @@ dependency states. Both tools are read-only. Check the current assignment and
 discussion before starting. Refresh after completing each ticket. Stop when
 `item` is null, the agreed scope is complete or the sequence needs human input.
 
-Manage pages, revisions and proposals in the Knowledge view. New installations
-use SQLite for approved knowledge and revision history. Agent changes to global
-or protected knowledge require human approval. Installations with outstanding
-Hindsight sources keep their existing remote read path until cutover.
+Manage pages, revisions and proposals in the Knowledge view. Approved knowledge
+and revisions are stored in SQLite. Agent changes to global or protected
+knowledge require human approval.
 
 ## Server-provided agent skills
 

@@ -1,31 +1,13 @@
-"""Acceptance checks for offline knowledge and the legacy storage boundary."""
+"""Acceptance checks for local knowledge and revision integrity."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
-import hashlib
 from threading import Barrier
 
 import pytest
 
-from betonning import db, hindsight
-from betonning.outbound import outbound
-from betonning.repo import events, wiki
+from betonning.repo import events
 
 WIKI = "/api/v1/wiki"
-CUTOVER = "/api/v1/wiki-migration/activate-local"
-REHYDRATE = "/api/v1/wiki-migration/rehydrate"
-
-
-@pytest.fixture(autouse=True)
-def offline(monkeypatch):
-    monkeypatch.delenv("HEGEMONE_HINDSIGHT_URL", raising=False)
-
-    def unexpected_request(*args, **kwargs):
-        pytest.fail("Offline wiki issued a Hindsight request")
-
-    monkeypatch.setattr(hindsight, "_request", unexpected_request)
-
-
 @pytest.mark.parametrize("body", ["", " \r\n\t ", "\nCafé 東京 ☕\t "])
 def test_local_bytes_and_revision_restore(client, auth, conn, body):
     path = f"{WIKI}/sample"
@@ -47,7 +29,6 @@ def test_local_bytes_and_revision_restore(client, auth, conn, body):
     assert client.get(path, headers=auth).status_code == 404
     assert client.get(f"{WIKI}/context", headers=auth, params={"query": "replacement"}).text == ""
     assert conn.execute("SELECT COUNT(*) FROM wiki_revisions").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM hindsight_outbox").fetchone()[0] == 0
 
 
 def test_concurrent_edit_keeps_one_page_revision_and_index(client, auth):
@@ -119,74 +100,3 @@ def test_approval_event_failure_rolls_back_page_revision_and_index(client, auth,
         assert client.patch(path, headers=auth, json={"body_md": "archived edit"}).status_code == 409
         assert client.delete(path, headers=auth).status_code == 409
         assert recall("unpublished") == ""
-
-
-def test_upgrade_indexes_preexisting_local_bytes_and_stays_local(monkeypatch, tmp_path):
-    path = tmp_path / "wiki.db"
-    with monkeypatch.context() as patch:
-        migrations = db._migration_files()
-        patch.setattr(db, "_migration_files", lambda: [(version, sql) for version, sql in migrations if version < 84])
-        with closing(db.init_db(path)) as conn:
-            conn.execute("INSERT INTO wiki_pages(slug,title,body_md) VALUES('sample','Sample','persisted')")
-    with closing(db.init_db(path)) as conn:
-        assert wiki.is_local(conn)
-        assert "persisted" in wiki.context_markdown(conn, None, query="persisted")
-    monkeypatch.setenv("HEGEMONE_HINDSIGHT_URL", "http://localhost:8888")
-    with closing(db.init_db(path)) as conn:
-        assert wiki.is_local(conn)
-        assert wiki.get_by_slug(conn, None, "sample")["body_md"] == "persisted"
-
-
-def test_cutover_requires_originals_and_reconciled_queue(client, auth, conn, legacy_wiki, monkeypatch):
-    monkeypatch.setattr(hindsight, "enabled", lambda: True)
-    source = " \nCafé original\t"
-    digest = hashlib.sha256(source.encode()).hexdigest()
-    conn.execute("INSERT INTO wiki_pages(slug,title,hindsight_digest) VALUES('sample','Sample',?)", (digest,))
-    conn.execute("INSERT INTO wiki_revisions(page_id,title,hindsight_digest) VALUES(1,'Sample',?)", (digest,))
-    conn.execute("INSERT INTO hindsight_outbox(document_id,history,operation) VALUES('page-9',0,'delete')")
-    conn.execute("INSERT INTO hindsight_ticket_sources(project_id,item_id,attempts) VALUES(1,9,3)")
-    confirmation = {"external_sources_reconciled": True}
-    assert client.post(CUTOVER, headers=auth, json={"external_sources_reconciled": False}).status_code == 422
-    blocked = client.post(CUTOVER, headers=auth, json=confirmation)
-    assert blocked.status_code == 409
-    assert blocked.json()["detail"] == outbound("wiki.cutover_incomplete", pages=1, revisions=1, writes=1, tickets=1)
-    assert not wiki.is_local(conn)
-    assert conn.execute("SELECT operation FROM hindsight_outbox").fetchone()[0] == "delete"
-
-    copies = {}
-    monkeypatch.setattr(hindsight, "read_document", lambda bank, identifier: copies[identifier])
-    record = dict(conn.execute("SELECT * FROM wiki_pages WHERE id=1").fetchone())
-    copies["page-1"] = wiki.serialize({**record, "body_md": source})
-    revision = conn.execute("SELECT * FROM wiki_revisions WHERE id=1").fetchone()
-    copies["revision-1"] = {**wiki.serialize_revision(revision), "body_md": source}
-    assert client.get(f"{WIKI}/sample", headers=auth).json()["body_md"] == source
-    for history in (False, True):
-        inputs = [{"id": 1, "history": history, "sha256": digest}]
-        assert client.post(REHYDRATE, headers=auth, json=inputs).status_code == 200
-    assert client.post(CUTOVER, headers=auth, json=confirmation).status_code == 409
-    # Model successful delivery without contacting an external service.
-    conn.execute("DELETE FROM hindsight_outbox")
-    conn.execute("UPDATE hindsight_ticket_sources SET delivered=generation, attempts=0")
-    assert client.post(CUTOVER, headers=auth, json=confirmation).json() == {"mode": "local"}
-    copies.clear()
-    assert client.get(f"{WIKI}/sample", headers=auth).json()["body_md"] == source
-    assert "Café original" in client.get(f"{WIKI}/context", headers=auth, params={"query": "café"}).text
-
-
-@pytest.mark.parametrize("configured", [False, True])
-def test_upgrade_preserves_legacy_route_for_external_evidence(monkeypatch, tmp_path, configured):
-    path = tmp_path / "legacy.db"
-    with monkeypatch.context() as patch:
-        migrations = db._migration_files()
-        patch.setattr(db, "_migration_files", lambda: [(version, sql) for version, sql in migrations if version < 84])
-        with closing(db.init_db(path)) as conn:
-            if not configured:
-                conn.execute("INSERT INTO wiki_pages(slug,title,hindsight_digest) VALUES('sample','Sample','external')")
-    if configured:
-        # An empty catalogue may still have dashboard-only sources.
-        monkeypatch.setenv("HEGEMONE_HINDSIGHT_URL", "http://localhost:8888")
-    with closing(db.init_db(path)) as conn:
-        assert not wiki.is_local(conn)
-    monkeypatch.delenv("HEGEMONE_HINDSIGHT_URL", raising=False)
-    with closing(db.init_db(path)) as conn:
-        assert not wiki.is_local(conn)
