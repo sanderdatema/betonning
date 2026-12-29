@@ -381,7 +381,10 @@ def _informational_agent_comment(
     actor = users_repo.get(conn, event["actor_id"]) if event["actor_id"] is not None else None
     if actor is None or actor["kind"] != "agent":
         return False
-    comment = comments_repo.get(conn, json.loads(event["payload"]).get("comment_id"))
+    payload = json.loads(event["payload"])
+    if user["handle"] in payload.get("addressed_to", ()):
+        return False
+    comment = comments_repo.get(conn, payload.get("comment_id"))
     return comment is not None and user["handle"] not in mentions_mod.parse(comment["body_md"])
 
 
@@ -820,13 +823,13 @@ def build_trigger(
         if comment is not None:
             excerpt = comment["body_md"]
             mentioned_in = "comment"
-            addressed_to = sorted(mentions_mod.parse(excerpt))
+            addressed_to = sorted(set(ev_payload.get("addressed_to", ())).union(mentions_mod.parse(excerpt)))
     if excerpt is None and item["description_md"]:
         excerpt = item["description_md"]
         mentioned_in = "description"
 
     handle = user["handle"]
-    if handle in mentions_mod.parse(excerpt):
+    if handle in (addressed_to if addressed_to is not None else mentions_mod.parse(excerpt)):
         trigger_type = "mention"
     elif items_repo.is_task(item) and item["assignee_id"] == user["id"]:
         trigger_type = "assigned"

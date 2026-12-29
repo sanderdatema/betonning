@@ -83,8 +83,11 @@ def test_instruction_actions_and_data_are_language_independent(
         "blocked": "acknowledge",
     }
     assert en["expected_action"] == nl["expected_action"] == expected[action_case]
-    assert en["reply"]["ref"] == nl["reply"]["ref"] == "OWN-12"
-    assert en["reply"]["url"] == nl["reply"]["url"]
+    if expected[action_case] in ("none", "stand_down"):
+        assert en["reply"] is None and nl["reply"] is None
+    else:
+        assert en["reply"]["ref"] == nl["reply"]["ref"] == "OWN-12"
+        assert en["reply"]["url"] == nl["reply"]["url"]
     assert [entry["hoe"] for entry in en["read"]] == [
         entry["hoe"] for entry in nl["read"]
     ]

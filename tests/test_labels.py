@@ -17,7 +17,7 @@ def test_create_and_list_labels(client, auth, project):
     )
     assert r.status_code == 201
     labels = client.get("/api/v1/projects/SOS/labels", headers=auth).json()
-    assert [label_entry["name"] for label_entry in labels] == ["complex", "opus", "routine", "standaard"]
+    assert [label_entry["name"] for label_entry in labels] == ["complex", "opus", "routine", "standaard", "zeer-complex"]
 
 
 def test_duplicate_label_409(client, auth, project):

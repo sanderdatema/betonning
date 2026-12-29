@@ -11,7 +11,7 @@ from betonning import embeddings as emb
 from betonning import llm as llm_mod
 from betonning import storage
 from betonning import triage as triage_mod
-from betonning import triage_worker
+from betonning import triage_worker, webhooks
 from betonning.mentions import parse as parse_mentions
 from betonning.repo import attachments as attachments_repo
 from betonning.repo import comments as comments_repo
@@ -2425,6 +2425,13 @@ def test_triage_comment_reaches_the_asker(conn, seeded):
     delivered = _delivered_handles(conn, item["id"])
     assert "joop" in delivered  # de aangesprokene
     assert "lies" not in delivered  # de assignee, niet aangesproken
+    event = conn.execute(
+        "SELECT * FROM events WHERE item_id=? AND actor_id=? AND type='comment.created' ORDER BY id DESC",
+        (item["id"], triage_id),
+    ).fetchone()
+    trigger = webhooks.build_trigger(conn, event, joop)
+    assert trigger["type"] == "mention"
+    assert trigger["addressed_to"] == ["joop"]
 
 
 def test_triage_assignment_notification_survives(conn, seeded):

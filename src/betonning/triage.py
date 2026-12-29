@@ -863,15 +863,11 @@ def _post_triage_comment(
     directed`) en maakt `build_instructions` daar `respond` van — dát is hoe Lies
     een ping kreeg op een comment die niet aan haar gericht was.
 
-    De ironie die dit veroorzaakte: triage zet bewust géén letterlijke `@handle`
-    in de body (BETON-89, tegen mention-spam), dus `build_trigger.addressed_to`
-    blijft leeg en `only_reading` wordt nooit waar — de body-parse kan de
-    adressering hier dus niet redden. Vandaar dat de aanroeper de aangesprokene
-    expliciet via ``addressed_to`` meegeeft; dat is los van de body-parse de
-    enige bron van adressering op dit pad. (Niet ``mentions`` genoemd: deze
-    module importeert een gelijknamige module — en de handles gaan hier
-    bewust níet de body in.)
+    Triage zet bewust geen letterlijke `@handle` in de tekst. Leg de
+    aangesproken handles vast in het event zodat fanout, retries en trigger-
+    instructies dezelfde adressering gebruiken.
     """
+    addressed_to = tuple(addressed_to)
     row = comments_repo.create(
         conn,
         item_id=item["id"],
@@ -900,7 +896,7 @@ def _post_triage_comment(
         type="comment.created",
         item_id=item["id"],
         actor_id=actor_id,
-        payload={"comment_id": row["id"]},
+        payload={"comment_id": row["id"], "addressed_to": addressed_to},
         observe_execution=observe_execution,
     )
     webhooks.fanout(conn, event=event, mentions=addressed_to, directed=True)

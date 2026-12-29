@@ -108,19 +108,22 @@ def test_guardrail_concept_entry_skips_archived_project(
     `LIVE_PROJECT` hoort erin — anders blijft een gearchiveerd project om
     beslissingen vragen die niemand meer neemt."""
     live, oud = two_projects
+    rule_refs = {}
     for key in (live, oud):
-        _create(client, auth, key, title="draagt een concept")
+        task = _create(client, auth, key, title="draagt een concept")
+        assert task.status_code == 201
         r = client.post(
-            f"/api/v1/items/{key}-1/guardrail/propose",
+            f"/api/v1/items/{task.json()['ref']}/guardrail/propose",
             json={"guardrail_md": f"regel {key}"},
             headers=claude_auth,
         )
         assert r.status_code == 200
+        rule_refs[key] = r.json()["ref"]
 
-    assert client.delete("/api/v1/projects/OUD", headers=auth).status_code == 204
+    assert client.delete(f"/api/v1/projects/{oud}", headers=auth).status_code == 204
     inbox = client.get("/api/v1/inbox", headers=auth).json()
     concepts = [e for e in inbox["items"] if e["reason"] == "guardrail"]
-    assert [e["ref"] for e in concepts] == [f"{live}-1"]
+    assert [e["ref"] for e in concepts] == [rule_refs[live]]
 
 
 # --- /questions -----------------------------------------------------------

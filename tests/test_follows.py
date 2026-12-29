@@ -121,7 +121,7 @@ def test_volgen_schrijft_zelf_geen_event(client, conn, auth, mens_auth, project)
 
 
 def test_agent_volger_via_repo_krijgt_delivery(
-    client, conn, auth, claude_auth, lobke_auth, project
+    client, conn, auth, lobke_auth, project
 ):
     """De fanout-kant los getest: een volger-rij levert een delivery op.
 
@@ -138,7 +138,10 @@ def test_agent_volger_via_repo_krijgt_delivery(
     follows_repo.follow(conn, item["id"], lobke["id"])
     conn.commit()
 
-    client.post(f"/api/v1/items/{ref}/comments", json={"body_md": "hoi"}, headers=claude_auth)
+    response = client.post(
+        f"/api/v1/items/{ref}/comments", json={"body_md": "hoi"}, headers=auth
+    )
+    assert response.status_code == 201
     assert _deliveries_for(conn, "lobke") == 1
 
 

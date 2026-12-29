@@ -9,6 +9,8 @@ from fastapi.exception_handlers import http_exception_handler, request_validatio
 
 CATALOG = json.loads(Path(__file__).with_name('api_errors.json').read_text())
 _EXACT = {entry['nl']: code for code, entry in CATALOG.items() if '{' not in entry['nl']}
+# Some endpoints return English details. Match only their explicit aliases.
+_EXACT.update({entry['detail']: code for code, entry in CATALOG.items() if 'detail' in entry})
 # Alleen de expliciete catalogus levert patronen; invoer kan geen regex worden.
 _TEMPLATES = []
 for _code, _entry in CATALOG.items():

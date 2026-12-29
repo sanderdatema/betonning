@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from betonning import db
 from betonning.server import create_app
-from betonning.repo import users, projects, items, states
+from betonning.repo import users, projects, states
 
 
 def application(directory: Path):
@@ -29,15 +29,19 @@ def test_upgrade_vanaf_schema_51_behoudt_toegang_en_tickets(tmp_path, monkeypatc
                 conn.executescript(sql)
         conn.execute('PRAGMA user_version = 51')
         human, key = users.create(conn, handle='operator', display_name='Operator', kind='human')
-        # Seed the historical schema directly; current serializers require newer columns.
+        # Seed the item with columns present in schema 51.
         project = conn.execute("INSERT INTO projects(key,name) VALUES('UPG','Existing project') RETURNING *").fetchone()
         for order, (name, group, color, default, closed, blocked) in enumerate(projects.DEFAULT_STATES):
             states.create(conn, project_id=project['id'], name=name, group=group,
                           color=color, sort_order=order, is_default=bool(default),
                           closed=bool(closed), blocks_work=bool(blocked))
         started = states.get_by_name(conn, project['id'], 'in-progress')
-        item = items.create(conn, project_id=project['id'], title='Existing ticket',
-                            state_id=started['id'], created_by=human['id'], plan_md='Preserve this plan')
+        seq = projects.next_seq(conn, project['id'])
+        item = conn.execute(
+            "INSERT INTO items (project_id, seq, title, state_id, created_by, plan_md) "
+            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (project['id'], seq, 'Existing ticket', started['id'], human['id'], 'Preserve this plan'),
+        ).fetchone()
         identity = (human['id'], project['id'], item['id'])
     finally:
         conn.close()

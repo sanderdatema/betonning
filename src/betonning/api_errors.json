@@ -938,5 +938,224 @@
   "content_revision_stale": {
     "en": "Content revision is stale; reload the current text before editing.",
     "nl": "De inhoudsrevisie is verouderd; laad de actuele tekst voordat je bewerkt."
+  },
+  "coordination_task_required": {
+    "en": "Coordination is available for tasks only.",
+    "nl": "Coördinatie is alleen beschikbaar voor taken.",
+    "detail": "Coordination is available for tasks only."
+  },
+  "coordination_archived_item": {
+    "en": "Archived items cannot be modified.",
+    "nl": "Gearchiveerde items kunnen niet worden gewijzigd.",
+    "detail": "Archived items cannot be modified."
+  },
+  "feedback_listing_unavailable": {
+    "en": "Feedback listing unavailable for this credential.",
+    "nl": "Met deze aanmelding kun je geen feedbacklijst opvragen.",
+    "detail": "Feedback listing unavailable for this credential."
+  },
+  "feedback_finding_missing": {
+    "en": "Feedback finding not found.",
+    "nl": "Feedbackbevinding niet gevonden.",
+    "detail": "Feedback finding not found."
+  },
+  "feedback_target_invalid": {
+    "en": "Invalid or inaccessible feedback target.",
+    "nl": "Ongeldig of ontoegankelijk doel voor de feedback.",
+    "detail": "Invalid or inaccessible feedback target."
+  },
+  "feedback_self_link": {
+    "en": "A finding cannot link to itself.",
+    "nl": "Een bevinding kan niet aan zichzelf worden gekoppeld.",
+    "detail": "A finding cannot link to itself."
+  },
+  "feedback_agent_required": {
+    "en": "Agent feedback only.",
+    "nl": "Alleen agents kunnen feedback indienen.",
+    "detail": "Agent feedback only."
+  },
+  "feedback_candidates_stale": {
+    "en": "Submit the report again and review current candidates.",
+    "nl": "Dien de melding opnieuw in en bekijk de huidige kandidaten.",
+    "detail": "Submit the report again and review current candidates."
+  },
+  "feedback_source_invalid": {
+    "en": "Invalid or inaccessible feedback source.",
+    "nl": "Ongeldige of ontoegankelijke bron voor de feedback.",
+    "detail": "Invalid or inaccessible feedback source."
+  },
+  "feedback_peer_auth_required": {
+    "en": "Feedback peer authentication required.",
+    "nl": "Aanmelding als feedbackpeer is vereist.",
+    "detail": "Feedback peer authentication required."
+  },
+  "feedback_local_refs_forbidden": {
+    "en": "Local source references cannot be shared.",
+    "nl": "Lokale bronverwijzingen kunnen niet worden gedeeld.",
+    "detail": "Local source references cannot be shared."
+  },
+  "feedback_central_list_stale": {
+    "en": "Refresh the central feedback list before retrying.",
+    "nl": "Vernieuw de centrale feedbacklijst voordat je het opnieuw probeert.",
+    "detail": "Refresh the central feedback list before retrying."
+  },
+  "handoff_recipient_required": {
+    "en": "Retry request_session_handoff with the human recipient's @handle in question_md. Use target for the destination session.",
+    "nl": "Roep request_session_handoff opnieuw aan met de @naam van de menselijke ontvanger in question_md. Gebruik target voor de doelsessie.",
+    "detail": "Retry request_session_handoff with the human recipient's @handle in question_md. Use target for the destination session."
+  },
+  "handoff_agent_question_required": {
+    "en": "Session handoff requires an agent question without options",
+    "nl": "Voor een sessieoverdracht is een agentvraag zonder opties nodig",
+    "detail": "Session handoff requires an agent question without options"
+  },
+  "recommended_answer_question_required": {
+    "en": "recommended_answer requires a regular question and non-empty text",
+    "nl": "recommended_answer vereist een gewone vraag en tekst",
+    "detail": "recommended_answer requires a regular question and non-empty text"
+  },
+  "recommended_answer_option_required": {
+    "en": "recommended_answer must match one of the options",
+    "nl": "recommended_answer moet overeenkomen met een van de opties",
+    "detail": "recommended_answer must match one of the options"
+  },
+  "new_question_existing_open": {
+    "en": "Resolve open questions before creating a session handoff or another question",
+    "nl": "Handel open vragen af voordat je een sessieoverdracht of nieuwe vraag maakt",
+    "detail": "Resolve open questions before creating a session handoff or another question"
+  },
+  "handoff_copy_required": {
+    "en": "Use the session handoff copy action",
+    "nl": "Gebruik de actie om de sessieoverdracht te kopiëren",
+    "detail": "Use the session handoff copy action"
+  },
+  "handoff_comment_missing": {
+    "en": "Unknown comment",
+    "nl": "Onbekende comment",
+    "detail": "Unknown comment"
+  },
+  "handoff_comment_wrong_type": {
+    "en": "Not a session handoff",
+    "nl": "Dit is geen sessieoverdracht",
+    "detail": "Not a session handoff"
+  },
+  "handoff_question_withdrawn": {
+    "en": "Question withdrawn",
+    "nl": "De vraag is ingetrokken",
+    "detail": "Question withdrawn"
+  },
+  "handoff_assignment_changed": {
+    "en": "Assignment has changed",
+    "nl": "De toewijzing is gewijzigd",
+    "detail": "Assignment has changed"
+  },
+  "handoff_other_questions_open": {
+    "en": "Resolve the other open questions first",
+    "nl": "Handel eerst de andere open vragen af",
+    "detail": "Resolve the other open questions first"
+  },
+  "handoff_edit_forbidden": {
+    "en": "Session handoffs cannot be edited",
+    "nl": "Sessieoverdrachten kunnen niet worden bewerkt",
+    "detail": "Session handoffs cannot be edited"
+  },
+  "batch_relation_limit": {
+    "en": "Maximum 250 relations per batch.",
+    "nl": "Per batch zijn maximaal 250 relaties toegestaan.",
+    "detail": "Maximum 250 relations per batch."
+  },
+  "batch_reference_cycle": {
+    "en": "Cycle in parent or blocked_by references.",
+    "nl": "De verwijzingen via parent of blocked_by vormen een cyclus.",
+    "detail": "Cycle in parent or blocked_by references."
+  },
+  "batch_target_invalid": {
+    "en": "Invalid batch target.",
+    "nl": "Ongeldig doel voor de batch.",
+    "detail": "Invalid batch target."
+  },
+  "batch_target_project_forbidden": {
+    "en": "Target outside allowed projects.",
+    "nl": "Het doel ligt buiten de toegestane projecten.",
+    "detail": "Target outside allowed projects."
+  },
+  "rollout_target_project_forbidden": {
+    "en": "Target outside the credential's project scope",
+    "nl": "Het doel ligt buiten de projectscope van deze aanmelding",
+    "detail": "Target outside the credential's project scope"
+  },
+  "rollout_request_id_used": {
+    "en": "Request ID already used for different rollout evidence",
+    "nl": "Dit request-ID is al gebruikt voor andere uitrolgegevens",
+    "detail": "Request ID already used for different rollout evidence"
+  },
+  "rollout_ticket_ref_invalid": {
+    "en": "Invalid ticket ref",
+    "nl": "Ongeldige ticketref",
+    "detail": "Invalid ticket ref"
+  },
+  "skill_unknown": {
+    "en": "Unknown skill",
+    "nl": "Onbekende skill",
+    "detail": "Unknown skill"
+  },
+  "wiki_migration_unrestricted_scope_required": {
+    "en": "An unrestricted project credential with the required scope is needed.",
+    "nl": "Een aanmelding zonder projectbeperkingen en met de vereiste scope is nodig.",
+    "detail": "An unrestricted project credential with the required scope is needed."
+  },
+  "wiki_migration_hindsight_required": {
+    "en": "Hindsight must be configured before finalization.",
+    "nl": "Configureer Hindsight voordat je de migratie afrondt.",
+    "detail": "Hindsight must be configured before finalization."
+  },
+  "work_package_unknown": {
+    "en": "Unknown work package.",
+    "nl": "Onbekend werkpakket.",
+    "detail": "Unknown work package."
+  },
+  "guardrail_project_scope_labels": {
+    "en": "A project-wide guardrail cannot have scope labels.",
+    "nl": "Een projectbrede guardrail kan geen scope-labels hebben."
+  },
+  "guardrail_archived_item": {
+    "en": "An archived item cannot change a guardrail.",
+    "nl": "Een gearchiveerd item kan geen guardrail wijzigen."
+  },
+  "guardrail_action_required": {
+    "en": "Use the guardrail actions to change the guardrail.",
+    "nl": "Wijzig de guardrail via de guardrail-acties."
+  },
+  "guardrail_ref_required": {
+    "en": "Use the guardrail’s own ref.",
+    "nl": "Gebruik de ref van de guardrail zelf."
+  },
+  "guardrail_proposal_changed": {
+    "en": "The guardrail proposal has changed.",
+    "nl": "Het guardrail-concept is intussen gewijzigd."
+  },
+  "guardrail_source_wrong_project": {
+    "en": "The source task must belong to this project.",
+    "nl": "De brontaak moet bij dit project horen."
+  },
+  "relation_reason_length": {
+    "en": "Provide a reason of 1 to 300 characters",
+    "nl": "Geef een reden van 1 tot 300 tekens"
+  },
+  "relation_reason_requires_ordering": {
+    "en": "A reason is only allowed with ordering advice",
+    "nl": "Een reden hoort alleen bij volgordeadvies"
+  },
+  "question_already_resolved": {
+    "en": "The question has already been resolved.",
+    "nl": "Vraag is al afgehandeld."
+  },
+  "guardrail_review_human_required": {
+    "en": "Only people can complete a guardrail review.",
+    "nl": "Alleen mensen handelen een guardrail-review af."
+  },
+  "guardrail_review_already_resolved": {
+    "en": "The guardrail review has already been completed.",
+    "nl": "De guardrail-review is intussen afgehandeld."
   }
 }

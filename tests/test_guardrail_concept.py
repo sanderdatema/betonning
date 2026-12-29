@@ -49,6 +49,7 @@ def test_migratie_maakt_de_voorstel_tabellen(conn: sqlite3.Connection):
         "reason",
         "proposed_by",
         "proposed_at",
+        "scope_kind",
     }
     scope = {
         r["name"]
@@ -373,11 +374,11 @@ def test_lijst_doet_geen_query_per_kaart_voor_het_concept(db_path, seeded):
 
 
 def test_bestaande_actieve_guardrail_blijft_na_de_migratie(tmp_path):
-    """Concepten bestonden nog nergens; een actieve guardrail verandert niet."""
+    """Een actieve guardrail krijgt een eigen ref en behoudt zijn regeltekst."""
     from betonning.repo import items as items_repo
 
     conn = _migrate_until(tmp_path / "x.db", _CONCEPT_VERSION)
-    conn.execute("INSERT INTO projects (key, name) VALUES ('SOS', 'SOS')")
+    conn.execute("INSERT INTO projects (key, name, next_seq) VALUES ('SOS', 'SOS', 2)")
     conn.execute("INSERT INTO items (project_id, seq, title) VALUES (1, 1, 'Iets')")
     conn.execute(
         "UPDATE items SET guardrail_md = 'kort houden', "
@@ -387,6 +388,12 @@ def test_bestaande_actieve_guardrail_blijft_na_de_migratie(tmp_path):
 
     db_module.migrate(conn)
 
-    row = conn.execute("SELECT * FROM items WHERE id = 1").fetchone()
-    assert row["guardrail_md"] == "kort houden"
-    assert items_repo.serialize(conn, row)["has_guardrail"] is True
+    task = items_repo.get_by_ref(conn, "SOS-1")
+    assert task["item_type"] == "task"
+    assert task["guardrail_md"] is None
+    rule = items_repo.get_by_ref(conn, "SOS-2")
+    assert rule["item_type"] == "guardrail"
+    assert rule["guardrail_origin_id"] == task["id"]
+    assert rule["guardrail_md"] == "kort houden"
+    assert rule["guardrail_review_by"] == "2099-01-01"
+    assert items_repo.serialize(conn, rule)["has_guardrail"] is True

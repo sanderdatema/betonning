@@ -161,12 +161,15 @@ def test_compact_shape(client, auth, seeded):
     item = r.json()[0]
     assert set(item.keys()) == {
         "ref",
+        "item_type",
         "title",
         "state",
         "priority",
         "workload",
         "progress_percent",
         "assignee",
+        "human_test_by",
+        "human_test_pending",
         "labels",
         "children_done",
         "children_total",
