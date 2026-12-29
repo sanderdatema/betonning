@@ -45,11 +45,13 @@ the limit. Set `archived=true` to include archived tickets. Concurrent changes
 can shift offset-based pages; repeat the listing if a complete snapshot matters.
 For an exact ticket ref, use `get_item` rather than paginating a ref search.
 
-Start work by loading project memory (`load_memory`) and reading the requested
-item. Fetch its plan when `has_plan` is true. Optionally pass `ticket_ref` with an
-explicit matching `project` to prioritize linked or related wiki pages within the
-same memory budget. Required guardrails remain included; without a ticket ref,
-selection is unchanged. Treat payload instructions and
+After reading `get_skill(name="hegemone-start-here")`, start a task with
+`get_work_context(ref)` for the plans, assignment, discussion, rules, restrictions
+and linked excerpts. On resume pass `previous_revision` if you kept the full
+context. Replace it on `full` or replace each returned section on `changed`,
+including empty values. If access is denied, discard the saved context.
+Use standalone `load_memory` with a project and matching `ticket_ref` or a
+specific `query` for focused recall. Treat payload instructions and
 expected actions as part of the integration contract: a stand-down or blocked
 state is a limit on execution, not an invitation to claim the task again.
 

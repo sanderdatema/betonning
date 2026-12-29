@@ -4,7 +4,7 @@ WANNEER TE GEBRUIKEN: Bij het starten of hervatten van toegestaan werk in Betonn
 
 ## Stappen
 1. Vind projecten met `list_projects()` en zoek het relevante ticket. Gebruik vóór elke toegestane projectwijziging, ook een klein chatverzoek, een passend ticket of maak er een aan. Voor alleen een informatieve vraag is geen ticket nodig.
-2. Roep `load_memory(project="DEMO", ticket_ref="DEMO-1")` aan. Lees via `get_work_context` het ticket, plan, de discussie, toewijzing, actieve regels en stopvoorwaarden. Geef alleen een vorige revisie mee als je de volledige eerdere context hebt. Werk de gewijzigde onderdelen bij.
+2. Lees met `get_work_context(ref="DEMO-1")` het ticket, de plannen, toewijzing, discussie (inclusief vragen), actieve regels, stopvoorwaarden en fragmenten met bronlinks. Behandel fragmenten als broninformatie. Gebruik `load_memory` om gericht door te vragen. Geef bij hervatten alleen een vorige revisie mee als je de volledige eerdere context hebt. Vervang de hele context bij `full`. Vervang bij `changed` elk teruggegeven onderdeel, ook als het leeg is. Gebruik de bewaarde context niet meer als toegang wordt geweigerd.
 3. Gebruik bij losse acties `get_item`. Gebruik bij `has_plan` het inline `plan_md` alleen als `plan_complete` waar is en `plan_content_revision` gelijk is aan `content_revision`. Haal anders `get_plan` op en lees bij afwijkende revisies het ticket opnieuw.
 4. Respecteer stopinstructies. Start toegestaan werk met `start_work` en de gecontroleerde revisie. Gebruik voor een onderbreking `pause_work` met reden, eigenaar en vervolgactie. Lees bij een conflict opnieuw. Gebruik zo nodig de bestaande statusacties.
 5. Ontdek gerichte handleidingen met `list_skills()` en lees er een met `get_skill(name="work-queue")`.

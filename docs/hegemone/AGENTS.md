@@ -21,6 +21,9 @@ retains the name `betonning` for compatibility. Start with [CONTRIBUTING.md](CON
 
 - API routers call repository functions; repositories contain data access and
   take a connection first. Keep multi-write operations atomic.
+- Use the server's introduction guide and `get_work_context` to read a task
+  for starting or resuming. Use `load_memory` for targeted recall and follow
+  applicable instructions maintained outside this repository.
 - MCP is an HTTP client. Do not import repository or database modules there.
 - Keep identifiers, API fields, enums, refs and stored content stable. UI copy
   belongs in the shared English/Dutch catalogs. Server output language and AI

@@ -43,9 +43,11 @@ def test_full_context_and_discussion_delta(client, auth, project):
     assert context["parent_plan"]["source_ref"] == parent
     assert context["parent_plan"]["content_revision"] == 0
     assert context["parent_plan"]["plan_md"] == "Parent plan"
+    assert context["parent_plan"]["url"].endswith("/SOS/1")
     assert context["plan"] == {"source_ref": child, "content_revision": 0, "plan_md": "Current plan"}
     assert context["assignment"]["assignee"] == "person"
     assert [rule["guardrail_md"] for rule in context["guardrails"]["active"]] == ["Stay within the fixture."]
+    assert context["guardrails"]["active"][0]["url"].endswith("/SOS/3")
     assert [p["guardrail_md"] for p in context["guardrails"]["proposals"]] == ["Proposed task rule."]
     assert context["item"]["state"] == "todo"
     assert context["stop_conditions"] == []
@@ -58,6 +60,7 @@ def test_full_context_and_discussion_delta(client, auth, project):
     assert changed["status"] == "changed"
     assert list(changed["context"]) == ["discussion"]
     assert changed["context"]["discussion"][0]["body_md"] == "New evidence."
+    assert changed["context"]["discussion"][0]["url"].endswith(f"/SOS/2#cmt-{response.json()['id']}")
     assert changed["last_event_id"] > full["last_event_id"]
 
     response = client.patch(f"/api/v1/items/{parent}", headers=auth, json={"plan_md": "Revised parent plan"})
@@ -74,16 +77,91 @@ def test_restricted_parent_is_unavailable_without_leaking_its_ref_or_content(cli
     assert client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).status_code == 201
     assert client.post(f"/api/v1/items/{parent}/move", headers=auth, json={"project": "OTHER"}).status_code == 200
     actor, key = users.create(conn, handle="worker", display_name="Worker", kind="agent", agent_type="coding")
-    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project, "OTHER"]})
     scoped = {"Authorization": f"Bearer {key}"}
 
-    restricted = _context(client, scoped, child)
+    original = _context(client, scoped, child)
+    assert original["context"]["parent_plan"]["plan_md"] == "Private plan"
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    restricted = _context(client, scoped, child, original["revision"])
+    assert restricted["status"] == "changed"
+    assert set(restricted["context"]) == {"parent_plan", "stop_conditions"}
     assert restricted["context"]["parent_plan"] == {"status": "unavailable", "parents": []}
     assert "OTHER-" not in str(restricted) and "Private" not in str(restricted)
     assert {"code": "parent_plan_unavailable"} in restricted["context"]["stop_conditions"]
     response = client.post(f"/api/v1/items/{child}/start-work", headers=scoped,
                            json={"expected_revision": restricted["revision"]})
     assert response.status_code == 409
+    users.admin_update(conn, actor["id"], {"api_key_projects": ["OTHER"]})
+    denied = client.get(f"/api/v1/items/{child}/work-context", headers=scoped,
+                        params={"previous_revision": original["revision"]})
+    assert denied.status_code == 403
+    assert "Private" not in denied.text and "context" not in denied.json()
+
+
+@pytest.mark.parametrize(("language", "decision_label"), [
+    ("en", "Current human decision"), ("nl", "Actueel menselijk besluit"),
+])
+def test_knowledge_delta_and_live_sources(client, auth, project, monkeypatch, language, decision_label):
+    monkeypatch.setenv("HEGEMONE_LANGUAGE", language)
+    monkeypatch.setenv("HEGEMONE_PUBLIC_URL", "https://tickets.example.org")
+    ref = _create(client, auth, project, title="Orchard enclosure",
+                  plan_md="Read [[enclosure]].", state="todo").json()["ref"]
+    path = f"/api/v1/projects/{project}/wiki/enclosure"
+    assert client.post(path.rsplit("/", 1)[0], headers=auth, json={
+        "slug": "enclosure", "title": "Enclosure", "body_md": "Use the blue fence.",
+    }).status_code == 201
+    decision_path = f"/api/v1/projects/{project}/decisions"
+    response = client.post(decision_path, headers=auth, json={
+        "kind": "decision", "scope": {"kind": "project"}, "source": "Orchard review",
+        "reason": "Keep the west entrance open.",
+    })
+    assert response.status_code == 201, response.text
+    decision_id = response.json()["id"]
+    full = _context(client, auth, ref)
+    policy, page = full["context"]["knowledge"]
+    assert policy["url"] == f"https://tickets.example.org{decision_path}/{decision_id}"
+    assert decision_label in policy["details"]
+    assert client.get(f"{decision_path}/{decision_id}", headers=auth).json()["reason"] == policy["excerpt"]
+    assert client.get(f"{decision_path}/{2**63}", headers=auth).status_code == 422
+    assert page["url"] == f"https://tickets.example.org/projects/{project}/wiki/enclosure"
+    assert client.get(path, headers=auth).json()["body_md"] == page["excerpt"]
+
+    assert client.patch(path, headers=auth, json={"body_md": "Use the silver fence."}).status_code == 200
+    revision = full["revision"]
+    changed = _context(client, auth, ref, revision)
+    assert set(changed["context"]) == {"knowledge"}
+    assert [entry["excerpt"] for entry in changed["context"]["knowledge"]] == [
+        "Keep the west entrance open.", "Use the silver fence.",
+    ]
+    assert client.post(f"/api/v1/items/{ref}/start-work", headers=auth,
+                       json={"expected_revision": revision}).status_code == 409
+    assert client.delete(path, headers=auth).status_code == 204
+    removed = _context(client, auth, ref, changed["revision"])
+    assert removed["context"] == {"knowledge": [policy]}
+    legacy = _context(client, auth, ref, full["revision"].replace("v2.", "v1.", 1))
+    assert legacy["status"] == "full"
+
+
+def test_related_conclusion_changes_and_disappears(client, auth, project, monkeypatch):
+    monkeypatch.setenv("HEGEMONE_WIKI_COMPILE_ENABLED", "1")
+    assert client.put(f"/api/v1/projects/{project}/wiki-compile", headers=auth,
+                      json={"enabled": True}).status_code == 200
+    ref = _create(client, auth, project, title="Validate fixture").json()["ref"]
+    related = _create(client, auth, project, title="Earlier repair", state="done",
+                      description_md="The bronze seal prevents the leak.").json()["ref"]
+    assert client.post(f"/api/v1/items/{ref}/relations", headers=auth,
+                       json={"type": "relates_to", "target": related}).status_code == 201
+    full = _context(client, auth, ref)
+    assert full["context"]["knowledge"][0]["excerpt"] == "The bronze seal prevents the leak."
+    assert full["context"]["knowledge"][0]["url"].endswith("/SOS/2")
+    assert client.patch(f"/api/v1/items/{related}", headers=auth,
+                        json={"description_md": "The copper seal prevents the leak."}).status_code == 200
+    changed = _context(client, auth, ref, full["revision"])
+    assert set(changed["context"]) == {"knowledge"}
+    assert changed["context"]["knowledge"][0]["excerpt"] == "The copper seal prevents the leak."
+    assert client.delete(f"/api/v1/items/{related}", headers=auth).status_code == 204
+    assert _context(client, auth, ref, changed["revision"])["context"] == {"knowledge": []}
 
 
 def test_start_rechecks_discussion_and_project_pause(client, auth, project):

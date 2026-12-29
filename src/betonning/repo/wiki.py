@@ -436,14 +436,19 @@ def _project_key(conn, project_id):
     return project["key"] if project else ""
 
 
-def _local_context(conn, project_id, budget, ticket_context, query) -> str:
-    if budget is None:
-        budget = context_budget()
-    passages = knowledge_search.search(
+def recall_passages(conn, project_id, ticket_context, query=None, *, supplemental=False):
+    return knowledge_search.search(
         conn, project_id, project_key=_project_key(conn, project_id),
         ticket_context=ticket_context, query=query,
         reuse_tickets=env("BETONNING_WIKI_COMPILE_ENABLED", "").lower() in {"1", "true", "yes", "on"},
+        supplemental=supplemental,
     )
+
+
+def _local_context(conn, project_id, budget, ticket_context, query) -> str:
+    if budget is None:
+        budget = context_budget()
+    passages = recall_passages(conn, project_id, ticket_context, query)
     blocks: list[str] = []
     used = 0
     for hit in passages:

@@ -1133,6 +1133,12 @@ def _action_read(
     zijn om alsnog aan de slag te gaan."""
     if action in ("none", "stand_down"):
         return []
+    if action in ("pick_up", "answered") and item.get("item_type", "task") == "task":
+        return [{
+            "wat": outbound("action_read.work_context"),
+            "hoe": f'get_work_context("{ref}")',
+            "waarom": outbound("action_read.work_context_reason"),
+        }]
     entries: list[dict] = [
         {
             "wat": outbound('action_read.1'),
@@ -1152,26 +1158,7 @@ def _action_read(
             }
         )
         return entries
-    if action == "pick_up":
-        if item.get("has_plan"):
-            entries.append(
-                {
-                    "wat": outbound('action_read.5'),
-                    "hoe": f'get_plan("{ref}")',
-                    "waarom": (
-                        outbound('action_read.6')
-                    ),
-                }
-            )
-        if project_key:
-            entries.append(
-                {
-                    "wat": outbound('action_read.7'),
-                    "hoe": f'load_memory(project="{project_key}")',
-                    "waarom": outbound('action_read.8'),
-                }
-            )
-    elif action == "respond" and ttype == "mention" and project_key:
+    if action == "respond" and ttype == "mention" and project_key:
         entries.append(
             {
                 "wat": outbound('action_read.9'),
@@ -1305,18 +1292,20 @@ def build_instructions(
         if action is None:
             action = "respond" if work_allowed else "acknowledge"
 
+    if action in ("pick_up", "answered") and item.get("item_type", "task") == "task":
+        reply["work_context_url"] = f"{reply['item_api_url']}/work-context"
     reason = _instruction_reason(trigger)
     verbs = {
         "respond": (
             outbound('build_instructions.2', p0=(ref), p1=(reason), p2=(reply['item_api_url']))
         ),
         "pick_up": (
-            outbound('build_instructions.3', p0=(ref), p1=(reason), p2=(reply['item_api_url']))
-            + (
-                outbound('build_instructions.4', p0=(model_hint['class']), p1=(model_hint['model']))
-                if model_hint
-                else ""
-            )
+            outbound('build_instructions.pick_up_context', p0=ref, p1=reason, p2=reply["work_context_url"])
+            if "work_context_url" in reply else
+            outbound('build_instructions.3', p0=ref, p1=reason, p2=reply["item_api_url"])
+        ) + (
+            outbound('build_instructions.4', p0=model_hint["class"], p1=model_hint["model"])
+            if model_hint else ""
         ),
         "acknowledge": (
             outbound('build_instructions.5', p0=(ref), p1=(reason), p2=(agent_policy.get('state')), p3=(reply['item_api_url']))
@@ -1325,7 +1314,8 @@ def build_instructions(
             outbound('build_instructions.6', p0=(ref), p1=(reason))
         ),
         "answered": (
-            outbound('build_instructions.7', p0=(ref))
+            outbound('build_instructions.answered_context', p0=ref, p1=reply["work_context_url"])
+            if "work_context_url" in reply else outbound('build_instructions.7', p0=ref)
         ),
         "stand_down": (
             outbound('build_instructions.8', p0=(ref), p1=(_stand_down_reason(trigger, event_type)))
@@ -1540,7 +1530,8 @@ def _guardrail_instructions(conn, item, instructions, access_level, *, budget=No
         return {**instructions, **prefix}
 
     reply = instructions["reply"]
-    fetch = {"required": True, "ref": reply["ref"], "item_api_url": reply["item_api_url"]}
+    fetch = {"required": True, "ref": reply["ref"], "item_api_url": reply["item_api_url"],
+             "work_context_url": f"{reply['item_api_url']}/work-context"}
     text = outbound("guardrails.webhook_fetch", ref=fetch["ref"])
     return {
         **instructions,

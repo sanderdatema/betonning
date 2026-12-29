@@ -45,3 +45,10 @@ Each tool call records the wall time to obtain its MCP response, Unicode charact
 The cold sample is the first question after application restart and MCP initialization, against the already seeded Hindsight backend. An index initialized from disk and model processes started with empty caches require a separate measurement. The seed event supplies the write time window for counting completed inference requests in the isolated Ollama log and API-to-visible timing for each page create and update.
 
 [Recorded baseline](RESULTS.md)
+
+To measure the local one-call start and unchanged resume with the same fixtures,
+run `run.py` with `--without-index --work-context`. In this mode the runner
+also seeds the fixture pages in SQLite. It checks the start evidence and
+reports supplemental `knowledge` tokens using `o200k_base`, with zero charged
+for an empty list. Full start and resume payloads are recorded independently
+from the focused follow-up calls.

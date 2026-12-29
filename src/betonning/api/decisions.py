@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from .. import db
@@ -87,3 +87,15 @@ def create_decision(
         raise HTTPException(422, str(exc)) from exc
     except decisions.SupersessionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/projects/{key}/decisions/{decision_id}")
+def get_decision(
+    key: str, decision_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+    conn=Depends(get_db), _=Depends(current_user),
+) -> dict:
+    project = require_project(conn, key)
+    decision = decisions.get(conn, project["id"], decision_id)
+    if decision is None:
+        raise HTTPException(404, "Decision unavailable")
+    return decision

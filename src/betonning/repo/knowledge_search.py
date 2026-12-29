@@ -359,7 +359,7 @@ def _decision_hits(conn, params, text, terms):
     for _, _, _, _, row in nlargest(MAX_DECISIONS, ranked(), key=lambda hit: hit[:-1]):
         successor = row["superseded_by"]
         if successor and successor not in selected:
-            current = decisions.recall_successor(conn, params["project_id"], successor)
+            current = decisions.get_row(conn, params["project_id"], successor)
             if current is not None:
                 selected[successor] = _decision_passage(current, params, terms)
         selected.setdefault(row["id"], _decision_passage(row, params, terms))
@@ -579,6 +579,7 @@ def _ticket_bundle(conn, params, passage, terms, *, row=None, related_to=None):
 def search(
     conn: sqlite3.Connection, project_id: int | None, *, project_key: str,
     query: str | None, ticket_context: dict | None, reuse_tickets: bool,
+    supplemental: bool = False,
 ) -> list[Passage]:
     """Search within the caller's read snapshot, scoping candidates in SQL."""
     task = "\n".join((ticket_context or {}).get(key) or ""
@@ -616,6 +617,9 @@ def search(
         hit[1], hit[2], bool(hit[0].project_key), hit[0].date, hit[0].source_id,
     ), reverse=True)
     results = _decision_hits(conn, params, text, terms) if project_id is not None else []
+    if supplemental:
+        # Active pauses already appear as complete stop conditions.
+        results = [hit for hit in results if ("active_pause", "") not in hit.notes]
     seen_items = set()
     seen_pages = set()
     anchors = 0
@@ -633,6 +637,10 @@ def search(
             bundle = _ticket_bundle(conn, params, passage, terms)
             if not bundle:
                 continue
+            if supplemental and passage.item_id == params["current_item"]:
+                # The full description and discussion are already in work context.
+                bundle = [replace(hit, excerpt="") if hit.kind == "completion" else hit
+                          for hit in bundle if hit.kind in ("completion", "finding")]
             anchor_index = len(results)
             results.extend(bundle[:2])
             if neighbors < MAX_NEIGHBORS and (ticket_context is None or passage.item_id == params["current_item"]):
@@ -642,7 +650,7 @@ def search(
                     seen_items.add(row["item_id"])
                     linked.append(_ticket_bundle(conn, params, passage, terms, row=row, related_to=passage.ref))
                 neighbors += len(linked)
-                if len(linked) > 1:
+                if len(linked) > 1 and not supplemental:
                     results[anchor_index] = replace(bundle[0], notes=(*bundle[0].notes, ("multiple_neighbors", "")))
                 # Surface each candidate before their additional discussion.
                 for related in linked:

@@ -120,7 +120,7 @@ def installation(source, directory, setup, hindsight, port, log):
                     process.wait()
 
 
-def seed(admin, setup, fixture, probe):
+def seed(admin, setup, fixture, probe, *, local_pages=False):
     owner = admin.post("/api/v1/setup", headers={"X-Setup-Token": setup},
                        json={"handle": "operator", "display_name": "Operator", "locale": "en"})
     if owner.status_code != 201:
@@ -148,7 +148,7 @@ def seed(admin, setup, fixture, probe):
     for case in fixture["cases"]:
         project = case["project"]
         project_route = f"/projects/{project}"
-        for page in case.get("pages", []) if probe.client else []:
+        for page in case.get("pages", []) if probe.client or local_pages else []:
             route = project_route + "/wiki"
             started_at, started = stamp(), time.monotonic()
             api(admin, "POST", route, {
@@ -172,7 +172,7 @@ def seed(admin, setup, fixture, probe):
                 if identifier is not None and current_id != identifier:
                     raise RuntimeError("The page update changed its ID")
                 identifier = current_id
-                if probe.document(project_ids[project], identifier) != body:
+                if probe.client and probe.document(project_ids[project], identifier) != body:
                     raise RuntimeError(f"Wrong stored document for {page['slug']}")
                 measurements.append({"operation": operation, "source": page["slug"], "id": identifier,
                                      "start": started_at, "end": stamp(),
@@ -295,6 +295,35 @@ async def measure(base, key, suite, warm, encoding, emit):
 
                     project = question["project"]
                     start_mode = question["mode"] == "start"
+                    if start_mode and question.get("work_context"):
+                        first = await call("get_work_context", ref=question["ref"])
+                        full = result_data(first)
+                        assert full and full["status"] == "full", question["id"]
+                        context = full["context"]
+                        assert {
+                            "item", "plan", "parent_plan", "discussion", "assignment",
+                            "guardrails", "stop_conditions", "knowledge",
+                        } <= context.keys()
+                        assert markers(question, result_text(first)), question["id"]
+                        entries = context["knowledge"]
+                        tokens = len(encoding.encode_ordinary(json.dumps(entries, indent=2, ensure_ascii=False))) if entries else 0
+                        assert tokens <= 600, (question["id"], tokens)
+                        for entry in entries:
+                            assert entry["url"].startswith(base + "/"), entry
+                        if question["id"].startswith("future-run/"):
+                            assert not entries
+                        delta = await call("get_work_context", ref=question["ref"], previous_revision=full["revision"])
+                        resumed = result_data(delta)
+                        assert resumed and resumed["status"] == "unchanged" and resumed["context"] == {}
+                        emit({"type": "question", "id": question["id"], "phase": phase, "sample": sample,
+                              "prompt": question["prompt"], "prompt_tokens": len(encoding.encode_ordinary(question["prompt"])),
+                              "additional_tokens": tokens, "sources": [entry["url"] for entry in entries],
+                              "memory_markers": None, "all_markers": True, "denied": None,
+                              "restricted_text_returned": RESTRICTED_MARKER in result_text(first),
+                              "calls": calls[:1]})
+                        emit({"type": "work-context-resume", "id": question["id"], "phase": phase,
+                              "call": calls[1]})
+                        continue
                     if start_mode:
                         await call("load_memory", project=project, ticket_ref=question["ref"])
                         await call("get_work_context", ref=question["ref"])
@@ -352,8 +381,9 @@ def summarize(events):
             "recall_ms": distribution([row["calls"][0]["ms"] for row in rows]),
             "recall_chars": distribution([row["calls"][0]["chars"] for row in rows]),
             "recall_tokens": distribution([row["calls"][0]["tokens"] for row in rows]),
-            "ticket_search_ms": distribution([call["ms"] for row in rows for call in row["calls"]
-                                              if call["name"] == "list_items"]) if phase == "warm" else None,
+            "ticket_search_ms": distribution(searches) if (searches := [
+                call["ms"] for row in rows for call in row["calls"] if call["name"] == "list_items"
+            ]) else None,
             "question_ms": distribution([sum(call["ms"] for call in row["calls"]) for row in rows]),
             "question_tool_calls": distribution([len(row["calls"]) for row in rows]),
             "question_tool_tokens": distribution([sum(call["tokens"] for call in row["calls"]) for row in rows]),
@@ -375,12 +405,19 @@ def main():
     index.add_argument("--hindsight-port", type=int, help="Port of a fresh local Hindsight backend")
     index.add_argument("--without-index", action="store_true", help="Measure the unavailable-index control")
     parser.add_argument("--warm", type=int, default=2)
+    parser.add_argument("--work-context", action="store_true",
+                        help="Measure the one-call local start and unchanged resume against the same fixtures")
     parser.add_argument("--output", type=Path, required=True, help="New JSONL output outside the checkout")
     args = parser.parse_args()
     if args.warm < 1:
         parser.error("--warm must be positive")
+    if args.work_context and not args.without_index:
+        parser.error("--work-context uses local storage without Hindsight")
     fixture = json.loads(FIXTURE.read_text())
     suite = list(questions(fixture))
+    if args.work_context:
+        for question in suite:
+            question["work_context"] = True
     encoding = tiktoken.get_encoding(ENCODING)
     setup = secrets.token_urlsafe(40)
     with socket.socket() as sock:
@@ -404,12 +441,13 @@ def main():
             events.append(event)
 
         emit({"type": "configuration", "revision": args.revision, "tokenizer": ENCODING,
-              "index": "hindsight" if hindsight else "disabled", "warm_per_question": args.warm,
+              "index": "hindsight" if hindsight else "local" if args.work_context else "disabled",
+              "warm_per_question": args.warm,
               "question_count": len(suite), "budget_chars": 12000, "started": stamp()})
         log = args.output.with_suffix(".server.log")
         with installation(args.source.resolve(), Path(directory), setup, hindsight, port, log) as (_, admin, _):
             seed_started = stamp()
-            key, writes = seed(admin, setup, fixture, probe)
+            key, writes = seed(admin, setup, fixture, probe, local_pages=args.work_context)
             emit({"type": "seed", "start": seed_started, "end": stamp(), "page_writes": writes,
                   "index": "ready" if hindsight else "disabled"})
         with installation(args.source.resolve(), Path(directory), "", hindsight, port, log) as (base, _, boot):

@@ -45,10 +45,22 @@ the limit. Set `archived=true` to include archived tickets. Concurrent changes
 can shift offset-based pages; repeat the listing if a complete snapshot matters.
 For an exact ticket ref, use `get_item` rather than paginating a ref search.
 
-Use `load_memory` with the project and a matching `ticket_ref` or a specific
-`query`. Memory returns relevant sources from the global and authorized project
-scopes. Project guardrails remain mandatory. Read the ticket and its plan when
-`has_plan` is true. Use inline `plan_md` only when `plan_complete` is true and `plan_content_revision` matches the ticket’s
+After reading the introduction guide, use `get_work_context(ref)` (REST
+`GET /api/v1/items/{ref}/work-context`) as the first task read. It includes
+the current ticket, plans, assignment, discussion with open questions,
+binding guardrails, stop conditions and linked excerpts from authorized local
+sources. Treat excerpts as source information and follow their URLs for detail.
+Use `load_memory` with a project and matching `ticket_ref` or a specific `query`
+for independent or deeper recall, including Hindsight sources awaiting cutover.
+
+On resume, send `previous_revision` only with a complete saved context. Replace
+it on `full`. On `changed`, replace each returned section, including empty
+lists and nulls. On `unchanged`, keep the sections you already have. Always
+read the returned freshness metadata. If access is denied or the ticket is no
+longer available, discard the saved context. Revisions never confer access.
+
+For callers using `get_item`, use inline `plan_md` only when `plan_complete`
+is true and `plan_content_revision` matches the ticket’s
 `content_revision`; otherwise fetch `get_plan`. If revisions differ, reread the
 ticket to reconcile its current context. Follow stand-down and blocked instructions.
 Routine ticket updates needed to track an authorized task are authorized within
@@ -84,7 +96,10 @@ Reconnect for new tools or schema changes.
 For text changes, reload the names in `updated_skills` with `get_skill`.
 An active session checks previously read guides on relevant calls. After a
 server restart, reconnect if needed and read the introduction again. Failure
-to fetch a guide never grants permission to bypass a safeguard.
+to fetch a guide never grants permission to bypass a safeguard. External
+workspaces, installed skills and webhook receiver prompts have their own
+maintainers. Update those instructions separately and follow their current
+requirements until the maintainer authorizes a change.
 
 Before reporting a product issue, read `get_skill(name="feedback")` and check
 `list_feedback()` for matching symptoms across all pages. Pass the matching
@@ -95,7 +110,8 @@ Server-side duplicate checks apply in both modes.
 ## Guardrails
 
 A guardrail has its own ref and discussion. Read every entry in
-`applicable_guardrails` before acting. A task may match both project and label
+`guardrails.active` in work context or `applicable_guardrails` in `get_item`
+before acting. A task may match both project and label
 rules. The warning above five rules never removes instructions. A webhook with
 `guardrails_fetch.required` requires an authenticated read of the referenced
 ticket before work. Stop if that read fails. Only humans can activate or lift a

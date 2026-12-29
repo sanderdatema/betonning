@@ -291,21 +291,13 @@
     "en": "the new project conventions now apply, rather than the old ones",
     "nl": "je conventies zijn nu die van het nieuwe project, niet het oude"
   },
-  "action_read.5": {
-    "en": "the work plan/handover",
-    "nl": "het werkplan/handover"
+  "action_read.work_context": {
+    "en": "the work context",
+    "nl": "de werkcontext"
   },
-  "action_read.6": {
-    "en": "a more capable model provided a detailed work plan here",
-    "nl": "een zwaarder model zette hier een gedetailleerd werkplan neer"
-  },
-  "action_read.7": {
-    "en": "project and global memory (wiki)",
-    "nl": "project- en globaal geheugen (wiki)"
-  },
-  "action_read.8": {
-    "en": "conventions and project knowledge needed to carry out the work",
-    "nl": "conventies en projectkennis om het werk uit te voeren"
+  "action_read.work_context_reason": {
+    "en": "read the plans, discussion, rules, assignment, stop conditions and relevant sources together",
+    "nl": "lees de plannen, discussie, regels, toewijzing, stopvoorwaarden en relevante bronnen samen"
   },
   "action_read.9": {
     "en": "project and global memory (wiki)",
@@ -327,6 +319,10 @@
     "en": "{p0} is assigned to you and may be picked up ({p1}). Fetch the ticket (`get_item(ref)` or GET {p2}), carry out the work and report progress or completion in a comment.",
     "nl": "{p0} is aan jou toegewezen en mag opgepakt worden ({p1}). Haal het ticket op (`get_item(ref)` of GET {p2}), voer het werk uit en koppel voortgang/afronding terug via een comment."
   },
+  "build_instructions.pick_up_context": {
+    "en": "{p0} is assigned to you and may be picked up ({p1}). Read get_work_context or GET {p2} before starting. Check the rules, assignment and stop conditions, then report progress or completion in a comment.",
+    "nl": "{p0} is aan jou toegewezen en mag opgepakt worden ({p1}). Lees vóór de start get_work_context of GET {p2}. Controleer de regels, toewijzing en stopvoorwaarden en koppel voortgang of afronding terug via een comment."
+  },
   "build_instructions.4": {
     "en": " Work class: {p0} — your model: {p1}.",
     "nl": " Werkklasse: {p0} — voor jou: {p1}."
@@ -343,6 +339,10 @@
     "en": "The person answered your question on {p0}, and all open questions on this item have now been answered. The answer is INLINE on the question comment (`kind='question'`): read `answer_text` there (and `answer_option_index` for a choice); there is NO separate answer comment. Fetch the item (for example with MCP tool `get_item` or the API) to read the answer, then resume the work waiting for it and report progress or completion in a comment.",
     "nl": "De mens heeft je vraag op {p0} beantwoord, en alle openstaande vragen op dit item zijn nu beantwoord. Het antwoord staat INLINE op de vraag-comment (`kind='question'`): lees daar `answer_text` (en bij een keuze `answer_option_index`) — er is GÉÉN los antwoord-comment. Haal het item op (bv. via de MCP-tool `get_item` of de API) om het antwoord te lezen, en hervat daarna het werk dat op dit antwoord wachtte; koppel voortgang of afronding terug via een comment."
   },
+  "build_instructions.answered_context": {
+    "en": "All open questions on {p0} have been answered. Read get_work_context or GET {p1}. The answer is inline in discussion on the question comment (answer_text and, for a choice, answer_option_index). Check the current stop conditions before resuming the authorized work.",
+    "nl": "Alle open vragen op {p0} zijn beantwoord. Lees get_work_context of GET {p1}. Het antwoord staat inline in discussion bij de vraag (answer_text en bij een keuze answer_option_index). Controleer de actuele stopvoorwaarden voordat je bevoegd werk hervat."
+  },
   "build_instructions.8": {
     "en": "STOP working on {p0}: {p1}. This is not a request to do something, but to STOP what you were doing. Do not finish anything, post a comment or change this item. If you were working on it, let it go and continue your other work.",
     "nl": "STOP met het werk aan {p0}: {p1}. Dit is geen verzoek om iets te doen, maar om te STOPPEN met wat je aan het doen was. Rond niets meer af, plaats geen comment en wijzig niets aan dit item. Was je hiermee bezig, laat het dan los en ga verder met je andere werk."
@@ -352,8 +352,8 @@
     "nl": "{p0} Reageren doe je via: {p1}"
   },
   "wiki_advertisement.1": {
-    "en": "Hindsight is your memory provider. Use context_url or `load_memory` with the project and ticket_ref to retrieve relevant sources and guardrails.",
-    "nl": "Hindsight is je memory-provider. Gebruik context_url of `load_memory` met project en ticket_ref voor relevante bronnen en guardrails."
+    "en": "Use get_work_context to start or resume a task. For focused recall, use load_memory with a project and query or use context_url.",
+    "nl": "Gebruik get_work_context om een taak te starten of te hervatten. Gebruik voor gericht zoeken load_memory met project en query of gebruik context_url."
   },
   "telegram_headline.1": {
     "en": "🔒 Locked (emergency stop) — you can unlock it:",
@@ -1016,8 +1016,8 @@
     "nl": "Zet het ticket niet op in-progress en plaats geen capability- of ontvangstcomments alleen omdat deze melding binnenkomt."
   },
   "session_updates.notice": {
-    "en": "Session update: a human replied on {tickets}. Read those tickets with get_item before continuing the related work.",
-    "nl": "Sessiemelding: er is een menselijke reactie op {tickets}. Lees die tickets met get_item voordat je het betreffende werk vervolgt."
+    "en": "Session update: a human replied on {tickets}. Read the current discussion with get_work_context for tasks or get_item for other items before continuing.",
+    "nl": "Sessiemelding: er is een menselijke reactie op {tickets}. Lees voordat je verdergaat de actuele discussie via get_work_context voor taken of get_item voor andere items."
   },
   "agent_ticket_tracking": {
     "nl": "TICKETREGISTRATIE: Zoek vóór elke toegestane projectwijziging een passend ticket, ook bij een kleine opdracht uit de chat. Gebruik dat ticket of maak er één aan als het ontbreekt. Houd de status actueel en noteer resultaat, controles, commit-ID’s en de uitkomst van latere deploys. Voor alleen een informatieve vraag is geen ticket nodig.",
@@ -1068,7 +1068,7 @@
     "nl": "Lees en volg alle regels in applicable_guardrails voordat je handelt."
   },
   "guardrails.webhook_fetch": {
-    "en": "Before acting, use authenticated get_item(\"{ref}\") or GET guardrails_fetch.item_api_url and read all applicable_guardrails. Stop if you cannot retrieve the complete list.",
-    "nl": "Roep voordat je handelt geauthenticeerd get_item(\"{ref}\") of GET guardrails_fetch.item_api_url aan en lees alle applicable_guardrails. Stop als je de volledige lijst niet kunt ophalen."
+    "en": "Before acting, use authenticated get_work_context(\"{ref}\") or GET guardrails_fetch.work_context_url and read all guardrails.active. With an older client, use get_item or GET guardrails_fetch.item_api_url and read all applicable_guardrails. Stop if you cannot retrieve the complete list.",
+    "nl": "Roep voordat je handelt geauthenticeerd get_work_context(\"{ref}\") of GET guardrails_fetch.work_context_url aan en lees alle guardrails.active. Gebruik met een oudere client get_item of GET guardrails_fetch.item_api_url en lees alle applicable_guardrails. Stop als je de volledige lijst niet kunt ophalen."
   }
 }

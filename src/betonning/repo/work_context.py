@@ -7,12 +7,27 @@ import json
 import sqlite3
 
 from .. import credential_policy
-from . import access, comments, decisions, execution, freshness, guardrails, item_reads, items, model_classes, model_usage, relations, states, users
+from ..config import env
+from ..outbound import outbound
+from . import access, comments, decisions, execution, freshness, guardrails, item_reads, items, model_classes, model_usage, relations, states, users, wiki
+
+# A character ceiling keeps the runtime independent of model tokenizers.
+# The synthetic baseline measures actual tokens in the MCP response.
+KNOWLEDGE_CHARS = 1400
 
 
 def _digest(value) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()[:32]
+
+
+def _ticket_path(ref: str) -> str:
+    project, seq = ref.rsplit("-", 1)
+    return f"/{project}/{seq}"
+
+
+def _public_base() -> str:
+    return (env("BETONNING_PUBLIC_URL", "http://localhost:8000") or "http://localhost:8000").rstrip("/")
 
 
 def _plan(ref: str, item: sqlite3.Row) -> dict:
@@ -36,17 +51,19 @@ def _parent_plan(conn: sqlite3.Connection, item: sqlite3.Row, allowed: frozenset
         ref = f'{parent["project_key"]}-{parent["seq"]}'
         parents.append(ref)
         if parent["plan_md"]:
-            return {"status": "available", "parents": parents, **_plan(ref, parent)}
+            return {"status": "available", "parents": parents, **_plan(ref, parent),
+                    "url": _public_base() + _ticket_path(ref)}
         parent_id = parent["parent_id"]
     return {"status": "no_plan" if parent_id is None else "unavailable", "parents": parents}
 
 
-def _discussion(conn: sqlite3.Connection, item_id: int) -> list[dict]:
+def _discussion(conn: sqlite3.Connection, item_id: int, ticket_url: str) -> list[dict]:
     result = []
     for row in comments.list_for_item(conn, item_id):
         comment = comments.serialize(conn, row)
         # Delivery state is transient and has no bearing on the conversation.
         comment.pop("answer_locked")
+        comment["url"] = f"{ticket_url}#cmt-{comment['id']}"
         result.append({k: v for k, v in comment.items() if v is not None})
     return result
 
@@ -115,6 +132,59 @@ def _stop_conditions(
     return causes
 
 
+def _knowledge(conn, item, context, base):
+    ticket = {key: item[key] for key in ("id", "title", "description_md", "plan_md")}
+    covered = [ticket["description_md"], ticket["plan_md"]]
+    covered.extend(comment["body_md"] for comment in context["discussion"])
+    covered.extend(comment.get("answer_text") for comment in context["discussion"])
+    covered.extend(rule["guardrail_md"] for rule in context["guardrails"]["active"])
+    parent = context["parent_plan"]
+    if parent and parent["status"] == "available":
+        covered.append(parent["plan_md"])
+    covered = [body for body in covered if body]
+
+    sources = []
+    remaining = KNOWLEDGE_CHARS
+    for hit in wiki.recall_passages(conn, item["project_id"], ticket, supplemental=True):
+        excerpt = hit.excerpt
+        if excerpt and any(excerpt in body for body in covered):
+            continue
+        if hit.kind == "wiki":
+            scope = f"/projects/{hit.project_key}" if hit.project_key else ""
+            path = f"{scope}/wiki/{hit.ref}"
+        elif hit.kind == "decision":
+            path = f"/api/v1/projects/{hit.project_key}/decisions/{hit.source_id}"
+        else:
+            path = _ticket_path(hit.ref)
+            if hit.kind == "comment":
+                path += f"#cmt-{hit.source_id}"
+            elif hit.kind == "completion":
+                note = next((value for key, value in hit.notes if key == "result_comment"), None)
+                if note:
+                    path += f"#cmt-{note.rsplit('-', 1)[-1]}"
+
+        source = {"kind": hit.kind, "ref": hit.ref, "url": base + path}
+        if hit.kind == "wiki":
+            source.update(title=hit.title, source_kind=hit.source_kind, updated_at=hit.date)
+            if hit.heading:
+                source["heading"] = hit.heading
+        elif hit.kind in ("ticket", "finding"):
+            source["title"] = hit.title
+        if excerpt:
+            source["excerpt"] = excerpt
+        details = [outbound(f"recall.{key}", value=value) for key, value in hit.notes
+                   if key not in ("ticket_description", "result_comment")]
+        if details:
+            source["details"] = " ".join(details)
+        size = len(json.dumps(source, ensure_ascii=False)) + 2
+        if size <= remaining:
+            sources.append(source)
+            remaining -= size
+            if excerpt:
+                covered.append(excerpt)
+    return sources
+
+
 def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> dict:
     """Assemble a compact read model inside the caller's transaction."""
     detail = items.serialize(conn, item, viewer_id=user["id"])
@@ -127,6 +197,8 @@ def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> 
         model_classes.hint_for(conn, item["id"], user["handle"]) if user["kind"] == "agent" else None
     )
     ref = detail["ref"]
+    base = _public_base()
+    ticket_url = base + _ticket_path(ref)
     if user["kind"] == "agent":
         evidence = model_usage.latest_advice_evidence(conn, item["id"], ref, user["id"])
         if evidence is not None:
@@ -135,22 +207,24 @@ def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> 
         "item": {k: detail[k] for k in (
             "ref", "title", "description_md", "state", "content_revision", "labels", "priority",
             "deferred_until", "locked_at", "archived_at",
-        )},
+        )} | {"url": ticket_url},
         "plan": _plan(ref, item) if item["plan_md"] else None,
         "parent_plan": parent_plan,
-        "discussion": _discussion(conn, item["id"]),
+        "discussion": _discussion(conn, item["id"], ticket_url),
         "assignment": assignment,
         "guardrails": {
-            "active": delivery["applicable_guardrails"],
+            "active": [rule | {"url": base + _ticket_path(rule["ref"])}
+                       for rule in delivery["applicable_guardrails"]],
             "proposals": _proposals(conn, item, ref, delivery["applicable_guardrails"]),
             "warning": delivery["guardrails_warning"],
         },
         "stop_conditions": _stop_conditions(conn, item, detail, user, state, allowed, parent_plan),
     }
+    context["knowledge"] = _knowledge(conn, item, context, base)
     # Bind per-section hashes to the task and reader. The token carries no ticket
     # data and never grants access. A fresh authorized snapshot drives all writes.
     identity = _digest([ref, user["id"], item["id"]])
-    revision = ".".join(["v1", identity, *(_digest(data) for data in context.values())])
+    revision = ".".join(["v2", identity, *(_digest(data) for data in context.values())])
     return {"ref": ref, "revision": revision, "last_event_id": item_reads.last_event_id(conn, item["id"]),
             "freshness": freshness.for_item(conn, item), "context": context}
 

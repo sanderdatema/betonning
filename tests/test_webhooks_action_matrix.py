@@ -331,7 +331,7 @@ def test_language_preserves_every_matrix_action_and_protocol(monkeypatch):
         if english["reply"] is None or dutch["reply"] is None:
             assert english["reply"] is dutch["reply"] is None, case_id
         else:
-            for key in ("ref", "url", "item_url", "item_api_url"):
+            for key in ("ref", "url", "item_url", "item_api_url", "work_context_url"):
                 assert english["reply"].get(key) == dutch["reply"].get(key), case_id
 
 

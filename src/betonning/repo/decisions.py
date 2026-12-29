@@ -60,10 +60,15 @@ def recall_rows(conn: sqlite3.Connection, project_id: int, item_id: int | None):
     """, {"project_id": project_id, "item_id": item_id})
 
 
-def recall_successor(conn: sqlite3.Connection, project_id: int, decision_id: int):
+def get_row(conn: sqlite3.Connection, project_id: int, decision_id: int):
     return conn.execute(
         _WITH_SUCCESSOR + " WHERE d.project_id = ? AND d.id = ?", (project_id, decision_id),
     ).fetchone()
+
+
+def get(conn: sqlite3.Connection, project_id: int, decision_id: int) -> dict | None:
+    row = get_row(conn, project_id, decision_id)
+    return _serialize(row) if row is not None else None
 
 
 def create(

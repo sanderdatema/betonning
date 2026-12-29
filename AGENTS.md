@@ -23,6 +23,9 @@ retains the name `betonning` for compatibility. Start with [CONTRIBUTING.md](CON
   edits. Before starting, use an existing ticket that covers the change or
   create one. Keep its status and notes current through completion, including
   verification and any subsequent commits or deployments.
+- Use the server's introduction guide and `get_work_context` to read a task
+  for starting or resuming. Use `load_memory` for targeted recall and follow
+  applicable instructions maintained outside this repository.
 - API routers call repository functions; repositories contain data access and
   take a connection first. Keep multi-write operations atomic.
 - MCP is an HTTP client. Do not import repository or database modules there.

@@ -3,7 +3,7 @@
 WANNEER TE GEBRUIKEN: Bij het ophalen van relevante projectkennis of onderhouden van duurzame kennisbronnen.
 
 ## Stappen
-1. Gebruik `load_memory(project="DEMO", ticket_ref="DEMO-1")` of `load_memory(project="DEMO", query="validatie")`. Projectgeheugen omvat toegestane projectbronnen en globale bronnen; zonder project is de scope globaal.
+1. Gebruik `get_work_context` om een taak te starten of te hervatten. Gebruik voor verdieping of zelfstandig zoeken `load_memory(project="DEMO", ticket_ref="DEMO-1")` of `load_memory(project="DEMO", query="validatie")`. Projectgeheugen omvat toegestane projectbronnen en globale bronnen. Zonder project is de scope globaal.
 2. Bekijk bronnen met `list_memory_pages(project="DEMO")` en `get_memory_page(slug="validation", project="DEMO")`. Project- en ticketguardrails zijn bindend.
 3. Gebruik voor duurzame kennis indien toegestaan `set_memory(slug="validation", title="Validatie", body_md="Vastgelegde regel.", project="DEMO")`. Wijzigingen van agents aan globale of beschermde kennis vereisen menselijke goedkeuring. Goedgekeurde lokale wijzigingen zijn direct beschikbaar.
 

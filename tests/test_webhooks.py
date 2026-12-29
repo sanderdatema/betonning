@@ -1912,29 +1912,19 @@ def test_do_not_none_for_directed_comment_to_other_when_assignee():
     assert any("iemand anders" in d for d in r["do_not"])
 
 
-def test_read_includes_get_plan_when_has_plan(client, auth, conn, project, receiver):
-    """Rij 5: een pick_up mét `has_plan: true` moet een `get_plan`-stap in de
-    leeslijst hebben."""
+@pytest.mark.parametrize("plan", [None, "# Plan"])
+def test_pickup_reads_work_context_once(client, auth, conn, project, receiver, plan):
     client.patch("/api/v1/items/SOS-1", json={"state": "todo"}, headers=auth)
-    client.patch("/api/v1/items/SOS-1", json={"plan_md": "# Plan"}, headers=auth)
+    if plan:
+        client.patch("/api/v1/items/SOS-1", json={"plan_md": plan}, headers=auth)
     _webhook_user(conn, "joop", url=receiver.url)
     client.patch("/api/v1/items/SOS-1", json={"assignee": "joop"}, headers=auth)
     assert _run_deliver(conn) == 1
     body = json.loads(receiver.received[0]["body"])
     assert body["expected_action"] == "pick_up"
-    assert any('get_plan("SOS-1")' in step["hoe"] for step in body["read"])
-
-
-def test_read_omits_get_plan_when_no_plan(client, auth, conn, project, receiver):
-    """Zelfde rij 5, maar zónder plan_md — geen `get_plan`-stap."""
-    client.patch("/api/v1/items/SOS-1", json={"state": "todo"}, headers=auth)
-    _webhook_user(conn, "joop", url=receiver.url)
-    client.patch("/api/v1/items/SOS-1", json={"assignee": "joop"}, headers=auth)
-    assert _run_deliver(conn) == 1
-    body = json.loads(receiver.received[0]["body"])
-    assert body["expected_action"] == "pick_up"
-    assert not any("get_plan" in step["hoe"] for step in body["read"])
-    assert any('load_memory(project="SOS")' in step["hoe"] for step in body["read"])
+    assert [step["hoe"] for step in body["read"]] == ['get_work_context("SOS-1")']
+    assert body["reply"]["work_context_url"].endswith("/api/v1/items/SOS-1/work-context")
+    assert body["reply"]["item_api_url"].endswith("/api/v1/items/SOS-1")
 
 
 def test_do_not_states_execution_forbidden_when_state_blocks():

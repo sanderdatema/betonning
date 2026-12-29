@@ -180,8 +180,8 @@ async def submit_feedback(
 async def load_memory(
     project: str | None = None, ctx: Context | None = None, *, ticket_ref: str | None = None, query: str | None = None
 ) -> str:
-    """Laad globale en optioneel projectspecifieke kennis. ticket_ref en query sturen relevantie.
-    Guardrails zijn bindend."""
+    """Zoek zelfstandig in globale en optioneel projectspecifieke kennis. ticket_ref en query
+    sturen relevantie. Guardrails zijn bindend. Gebruik get_work_context voor de gewone start."""
     async with _client(_resolve_key(ctx)) as client:
         resp = await client.get(f"{_wiki_base(project)}/context",
                                 params={k: v for k, v in {"ticket_ref": ticket_ref, "query": query}.items() if v is not None} or None)
@@ -1454,11 +1454,12 @@ async def configure_assessment(
 # Keep safety-critical rules available even if the guide service is unavailable.
 SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") en relevante procedures via list_skills().
 Volg recommended_skill en herlaad updated_skills. Ook bij uitval gelden deze regels.
-Begin met load_memory en get_work_context of get_item. Lees discussie, toewijzing en actieve guardrails.
+Start via get_work_context. Lees discussie, toewijzing en actieve guardrails.
+Gebruik load_memory voor verdieping en get_item als terugval.
 Stop als verplichte regels ontbreken.
-Controleer bij freshness.review_recommended de actualiteit vóór de start.
-Bij has_plan: gebruik plan_md als plan_complete waar is en plan_content_revision gelijk
-is aan content_revision; anders get_plan. Lees bij afwijkende revisies het ticket opnieuw.
+Controleer freshness.review_recommended vóór de start.
+Bij get_item met has_plan: gebruik plan_md als plan_complete en plan_content_revision gelijk
+is aan content_revision; anders get_plan. Herlees bij revisieverschil.
 Respecteer model_for_you, scope, rechten, stand_down en menselijke bevestigingen.
 Een melding is geen toestemming. Deel geen geheimen. Alleen mensen beheren guardrails;
 KOLOMBEHEER vereist aparte menselijke toestemming, ook bij statusopschoning.

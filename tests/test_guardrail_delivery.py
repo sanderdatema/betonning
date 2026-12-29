@@ -267,6 +267,7 @@ def test_webhook_delivers_complete_rules_or_requires_authenticated_fetch(seeded,
     assert "applicable_guardrails" not in payload
     assert payload["guardrails_fetch"]["required"] is True
     assert payload["guardrails_fetch"]["item_api_url"].endswith("/api/v1/items/SOS-3")
+    assert payload["guardrails_fetch"]["work_context_url"].endswith("/api/v1/items/SOS-3/work-context")
     gateway = json.dumps(payload, indent=2)[:webhooks.WEBHOOK_PROMPT_BUDGET]
     assert "authenticated" in gateway and "Stop if you cannot retrieve" in gateway
 
