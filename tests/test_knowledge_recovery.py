@@ -341,3 +341,22 @@ def test_receipt_for_existing_local_installation(tmp_path, conn, client, auth):
     with closing(db.connect(path)) as copy:
         assert wiki_migration.recovery_receipt(copy)[3] == "local"
         assert wiki.get_by_slug(copy, None, "fixture")["body_md"] == BODY
+
+
+def test_archive_source_serves_legacy_reads_without_workers(trial, auth, monkeypatch):
+    from betonning import installation_runtime
+    from serve_knowledge_archive import application
+
+    _, workspace, path, _, _ = trial
+    path.rename(workspace / "source.sqlite3")
+
+    def unexpected_worker(*args, **kwargs):
+        pytest.fail("Archive source started a worker")
+
+    monkeypatch.setenv("HEGEMONE_HINDSIGHT_URL", "http://127.0.0.1:8082")
+    monkeypatch.setattr(installation_runtime, "supervise", unexpected_worker)
+    monkeypatch.setattr(hindsight_sync, "sync_loop", unexpected_worker)
+    with TestClient(application(workspace)) as source:
+        response = source.get(API + "/wiki-migration/export", headers=auth)
+        assert response.status_code == 200 and len(response.json()) == 2
+        assert source.patch(PAGE, headers=auth, json={"body_md": "A forbidden edit."}).status_code == 405

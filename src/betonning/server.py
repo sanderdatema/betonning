@@ -241,12 +241,15 @@ async def lifespan(app: FastAPI):
             raise RuntimeError("The offline knowledge recovery copy requires Hindsight to be disabled.")
         legacy_knowledge = not wiki.is_local(conn)
         installation_runtime.publish(app, installation_runtime.prepare(app, installation_settings.get(conn)))
-        if app.state.feedback_peer.receive_sha256:
+        if not app.state.archive_source and app.state.feedback_peer.receive_sha256:
             from .repo import feedback
             with db_module.transaction(conn):
                 feedback.peer_actor(conn)
     finally:
         conn.close()
+    if app.state.archive_source:
+        yield
+        return
     app.state.runtime_loop = asyncio.get_running_loop()
     app.state.runtime_changed = asyncio.Event()
 
@@ -304,6 +307,7 @@ def create_app(
     enable_wiki_compile: bool | None = None,
     enable_mcp: bool | None = None,
     enable_api_limits: bool = True,
+    archive_source: bool = False,
     docs: bool | None = None,
 ) -> FastAPI:
     load_dotenv()
@@ -323,6 +327,7 @@ def create_app(
         openapi_url="/openapi.json" if show_docs else None,
     )
 
+    app.state.archive_source = archive_source
     installation_runtime.initialize(app)
     app.state.runtime_overrides = {}
     for name, value in [('llm_client', llm_client), ('embed_client', embed_client)]:

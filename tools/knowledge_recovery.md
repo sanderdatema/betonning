@@ -12,11 +12,16 @@ source verification, and has no deployment or provider-write operation.
 2. Pause writers on the app and the provider, including dashboard edits and
    delivery workers, and keep the sources readable. Create a fresh archive
    using [the archive tool](knowledge_archive.md). Its inventory and quiet
-   window evidence must describe this same freeze. Create a consistent SQLite
-   backup of the installation in a private workspace outside Git. Start it
-   once on this release with writers and integrations disabled to apply schema
-   updates if needed. Stop it, including background jobs, before the trial.
-   Keep the untouched legacy backup and the archive outside the target.
+   window evidence must describe this same freeze. Place a consistent copy of
+   the source database at `source.sqlite3` in an owner-only workspace outside
+   Git. Run `uv run python tools/serve_knowledge_archive.py /private/source`
+   with the matching legacy provider configuration when needed. This dedicated
+   copy migrates to the transfer schema on startup, binds to loopback, serves
+   GET/HEAD and starts no delivery or AI workers. With the source reader
+   stopped, make a consistent copy for `trial.sqlite3` if it needs the schema
+   update. Restart only the archive source reader and point the export and
+   recovery source URLs to it. Keep the untouched backup and the archive
+   outside the target.
 3. Save an owner-only `review.json` in the workspace with the independently
    verified installation label, provider tenant, and final manifest SHA-256.
    The final check also requires the source read credential to be valid on
