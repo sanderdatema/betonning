@@ -19,7 +19,7 @@ and repeated.
 
 Verification is specific to a revision. A separate test agent has exercised a
 fresh installation from the source archive, following this README with synthetic
-data. Published releases are gated by the [verification workflow](https://github.com/sanderdatema/hegemone/actions/workflows/hegemone.yml),
+data. Published releases are gated by the [verification workflow](https://github.com/sanderdatema/betonning/actions/workflows/hegemone.yml),
 including backend/frontend tests, dependency checks and container setup/MCP/restore/upgrade.
 See [release verification](RELEASE_VERIFICATION.md) and [security](SECURITY.md)
 for the observed scope and reporting guidance. Passing checks reduce risk; they do
@@ -29,7 +29,7 @@ not establish that the application is free of vulnerabilities.
 
 GNU General Public License v3.0 only (`GPL-3.0-only`). See the accompanying
 `LICENSE` file for the full terms. The public repository destination is
-[github.com/sanderdatema/hegemone](https://github.com/sanderdatema/hegemone).
+[github.com/sanderdatema/betonning](https://github.com/sanderdatema/betonning).
 
 ## Source downloads
 
@@ -53,7 +53,7 @@ default, and Dutch can be selected in the app.
 
 From a fresh local session, ask Codex or another local agent:
 
-> Install Betonning locally from <https://github.com/sanderdatema/hegemone>.
+> Install Betonning locally from <https://github.com/sanderdatema/betonning>.
 
 For a local installation, check that Docker Engine is installed and running,
 then inspect container
@@ -316,10 +316,12 @@ Third-party licenses and copyright notices are preserved in [THIRD_PARTY.md](THI
 
 ## Screenshots
 
-The project board and knowledge base, using fictional tickets, pages and people.
+The project board and knowledge proposal review, using fictional tickets and people.
 
 ![Project board with tickets assigned to people and agents](screenshots/board-en.png)
 
-![Knowledge base with page navigation, article outline and references](screenshots/wiki-en.png)
+[Project board in Dutch](screenshots/board-nl.png)
+
+![A knowledge proposal awaiting approval in the Inbox](screenshots/knowledge-en.png)
 
 For an existing systemd installation, see [native release deployment](NATIVE_DEPLOYMENT.md). Host profiles and secrets stay outside the repository.

@@ -18,6 +18,7 @@
 !docs/hegemone/USER_GUIDE.md
 !docs/hegemone/screenshots/board-en.png
 !docs/hegemone/screenshots/board-nl.png
+!docs/hegemone/screenshots/knowledge-en.png
 !pyproject.toml
 !src/betonning/__init__.py
 !src/betonning/admin.py

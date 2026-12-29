@@ -26,6 +26,7 @@ DOCS = [
     "FRONTEND_LICENSES.txt",
     "screenshots/board-en.png",
     "screenshots/board-nl.png",
+    "screenshots/knowledge-en.png",
 ]
 
 

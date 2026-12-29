@@ -22,7 +22,7 @@ The review passed:
   onboarding, a fresh key login and the existing browser session.
 
 The reviewed application-source revision is
-[`c987fe0`](https://github.com/sanderdatema/hegemone/commit/c987fe0dc6e9132ec7cfd6bebf955b2e38eff66b).
+[`c987fe0`](https://github.com/sanderdatema/betonning/commit/c987fe0dc6e9132ec7cfd6bebf955b2e38eff66b).
 Subsequent release edits clarify documentation and archive-checker behavior;
 application/runtime code is unchanged. Archive revision metadata was independently
 confirmed in the standard Git archive PAX header.
@@ -34,7 +34,7 @@ raising an archive traceback or finding an unrelated parent repository.
 
 ## Automated release gates
 
-The [verification workflow](https://github.com/sanderdatema/hegemone/actions/workflows/hegemone.yml)
+The [verification workflow](https://github.com/sanderdatema/betonning/actions/workflows/hegemone.yml)
 runs on the release revision. It covers lint, typechecking, source/commit privacy,
 locked Python/npm dependency policy, translation checks, full backend/frontend
 tests, frontend build and license snapshot, Compose validation, exact Docker

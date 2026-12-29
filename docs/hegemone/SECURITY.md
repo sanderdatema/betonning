@@ -31,7 +31,7 @@ or security certification is claimed.
 
 Do not put API keys, private ticket data or exploit details in a public issue.
 Private vulnerability reporting is enabled on the public GitHub repository.
-Use [Report a vulnerability](https://github.com/sanderdatema/hegemone/security/advisories/new)
+Use [Report a vulnerability](https://github.com/sanderdatema/betonning/security/advisories/new)
 for private security reports. No guaranteed response time is offered.
 
 ## Dependency audit policy

@@ -25,7 +25,7 @@ mcp = [
 ]
 
 [project.urls]
-Repository = "https://github.com/sanderdatema/hegemone"
+Repository = "https://github.com/sanderdatema/betonning"
 
 [dependency-groups]
 dev = [
