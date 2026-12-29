@@ -298,3 +298,46 @@ def test_archived_scope_remains_read_only_after_transfer(trial, client, conn, au
     with TestClient(create_app(path, enable_dispatcher=False, enable_api_limits=False)) as copy:
         assert copy.get(PAGE, headers=auth).json()["body_md"] == BODY
         assert copy.patch(PAGE, headers=auth, json={"body_md": "An invalid edit."}).status_code == 409
+
+
+def test_receipt_for_existing_local_installation(tmp_path, conn, client, auth):
+    assert wiki.is_local(conn)
+    assert client.post(API + "/wiki", headers=auth,
+                       json={"slug": "fixture", "title": "Fixture", "body_md": BODY}).status_code == 201
+    source = Fixture(tmp_path)
+    source.config.update(banks=[], approve=[])
+    source.policy_path.write_bytes(archive.encoded(source.config))
+    source.evidence.write_bytes(archive.encoded({
+        **archive.read_json(source.evidence), "provider_absent": True,
+    }))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    path = workspace / "trial.sqlite3"
+    path.touch(mode=0o600)
+    with closing(db.connect(path)) as copy:
+        conn.backup(copy)
+
+    def app_dispatch(request):
+        result = client.get(request.url.raw_path.decode(), headers=auth)
+        return httpx.Response(result.status_code, content=result.content)
+
+    with httpx.Client(base_url="https://app.example.invalid/api/v1/",
+                      transport=httpx.MockTransport(app_dispatch), headers=auth) as app:
+        root = tmp_path / "archive"
+        manifest = archive.run_export(root, app, None, source.policy_path, source.evidence, 2)
+        assert manifest["status"] == "verified"
+        review = workspace / "review.json"
+        review.touch(mode=0o600)
+        review.write_bytes(archive.encoded({
+            "installation": "demo", "tenant": "fixture",
+            "manifest_sha256": archive.file_digest(root / "manifest.json"),
+            "writers_paused": True, "reviews": [],
+        }))
+        arguments = dict(root=root, app=app, policy=source.policy_path, evidence=source.evidence)
+        assert recover(workspace, "rehearse", **arguments)["phase"] == "verified"
+        with closing(db.connect(path)) as copy:
+            assert wiki_migration.recovery_receipt(copy) is None
+        assert recover(workspace, "activate", **arguments)["phase"] == "local"
+    with closing(db.connect(path)) as copy:
+        assert wiki_migration.recovery_receipt(copy)[3] == "local"
+        assert wiki.get_by_slug(copy, None, "fixture")["body_md"] == BODY

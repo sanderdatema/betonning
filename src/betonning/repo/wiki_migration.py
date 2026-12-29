@@ -194,8 +194,8 @@ def recover_local(conn, expected, *, pin, dry_run, verify):
                     raise RecoveryError("different_recovery_already_recorded")
                 saved = conn.execute("SELECT records_json FROM wiki_recovery").fetchone()[0]
                 return "already-local", json.loads(saved)
-            if wiki.is_local(conn):
-                raise RecoveryError("not_a_legacy_copy")
+            # A copy already storing local bodies needs the same source and
+            # disposition verification before the final schema upgrade.
             if any(recovery_queues(conn).values()):
                 raise RecoveryError("recovery_queues_not_empty")
             recover_sources(conn, expected)
