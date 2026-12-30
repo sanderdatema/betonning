@@ -127,6 +127,8 @@ restore task-attached rules.
 
 ## Upgrade an older installation
 
+For Docker installations, use the [Compose upgrade guide](COMPOSE_UPGRADE.md).
+
 Take a consistent, stopped backup of the complete application data directory
 and its matching secret configuration, and retain the previous release. Fresh
 databases and SQLite schemas below 60 can run the current migrations directly.

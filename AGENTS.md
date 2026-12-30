@@ -14,6 +14,11 @@ in the browser. After setup, remove the setup token and verify that the
 application is healthy and setup is closed. Use the development rules below
 when changing source code.
 
+For an existing Docker stack, follow the [Compose upgrade guide](COMPOSE_UPGRADE.md).
+Confirm the old release and project before running Compose. For schema 60–86,
+prepare and verify a stopped copy with the pinned transfer source before
+starting the new release.
+
 # Working on Betonning
 
 Betonning is a FastAPI/sqlite3 application with a Svelte UI. The Python package

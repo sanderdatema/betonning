@@ -1,5 +1,8 @@
 # Connect an agent
 
+For an existing Docker stack, start with the [Compose upgrade guide](COMPOSE_UPGRADE.md).
+It identifies the old stack and the versioned knowledge transfer required before starting 1.0.0.
+
 ## Identity and permissions
 
 Complete setup as the first human administrator. In **Agents & users**, create a

@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — Unreleased
 
 - Store knowledge and revisions in SQLite and use local, scoped source recall.
-- Prepare installations that used the retired external knowledge service with
-  the [versioned transfer procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation)
-  before upgrading.
+- Retire Hindsight and its Compose services. Existing SQLite schemas 60–86
+  require the verified knowledge transfer before startup. Use the
+  [Docker Compose upgrade guide](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md) or the
+  [native upgrade procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation).
+- The major version marks the incompatible service and data transition from
+  0.2.0. Returning after migration 087 requires the previous release and its
+  original data.
 
 ## 0.2.0 — 2026-12-29
 

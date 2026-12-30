@@ -3,6 +3,42 @@
 The verification notes below describe their named releases. For current setup
 and upgrade instructions, use the [README](README.md).
 
+## 1.0.0 release candidate
+
+Version 1.0.0 marks the incompatible removal of the Hindsight-backed runtime.
+Apply the normal gates to the exact candidate and verify the Compose transition
+from the public 0.2.0 release on synthetic data. Record separately the cold
+Hindsight 1.3.0 API read, the refusal of an unprepared database, the prepared
+startup and the cold return with matching old images and data. An HTTP provider
+stub covers protocol cases only. The standalone transfer revision remains an
+independent release asset.
+
+### Publish the transfer asset with the application
+
+Prepare the ordinary source archive, manifest and checksums from the 1.0.0
+release revision. From a Git checkout containing the reviewed transfer source,
+also produce the separate, unmodified asset:
+
+```bash
+transfer=549456783a56b2102d207d039d48c4ed26d69d11
+git archive --format=tar --prefix=knowledge-transfer-v1/ "$transfer" | gzip -n > knowledge-transfer-v1.tar.gz
+shasum -a 256 knowledge-transfer-v1.tar.gz
+gzip -dc knowledge-transfer-v1.tar.gz > knowledge-transfer-v1.tar
+git get-tar-commit-id < knowledge-transfer-v1.tar
+```
+
+Compare the exact SHA-256 and embedded commit with the pins in the
+[Compose upgrade guide](COMPOSE_UPGRADE.md#3-obtain-the-pinned-transfer-source). Run the public-boundary check in a checkout
+of the transfer source and inspect the archive and license. Put the asset's
+checksum in the application's detached `SHA256SUMS`. Attach the archive
+(named exactly `knowledge-transfer-v1.tar.gz`) alongside the application
+assets on the v1.0.0 release. Link the tagged Compose upgrade guide in the
+release notes and call out the required schema 60–86 transfer. Download the
+staged release assets independently, verify the checksums and commit, and
+confirm that the instructions and pinned tools are present before announcing
+the release. Hold publication if the exact transfer archive or the release
+checks are unavailable.
+
 ## 0.2.0
 
 A clean source archive was installed on Apple Silicon using Docker Engine in

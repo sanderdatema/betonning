@@ -44,7 +44,7 @@ container installation requires Git metadata.
 Requirements: Docker Engine with the Compose plugin. The application stores
 approved knowledge and revisions in SQLite. The browser setup flow supports
 English and Dutch. Before reusing an existing installation, follow the
-[upgrade procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation).
+[Docker Compose upgrade guide](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md).
 
 ### Install with an AI agent
 
@@ -235,7 +235,7 @@ docker compose -p hegemone-restore up -d --wait hegemone
 
 The helper writes files with the application's volume identity. For a backup
 from an older installation, complete the
-[upgrade procedure](NATIVE_DEPLOYMENT.md#upgrade-an-older-installation) before
+[Docker Compose upgrade guide](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md) before
 starting the current version.
 
 Focused tests cover schema-51 data preservation and stopped-directory restore.
@@ -245,10 +245,7 @@ and a schema-51 upgrade using synthetic fixtures. These are point-in-time checks
 the verification workflow repeats these automated gates for the release revision.
 The separate installation review is recorded in [RELEASE_VERIFICATION.md](RELEASE_VERIFICATION.md).
 
-Before upgrades, back up and retain the previous image. Build the new source,
-then run `docker compose up -d` and check health and sign-in. Database migrations
-run on startup. A rollback across an incompatible migration requires restoring
-the matching backup, not merely starting an old image.
+Before changing an existing stack, follow the [Docker Compose upgrade guide](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md).
 
 ## Development and current release gates
 
