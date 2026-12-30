@@ -46,6 +46,9 @@ approved knowledge and revisions in SQLite. The browser setup flow supports
 English and Dutch. Before reusing an existing installation, follow the
 [Docker Compose upgrade guide](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md).
 
+Already running the stock Docker Compose 0.2.0 release? Give your local agent the
+request in the [quick upgrade route](https://github.com/sanderdatema/betonning/blob/v1.0.0/COMPOSE_UPGRADE.md#quick-route-from-stock-020).
+
 ### Install with an AI agent
 
 From a fresh local session, ask Codex or another local agent:

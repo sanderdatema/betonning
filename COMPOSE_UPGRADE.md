@@ -8,6 +8,63 @@ wiki bodies. A fresh database or schema below 60 can migrate directly after
 preflight and backup. A database at schema 87 or later follows the instructions
 for its own release. Keep the 0.2.0 installation available for a cold return.
 
+## Quick route from stock 0.2.0
+
+Open a local agent session and give it this request:
+
+> Upgrade my existing local Betonning Docker Compose 0.2.0 to 1.0.0 using
+> the Quick route in COMPOSE_UPGRADE.md from the v1.0.0 GitHub release.
+> Keep my existing data and a working rollback. Ask me before stopping
+> the old stack or switching me to the new one.
+
+Fresh installations can go straight to [normal setup](README.md#local-container-installation).
+
+For the agent, this route covers the stock Compose stack with embedded
+Hindsight, original schema 83 and data managed by Betonning.
+Use it after the owner confirms the downtime and that Hindsight was used
+only by this installation, without direct dashboard edits, imports, or
+unreconciled deletions or scope changes. Inspect the sources to determine
+what is present.
+
+1. Complete [preflight](#1-identify-the-running-stack-and-agree-on-the-window)
+   and the [cold backup](#2-take-a-matching-cold-backup). Leave the old
+   images and volumes intact. Download and verify the 1.0.0 source and the
+   [pinned transfer asset](#3-obtain-the-pinned-transfer-source).
+2. Start the isolated cold Hindsight reader using the
+   [copy and loopback relay below](#start-the-cold-hindsight-api).
+   Use the pinned image and the existing model runtime. Stop if the real
+   API cannot read the restored copy.
+3. In a separate shell, privately load the matching `HEGEMONE_MEDIA_SECRET`,
+   `HEGEMONE_SETTINGS_SECRET` and an unrestricted read key for the old
+   installation as `BETONNING_API_KEY`. If Hindsight has its own credential, use
+   `HEGEMONE_HINDSIGHT_API_KEY`. Set `NEW_DIR` to the verified 1.0.0 source,
+   `TRANSFER` to the extracted and verified transfer source, `APP_COPY` to
+   the extracted app backup and `WORK` to a new private path outside Git.
+   Run one preparation command after the owner confirms the stock source scope:
+
+   ```bash
+   uv run --project "$TRANSFER" --locked --extra mcp python \
+     "$NEW_DIR/tools/prepare_compose_020.py" --transfer "$TRANSFER" \
+     --app-copy "$APP_COPY" --provider http://127.0.0.1:18888 \
+     --output "$WORK" --stock-sources-confirmed
+   ```
+
+   The command checks the copied database and both APIs, then uses the pinned
+   exporter and recovery verifier to prepare a stopped replacement. When
+   there are zero pages and revisions, there are no wiki payloads to export
+   or import. The verifier still retains the provider inventory and receipt.
+   When there is wiki content, the same command takes care of the export,
+   matching managed records and their revisions, rehearsal and activation.
+   Keep the private output as evidence. Stop on any failure, unknown sources
+   or pending work. Use the full procedure below with the owner in those cases.
+4. After success, set `REPLACEMENT_DATA="$WORK/replacement"` and follow
+   [start and check](#5-start-and-check-the-isolated-replacement) in a new
+   Compose project, starting at its replacement commands. Check the existing
+   account, settings, ticket and attachment data, plus a page and revision if
+   present. Ask the owner before reopening writes or switching access.
+   The [cold return](#6-return-to-the-old-release-if-needed) still uses the
+   matching old images, configuration and original data.
+
 ## 1. Identify the running stack and agree on the window
 
 Use the owner's Docker context and the exact project, Compose files in their
@@ -132,6 +189,8 @@ application release separately for the Compose helper and replacement.
 
 ## 4. Read the sources and transfer onto a copy
 
+### Start the cold Hindsight API
+
 Use the cold backup to restore the matching Hindsight image into a disposable
 Compose project with newly named volumes. An authorized read-only provider
 endpoint in the same writer freeze also works if the owner has independently
@@ -208,6 +267,11 @@ The relay on `127.0.0.1:18888` forwards GET requests to the real API inside
 the verified container. Keep it open only during the reads. Other processes
 on the same laptop can reach loopback. On a shared laptop, use an API credential
 and obtain the owner's approval before opening the relay.
+
+If you are following the [quick route](#quick-route-from-stock-020), return to
+its preparation command now.
+
+### Prepare a reviewed transfer
 
 Create independent owner-only source and trial directories. Copy the SQLite
 database and any cold sidecars into the source directory, renaming them to
