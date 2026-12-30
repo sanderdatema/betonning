@@ -863,7 +863,7 @@ button.danger-quiet:hover {
   white-space: nowrap;
 }
 
-/* --- Primaire nav (BETON-222): bord/lijst/wiki/inbox als tab-groep --------- */
+/* --- Primaire nav (BETON-222): bord/lijst/kennis/inbox als tab-groep --------- */
 .tb-nav {
   display: inline-flex;
   align-items: center;
@@ -1777,7 +1777,7 @@ button.danger-quiet:hover {
 }
 
 /*
- * Markdown-rendering binnen .md-containers (wiki-view BETON-127/129).
+ * Markdown-opmaak binnen .md-containers.
  * .desc/.md worden samen gebruikt; .md is de hook voor volledige markdown-
  * styling, terwijl de smalle drawer met alleen .desc de platte basis behoudt.
  */
@@ -1792,7 +1792,6 @@ button.danger-quiet:hover {
 .md {
   overflow-wrap: anywhere;
 }
-/* Koptrap H1–H6 (BETON-129): volledige hiërarchie in de brede wiki-view. */
 .md h1 {
   font-size: 22px;
   font-weight: 700;

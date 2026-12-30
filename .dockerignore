@@ -168,6 +168,7 @@
 !src/betonning/migrations/085_wiki_recovery.sql
 !src/betonning/migrations/086_wiki_passages.sql
 !src/betonning/migrations/087_local_knowledge_schema.sql
+!src/betonning/migrations/088_coordination_only.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -283,6 +284,7 @@
 !ui/src/Inbox.svelte
 !ui/src/InstallationSettings.svelte
 !ui/src/ItemAction.svelte
+!ui/src/Knowledge.svelte
 !ui/src/LanguagePicker.svelte
 !ui/src/ListView.svelte
 !ui/src/MarkdownEditor.svelte
@@ -305,8 +307,6 @@
 !ui/src/TriageChat.svelte
 !ui/src/UserSettings.svelte
 !ui/src/WebhookTest.svelte
-!ui/src/Wiki.svelte
-!ui/src/WikiReview.svelte
 !ui/src/WorkCompletion.svelte
 !ui/src/WorkViewDialogFixture.svelte
 !ui/src/WorkloadBadge.svelte
@@ -376,7 +376,6 @@
 !ui/src/lib/viewState.js
 !ui/src/lib/webhookTest.js
 !ui/src/lib/wikiMessages.js
-!ui/src/lib/wikiText.js
 !ui/src/main.js
 !ui/vite.config.js
 !uv.lock

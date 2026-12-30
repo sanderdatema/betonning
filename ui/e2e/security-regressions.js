@@ -25,7 +25,7 @@ export default async function securityRegressions(page) {
       else if(path==='/wiki-proposals') data=approved ? [] : [{id:1,slug:'policy',title:'Beleidsvoorstel',body_md:'Nieuwe regel',current_body:'Oude regel',author:'agent'}];
       else if(path==='/wiki-proposals/1/review') { approved=true; data={status:'approved'}; }
       else if(path==='/wiki') data=[{slug:'policy',title:'Beleid',body_md:approved?'Nieuwe regel':'Oude regel',protected:true,source_kind:'human'}];
-      else if(path==='/wiki/index') data=[{scope:'global',slug:'policy'}];
+      else if(path==='/wiki-proposals/scopes') data=approved ? [] : [{project:null,count:1}];
       else if(path==='/users/agent') {
         if(request.method()==='PATCH') {
           const body=request.postDataJSON();
@@ -38,9 +38,10 @@ export default async function securityRegressions(page) {
   });
   await page.goto('http://127.0.0.1:5173/');
   await page.evaluate(()=>(localStorage.setItem('hegemone_locale','nl'), localStorage.setItem('betonning_key','lokale-testfixture')));
-  await page.goto('http://127.0.0.1:5173/SOS?view=wiki');
+  await page.goto('http://127.0.0.1:5173/SOS?view=knowledge');
   await page.getByText('Globaal',{exact:true}).click();
-  await page.getByText('Beleidsvoorstel — van @agent',{exact:true}).click();
+  await page.getByRole('region',{name:'Kennis',exact:true}).getByRole('button',{name:/Kennisvoorstellen/}).click();
+  await page.getByRole('button',{name:/Beleidsvoorstel/}).click();
   await page.getByRole('button',{name:'Goedkeuren',exact:true}).click();
   await page.waitForFunction(()=>localStorage.getItem('betonning_session')==='1');
   if(!keyExchanged || !approved) throw new Error('Login of goedkeuring niet uitgevoerd');

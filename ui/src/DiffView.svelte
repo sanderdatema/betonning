@@ -1,16 +1,11 @@
 <script>
   /**
-   * Gedeelde regel-diff-weergave (BETON-329) — vervangt de dubbele
-   * diff-markup/CSS in Drawer.svelte (enrich-preview, BETON-13) en
-   * Wiki.svelte (revisiediff, BETON-209).
+   * Gedeelde regel-diff-weergave voor ticket- en kennisvoorstellen.
    *
    * `segments` komt uit `lib/diff.js#lineDiff`:
    *   { type: "ctx" | "add" | "del", text: string }
    *
-   * De twee oorspronkelijke plekken zagen er NIET identiek uit (Drawer: een
-   * gevulde surface zonder rand, kleiner lettertype; Wiki: een rand zonder
-   * vulling, groter lettertype) — `variant` behoudt dat verschil zodat geen
-   * van beide visueel verandert.
+   * De drawer gebruikt een gevulde surface, kennisvoorstellen een omlijnde variant.
    *
    * @typedef {{type: "ctx" | "add" | "del", text: string}} DiffSegment
    */

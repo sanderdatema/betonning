@@ -1,9 +1,6 @@
 <script>
   import {t} from "./lib/i18n.js";
-  // ConfirmBar.svelte (BETON-319): gedeelde inline-bevestigingsbalk — dedupt de
-  // ~11 copy-paste confirm-bars in Drawer.svelte/Wiki.svelte. De CSS stond
-  // alleen component-scoped in Drawer.svelte, waardoor de Wiki-bars ongestyled
-  // renderden; die styling zit nu hier en geldt voor beide.
+  // Gedeelde inline-bevestigingsbalk.
   //
   // `message` mag een plain string zijn (meeste gevallen) of een snippet
   // (nodig als de boodschap opmaak bevat, bv. <strong>). `role`/`ariaLabel`/

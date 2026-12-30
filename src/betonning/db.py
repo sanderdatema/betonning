@@ -109,7 +109,13 @@ def migrate(conn: sqlite3.Connection) -> int:
     conn.create_function("legacy_wiki_configured", 0, lambda: False)
     conn.create_function("verified_storage_move", 2, lambda _table, _identifier: False)
     statements = ["BEGIN IMMEDIATE;"]
-    for _, sql in pending:
+    for version, sql in pending:
+        # The legacy installation already shipped the coordination column under
+        # its schema 84. A prepared copy of that installation must retain it.
+        if version == 88 and conn.execute(
+            "SELECT 1 FROM pragma_table_info('items') WHERE name = 'coordination_only'"
+        ).fetchone():
+            continue
         # Bestaande scripts hebben soms hun eigen buitenste transactie.
         statements.append(re.sub(r"(?im)^\s*(?:BEGIN IMMEDIATE|COMMIT);[^\S\n]*$", "", sql))
     statements.extend([f"PRAGMA user_version = {pending[-1][0]};", "COMMIT;"])

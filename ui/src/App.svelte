@@ -67,6 +67,7 @@
   import ListView from "./ListView.svelte";
   import ItemAction from "./ItemAction.svelte";
   import Inbox from "./Inbox.svelte";
+  import Knowledge from "./Knowledge.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import NewItem from "./NewItem.svelte";
   import NewProject from "./NewProject.svelte";
@@ -76,7 +77,6 @@
   import InstallationSettings from "./InstallationSettings.svelte";
   import { canManageInstallation } from "./lib/installationSettings.js";
   import Activity from "./Activity.svelte";
-  import Wiki from "./Wiki.svelte";
   import Overview from "./Overview.svelte";
   import TriageChat from "./TriageChat.svelte";
   import UserSettings from "./UserSettings.svelte";
@@ -116,13 +116,13 @@
     FolderCog,
     ListChecks,
     Archive,
-    BookOpen,
     Settings,
     Sun,
     Moon,
     Monitor,
     Flag,
     LayoutGrid,
+    BookOpen,
     Globe,
     FolderOpen,
     List,
@@ -307,12 +307,12 @@
     sortBy = s;
     writePersisted(SORT_KEY, s);
   }
-  // App-shell view-model (BETON-222): één basis-content-view (bord/lijst/wiki,
+  // App-shell view-model (BETON-222): één basis-content-view (bord/lijst/kennis,
   // persistent) + één LIFO overlay-stack die de vroegere ~14 `show*`-booleans
   // vervangt. Alle transitie-logica is puur in lib/viewState.js (vitest).
   // BETON-358: `view` in de URL wint van de persistente localStorage-waarde.
   let activeView = $state(
-    isView(initialQuery.view) ? initialQuery.view : readView(readPersisted(VIEW_KEY, isView, DEFAULT_VIEW))
+    isView(initialQuery.view) ? initialQuery.view : readView(readPersisted(VIEW_KEY, (view) => isView(view) || view === 'wiki', DEFAULT_VIEW))
   );
   const LIST_SCOPE_KEY = "betonning-list-scope";
   let listScope = $state(initialQuery.listScope === "all" || initialQuery.listScope === "open"
@@ -322,15 +322,14 @@
     filters.state = "";
     writePersisted(LIST_SCOPE_KEY, value);
   }
-  let wikiPage = $state(initialQuery.wikiPage || null);
-  let wikiScope = $state(initialQuery.wikiScope || "project");
-  let wikiLeaveGuard = $state(null);
+  let knowledgeGuard = $state(null);
+  let knowledgeScope = $state(initialQuery.wikiScope === "global" ? "global" : "project");
+  let knowledgePage = $state(initialQuery.wikiPage || null);
+  let knowledgeReview = $state(false);
+  let knowledgeEntry = $state(0);
   function setActiveView(v, confirmed = false) {
+    if (!confirmed && activeView === "knowledge" && v !== "knowledge" && knowledgeGuard) { knowledgeGuard(() => setActiveView(v, true)); return; }
     if (!isView(v)) return;
-    if (!confirmed && activeView === "wiki" && v !== "wiki" && wikiLeaveGuard) {
-      wikiLeaveGuard(() => setActiveView(v, true));
-      return;
-    }
     showRules = false;
     activeView = v;
     writePersisted(VIEW_KEY, v);
@@ -882,12 +881,12 @@
     if (a.project) switchProject(a.project);
   }
   async function switchProject(k, confirmed = false) {
-    if (!confirmed && activeView === "wiki" && wikiLeaveGuard) {
-      return new Promise(resolve => wikiLeaveGuard(() => resolve(switchProject(k, true))));
+    if (!confirmed && activeView === "knowledge" && knowledgeGuard) {
+      return new Promise(resolve => { if (!knowledgeGuard(() => resolve(switchProject(k, true)))) resolve(); });
     }
-    wikiPage = null;
     invalidateSearch();
     current = k;
+    knowledgePage = null;
     rulesQuery = "";
     rulesStatus = "all";
     selectedRef = null;
@@ -1051,7 +1050,7 @@
   // openResult (dat de zoekstaat opruimt): filters blijven behouden als het
   // ticket in het huidige project zit; alleen bij een échte projectwissel
   // resetten we de project-specifieke filters/zoek (zoals switchProject). Wordt
-  // gebruikt door de drawer (subtaken/relaties/ticketrefs), wiki-ticketlinks en
+  // gebruikt door de drawer (subtaken/relaties/ticketrefs) en
   // de cross-project-panelen (Mijn tickets, Inbox, palette).
   async function navigateRef(refStr, commentTarget = null) {
     const key = projectKeyOf(refStr);
@@ -1102,9 +1101,9 @@
     const q = { ...filters };
     if (activeView !== DEFAULT_VIEW) q.view = activeView;
     if (activeView === "list") q.listScope = listScope;
-    if (activeView === "wiki") {
-      q.wikiScope = wikiScope;
-      if (wikiPage) q.wikiPage = wikiPage;
+    if (activeView === "knowledge") {
+      q.wikiScope = knowledgeScope;
+      if (knowledgePage) q.wikiPage = knowledgePage;
     }
     if (searchScope !== "project") q.scope = searchScope;
     if (sortBy !== DEFAULT_SORT) q.sort = sortBy;
@@ -1122,7 +1121,7 @@
   let lastNavKey = null;
   $effect(() => {
     if (!current) return; // wacht tot boot een project heeft gekozen
-    const navKey = `${current}|${selectedRef ?? ""}|${activeView === "wiki" ? `${wikiScope}:${wikiPage || ""}` : ""}`;
+    const navKey = `${current}|${selectedRef ?? ""}|${activeView === "knowledge" ? `${knowledgeScope}:${knowledgePage || ""}` : ""}`;
     const path = buildPath(current, selectedRef, currentQuery());
     if (location.pathname + location.search === path) {
       routeSynced = true;
@@ -1140,13 +1139,10 @@
   // view/filters/scope/sort herstellen naar wat ze waren toen die entry werd
   // gepusht (ontbrekend veld = de default van dat moment, BETON-358).
   async function onPopState(confirmed = false) {
-    if (activeView === "wiki" && wikiLeaveGuard && confirmed !== true) {
+    if (confirmed !== true && activeView === "knowledge" && knowledgeGuard) {
       const destination = location.pathname + location.search + location.hash;
-      const allowed = wikiLeaveGuard(() => {
-        history.replaceState({}, "", destination);
-        onPopState(true);
-      });
-      if (allowed === false) history.pushState({}, "", buildPath(current, selectedRef, currentQuery()));
+      const allowed = knowledgeGuard(() => { history.replaceState({}, "", destination); onPopState(true); });
+      if (!allowed) history.pushState({}, "", buildPath(current, selectedRef, currentQuery()));
       return;
     }
     invalidateSearch();
@@ -1156,8 +1152,10 @@
     filters = { ...DEFAULT_FILTERS, ...filtersFromQuery(r.query) };
     activeView = isView(r.query.view) ? r.query.view : DEFAULT_VIEW;
     listScope = r.query.listScope === "open" ? "open" : "all";
-    wikiPage = r.query.wikiPage || null;
-    wikiScope = r.query.wikiScope || "project";
+    knowledgePage = r.query.wikiPage || null;
+    knowledgeScope = r.query.wikiScope === "global" ? "global" : "project";
+    knowledgeReview = false;
+    knowledgeEntry++;
     showRules = false;
     searchScope = r.query.scope === "all" ? "all" : "project";
     sortBy = SORT_OPTIONS.some((o) => o.key === r.query.sort) ? r.query.sort : DEFAULT_SORT;
@@ -1273,7 +1271,7 @@
         break;
       case "open-wiki":
         e.preventDefault();
-        setActiveView("wiki");
+        setActiveView("knowledge");
         break;
       case "toggle-select": {
         const el = focusedCard();
@@ -1653,7 +1651,7 @@
     </div>
 
     <!-- MIDDEN: zoeken + scope + één filter-knop (BETON-222). Verborgen in de
-         views die niet over één project gaan: wiki (eigen zoek/navigatie),
+         views die niet over één project gaan: kennis (eigen scope),
          activiteitenfeed (BETON-372, eigen actor/type-filters) en overzicht
          (BETON-371, cross-project) — zie hidesProjectFilters. -->
     <div class="tb-cluster tb-center" class:tb-hidden={showRules || hidesProjectFilters(activeView)}>
@@ -1756,21 +1754,10 @@
         >
           <List size={16} /> <span class="nav-label">{$t("nav.list")}</span>
         </button>
-        <button
-          class="nav-tab"
-          class:active={!showRules && activeView === "wiki"}
-          aria-pressed={!showRules && activeView === "wiki"}
-          title={$t("wiki.knowledge")}
-          aria-label={$t("wiki.knowledge")}
-          onclick={() => setActiveView("wiki")}
-        >
-          <BookOpen size={16} /> <span class="nav-label">{$t("wiki.knowledge")}</span>
-        </button>
-        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => {
-          const openRules = () => { setActiveView("board", true); exitSelectMode(); showRules = true; };
-          if (activeView === "wiki" && wikiLeaveGuard) wikiLeaveGuard(openRules);
-          else { exitSelectMode(); showRules = true; }
-        }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
+        {#if me?.kind === "human"}
+          <button class="nav-tab" class:active={!showRules && activeView === "knowledge"} aria-pressed={!showRules && activeView === "knowledge"} title={$t("knowledge.title")} aria-label={$t("knowledge.title")} onclick={() => setActiveView("knowledge")}><BookOpen size={16} /><span class="nav-label">{$t("knowledge.title")}</span></button>
+        {/if}
+        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { const open = () => { exitSelectMode(); showRules = true; }; if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open); else open(); }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
         <button
           class="nav-tab"
           class:active={!showRules && activeView === "activity"}
@@ -2119,7 +2106,7 @@
     </div>
   {/if}
 
-  {#if projectReadOnly && activeView !== "wiki"}<p class="project-readonly-note" role="status">{$t("api.project_archived_readonly")}</p>{/if}
+  {#if projectReadOnly}<p class="project-readonly-note" role="status">{$t("api.project_archived_readonly")}</p>{/if}
   {#if showRules && current}
     <section class="rule-list" aria-label={$t("rules.title")}>
       <div class="rule-toolbar">
@@ -2172,23 +2159,21 @@
         {/each}
       {/if}
     </section>
-  {:else if activeView === "wiki"}
-    {#if !projectsLoaded}<p role="status">{$t("wiki.loading")}</p>{:else}
-      <Wiki
+  {:else if activeView === "knowledge" && me?.kind === "human"}
+    {#key `${knowledgeEntry}:${current}`}
+      <Knowledge
         {liveTick}
         project={current}
         projectName={currentName}
         projectArchived={projectReadOnly}
-        {me}
-        routePage={wikiPage}
-        routeScope={wikiScope}
-        onroute={(route) => { wikiPage = route.page; wikiScope = route.scope; }}
-        onleaveguard={(guard) => wikiLeaveGuard = guard}
-        onclose={() => setActiveView("board")}
-        onopenref={(ref) => { setActiveView("board"); navigateRef(ref); }}
-        onswitchproject={switchProject}
+        initialScope={knowledgeScope}
+        initialPage={knowledgePage}
+        initialProposals={knowledgeReview}
+        onroute={(location) => { knowledgeScope = location.scope; knowledgePage = location.page; }}
+        onchanged={refreshInbox}
+        onleaveguard={(guard) => knowledgeGuard = guard}
       />
-    {/if}
+    {/key}
   {:else if activeView === "overview"}
     <Overview
       {liveTick}
@@ -2704,6 +2689,11 @@
       {avatarMap}
       onopen={(r, cmtId) => { closeOverlayNamed("inbox"); navigateRef(r, cmtId); }}
       onseen={refreshInbox}
+      onknowledge={(project) => {
+        const open = async () => { closeOverlayNamed("inbox"); if (project && project !== current) await switchProject(project, true); knowledgeScope = project ? "project" : "global"; knowledgePage = null; knowledgeReview = true; knowledgeEntry++; setActiveView("knowledge", true); };
+        closeOverlayNamed("inbox");
+        if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open); else open();
+      }}
       ondeliveries={() => { closeOverlayNamed("inbox"); openOverlaySoon("deliveries"); }}
       onclose={() => { closeOverlayNamed("inbox"); refreshInbox(); }}
     />
@@ -2719,7 +2709,7 @@
       onclose={() => closeOverlayNamed("palette")}
       onnew={() => openNew()}
       onview={setActiveView}
-      onwiki={() => setActiveView("wiki")}
+      onwiki={() => setActiveView("knowledge")}
       ongoto={switchProject}
       onopen={(r, cmtId = null) => navigateRef(r, cmtId)}
       onpatch={async (ref, body) => { try { await api.updateItem(ref, body); await loadBoard(); } catch (e) { error = e.message; } }}
@@ -2813,7 +2803,7 @@
     .rule-filters { width: 100%; }
     .rule-filters input { min-width: 0; flex: 1; }
   }
-  /* Board-specifieke topbar-clusters verbergen in de wiki-view (BETON-182). */
+  /* Verberg bordfilters buiten projectweergaven. */
   .tb-hidden {
     display: none;
   }

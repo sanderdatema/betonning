@@ -31,11 +31,11 @@ export function writePersisted(key, value) {
 
 // --- Basis-content-view -----------------------------------------------------
 // Persistent onder dezelfde localStorage-key als de oude board/lijst-toggle
-// (BETON-54), uitgebreid met de wiki-view (BETON-182). Onbekende/ontbrekende
+// (BETON-54). Een onbekende of ontbrekende
 // waarde valt terug op het bord.
 // BETON-372: "activity" is de vierde basis-view (de activiteitenfeed).
 // BETON-371: "overview" is de vijfde — de stand over ÁLLE projecten.
-export const VIEWS = ["board", "list", "wiki", "activity", "overview"];
+export const VIEWS = ["board", "list", "knowledge", "activity", "overview"];
 export const DEFAULT_VIEW = "board";
 export const VIEW_KEY = "betonning-view";
 
@@ -44,16 +44,17 @@ export function isView(v) {
 }
 // Valideer een ruwe (localStorage-)waarde tot een geldige view.
 export function readView(raw) {
+  if (raw === "wiki") return "knowledge";
   return isView(raw) ? raw : DEFAULT_VIEW;
 }
 
-// Views die niet over één project gaan (wiki heeft een eigen scope-switch,
+// Views die niet over één project gaan (kennis heeft een eigen scope-switch,
 // activiteit een eigen filterrij, overzicht draait over álle projecten): daar
 // horen de project-zoekbalk en de filter-pills van het bord niet bij. Eén
 // predicaat i.p.v. drie losse `activeView !== …`-ketens in App.svelte — die
 // liepen bij elke nieuwe view uit de pas.
 export function hidesProjectFilters(view) {
-  return view === "wiki" || view === "activity" || view === "overview";
+  return view === "knowledge" || view === "activity" || view === "overview";
 }
 
 // --- Overlay-stack ----------------------------------------------------------

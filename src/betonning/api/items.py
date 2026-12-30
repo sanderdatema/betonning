@@ -59,6 +59,8 @@ from ..repo import relations as relations_repo
 from ..repo import rollouts as rollouts_repo
 from ..repo import states as states_repo
 from ..repo import users as users_repo
+from ..repo import work_queue as work_queue_repo
+from .. import credential_policy
 from .. import db as db_module
 from .. import decompose as decompose_mod
 from .. import llm as llm_module
@@ -335,10 +337,15 @@ def get_item(
     execution_request = execution_repo.latest(conn, item["id"])
     if execution_request is not None:
         data["execution"] = execution_repo.serialize(conn, execution_request)
+    allowed = credential_policy.projects(user)
     child_rows = [
         items_repo.serialize(conn, c, user["id"])
-        for c in items_repo.children(conn, item["id"])
+        for c in items_repo.children(conn, item["id"], allowed_projects=allowed)
     ]
+    if item["coordination_only"]:
+        data["subtask_wait"] = work_queue_repo.subtask_waits(
+            conn, [item["id"]], allowed,
+        ).get(item["id"])
     data["children"] = [c["ref"] for c in child_rows]
     # BETON-203: de subtakenlijst kleurt naar status — de UI heeft daarvoor de
     # state van elk kind nodig, niet alleen de ref (`children` blijft
@@ -364,8 +371,6 @@ def get_item(
     else:
         matches = guardrails_repo.matching_tasks(conn, item["project_id"], rule_id=item["id"])
         data["matching_tasks"] = matches.get(item["id"], {"count": 0, "tasks": []})
-    from ..credential_policy import projects as credential_projects
-    allowed = credential_projects(user)
     if allowed is not None:
         for group, related in data["relations_detail"].items():
             data["relations_detail"][group] = [r for r in related if r["ref"].rsplit("-", 1)[0] in allowed]
@@ -1470,6 +1475,7 @@ _UPDATE_TO_SERIALIZED = {
     "human_test_by": "human_test_by",
     "human_test_pending": "human_test_pending",
     "parent": "parent",
+    "coordination_only": "coordination_only",
     "milestone": "milestone",
     "labels": "labels",
     "deferred_until": "deferred_until",
@@ -1853,7 +1859,7 @@ def apply_item_update(
         "assignee" in changed or "state" in changed or "human_test_by" in changed or deferred_changed
     ):
         fields["human_test_pending"] = 0
-    for plain in ("title", "description_md", "priority", "workload", "progress_percent"):
+    for plain in ("title", "description_md", "priority", "workload", "progress_percent", "coordination_only"):
         if plain in changed:
             fields[plain] = data[plain]
     if "state" in changed:

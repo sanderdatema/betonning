@@ -17,7 +17,7 @@ describe("wiki-paden (wikiBase)", () => {
 
   it("bouwt een project-scoped pad als project gezet is", async () => {
     globalThis.fetch = fakeFetch();
-    await api.wikiUpdate("SOS", "mijn-pagina", { content_md: "x" });
+    await api.wikiUpdate("SOS", "mijn-pagina", { body_md: "x" });
     expect(globalThis.fetch).toHaveBeenCalledWith(
       "/api/v1/projects/SOS/wiki/mijn-pagina",
       expect.anything(),
@@ -26,28 +26,7 @@ describe("wiki-paden (wikiBase)", () => {
 
   it("bouwt een globaal pad als project null is", async () => {
     globalThis.fetch = fakeFetch();
-    await api.wikiDelete(null, "mijn-pagina");
+    await api.wikiUpdate(null, "mijn-pagina", { body_md: "x" });
     expect(globalThis.fetch).toHaveBeenCalledWith("/api/v1/wiki/mijn-pagina", expect.anything());
-  });
-
-  it("hangt subpaden (revisions) achter het juiste basispad", async () => {
-    globalThis.fetch = fakeFetch();
-    await api.wikiRevisions("SOS", "mijn-pagina");
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "/api/v1/projects/SOS/wiki/mijn-pagina/revisions",
-      expect.anything(),
-    );
-
-    await api.wikiRevision(null, "mijn-pagina", 7);
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "/api/v1/wiki/mijn-pagina/revisions/7",
-      expect.anything(),
-    );
-
-    await api.wikiRestore("SOS", "mijn-pagina", 7);
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "/api/v1/projects/SOS/wiki/mijn-pagina/revisions/7/restore",
-      expect.anything(),
-    );
   });
 });

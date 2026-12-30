@@ -93,3 +93,41 @@ def test_unprepared_upgrade_stops_without_writing(tmp_path, monkeypatch, version
         db.init_db(path)
     assert path.read_bytes() == original
     assert not list(tmp_path.glob("unprepared.db-*"))
+
+
+def test_coordination_schema84_copy_keeps_historical_flag_after_transfer(tmp_path, monkeypatch):
+    from tools.prepare_knowledge_source import prepare
+
+    tmp_path.chmod(0o700)
+    path = tmp_path / "source.sqlite3"
+    scripts = dict(db._migration_files())
+    with closing(previous_schema(path, 83, monkeypatch)) as active:
+        active.executescript(scripts[88] + "\nPRAGMA user_version=84;")
+        active.execute("INSERT INTO projects(id,key,name) VALUES(7,'DEMO','Demo')")
+        active.execute("INSERT INTO states(id,project_id,name,grp) VALUES(9,7,'Ready','unstarted')")
+        active.execute(
+            "INSERT INTO items(project_id,state_id,seq,title,coordination_only) VALUES(7,9,1,'Parent',1)"
+        )
+        active.execute(
+            "INSERT INTO wiki_pages(id,project_id,slug,title,body_md) VALUES(11,7,'sample','Sample',?)", (BODY,)
+        )
+    path.chmod(0o600)
+    assert prepare(path)
+    assert not prepare(path)
+    with closing(db.connect(path)) as copy:
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == 84
+        assert copy.execute("SELECT mode FROM wiki_storage").fetchone()[0] == "hindsight"
+        assert copy.execute("SELECT coordination_only FROM items").fetchone()[0] == 1
+        assert copy.execute("SELECT body_md FROM wiki_pages WHERE id=11").fetchone()[0] == BODY
+        # Simulate the recorded handoff from the pinned reader after its normal
+        # migrations and successful recovery on a disposable legacy copy.
+        copy.executescript(scripts[85] + "\n" + scripts[86] + "\nPRAGMA user_version=86;")
+        copy.execute("UPDATE wiki_storage SET mode='local'")
+        copy.execute(
+            "INSERT INTO wiki_recovery VALUES(1,?,?,?,'local','[]')", ("demo", "fixture", "a" * 64)
+        )
+    with closing(db.init_db(path)) as upgraded:
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 88
+        assert upgraded.execute("SELECT coordination_only FROM items").fetchone()[0] == 1
+        assert wiki.get_by_slug(upgraded, 7, "sample")["body_md"] == BODY
+        assert not upgraded.execute("PRAGMA foreign_key_check").fetchall()

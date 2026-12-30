@@ -1,47 +1,6 @@
-/**
- * Markdown-rendering voor de hele app, op basis van markdown-it (BETON-132).
- *
- * Voorheen had de smalle drawer/chat een eigen parser in board.js, terwijl de
- * brede wiki-view al op markdown-it draaide. Sinds BETON-132 is er één
- * renderer (deze module); board.js bevat geen markdown-rendering meer.
- *
- * Twee varianten, één gedeelde pijplijn:
- *  - `renderWikiMarkdown(text, slugs, keys)` — brede wiki-view, géén
- *    heading-offset (H1=H1), met `[[slug]]`-interlinks.
- *  - `renderMarkdown(text, handles, keys)` — smalle drawer/chat, mét
- *    heading-offset +2 (`#`→`<h3>`; H5/H6 clampen op H6), met `@handle`-
- *    mention-chips. Geen `[[slug]]` (die leven alleen in de wiki).
- *
- * Beide delen dezelfde markdown-it-instantie, dezelfde URL-whitelist en
- * dezelfde ticketref-linkificatie (hergebruikt uit board.js).
- *
- * Beveiliging (gelijk aan voorheen):
- *  - `html:false` → gebruikers-HTML wordt ge-escaped, nooit als markup gelezen.
- *  - Link/afbeelding-URLs worden alleen geaccepteerd als ze http(s)://, een
- *    absoluut pad (/…, bv. de attachment-serve-URL) of een anker (#…) zijn —
- *    géén `javascript:`, `data:` e.d. (BETON-5/veilige-links).
- *  - `@handle`-mentions draaien op de veilige output-HTML en matchen alleen
- *    bekende handles (case-insensitief), zodat er nooit onveilige markup
- *    binnenkomt (BETON-60).
- *
- * Kale URL's (BETON-406): `linkify: true` laat markdown-it's ingebouwde
- * linkify-pass ook een URL zónder `[tekst](url)`-syntax omzetten naar een
- * klikbare link (`target="_blank" rel="noopener noreferrer"`, via dezelfde
- * `link_open`-regel als hierboven). Die pass loopt door dezelfde
- * `validateLink`-whitelist (`md.validateLink` geldt voor élke link, ook
- * autolinked), dus een kale `javascript:`- of `data:`-tekst wordt nooit een
- * link. In de praktijk betekent de whitelist ook dat alleen expliciete
- * `http(s)://`-URL's gelinkificeerd worden: linkify-it's fuzzy-matching van
- * kale domeinen (`www.example.com`) en e-mailadressen levert URL's zónder
- * `http(s)://`-schema op, en die vallen bewust af op dezelfde whitelist —
- * geen apart opt-out nodig. Autolinked ankers krijgen `data-autolink="1"`
- * zodat `linkifyTicketRefs` (board.js) hun ZICHTBARE tekst (de URL zelf)
- * met rust laat — anders zou een URL met een ticketref-achtig patroon erin
- * (`https://x.nl/BETON-123`) een tweede `<a>` in de eerste openen.
- */
+/** Markdown rendering for tickets, discussions and knowledge. */
 import MarkdownIt from "markdown-it";
-import { linkifyTicketRefs, escapeHtml } from "./board.js";
-import { WIKILINK_RE, resolveWikiLink } from "./wikiText.js";
+import { linkifyTicketRefs } from "./board.js";
 
 const SAFE_URL = /^(https?:\/\/|\/|#)/i;
 
@@ -148,52 +107,44 @@ md.core.ruler.push("beton_html_whitelist", (state) => {
   }
 });
 
-// Eénmalige registratie van de heading-offset-rule; per call stuurt de
-// env-variabele `headingOffset` (meegegeven aan `md.render`) of en hoeveel er
-// verschoven wordt. Loopt als core-rule vóór het renderen, dus op de
-// geparseerde token-stream. Offset +2 voor de smalle drawer/chat (`#`→`<h3>`
-// … `###`→`<h5>`; H4–H6 clampen op H6), 0 voor de brede wiki-view (H1=H1).
+// Shift headings down two levels to fit the surrounding page hierarchy.
 md.core.ruler.push("beton_heading_offset", (state) => {
-  const off = state.env && state.env.headingOffset;
-  if (!off) return;
-  for (const tok of state.tokens) {
-    if (tok.type === "heading_open" || tok.type === "heading_close") {
-      const lvl = Number(tok.tag.slice(1));
-      tok.tag = "h" + Math.min(Math.max(lvl + off, 1), 6);
+  const [heading, content] = state.tokens;
+  if (state.env.knowledgeTitle && heading?.type === "heading_open" && heading.tag === "h1"
+    && content?.children?.every((child) => child.type === "text")
+    && content.children.map((child) => child.content).join("").trim() === state.env.knowledgeTitle.trim()) {
+    state.tokens.splice(0, 3);
+  }
+  for (const token of state.tokens) {
+    if (token.type === "heading_open" || token.type === "heading_close") {
+      const level = Number(token.tag.slice(1));
+      token.tag = "h" + Math.min(level + 2, 6);
     }
   }
 });
 
-/**
- * Render met een gegeven heading-offset en trim de trailing newline die
- * markdown-it standaard toevoegt. `off` = 0 voor de wiki (H1=H1), 2 voor de
- * smalle drawer/chat (`#`→`<h3>`).
- *
- * @param {string} text
- * @param {number} off  heading-offset (0 of 2)
- * @returns {string} veilige HTML zonder trailing newline
- */
-function renderWith(text, off, document = null) {
-  const env = {headingOffset: off};
-  const tokens = md.parse(String(text ?? ""), env);
-  if (document) {
-    const used = new Map();
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i];
-      if (token.type !== "heading_open") continue;
-      const title = (tokens[i + 1]?.children || []).map(child =>
-        ["text", "code_inline", "image"].includes(child.type) ? child.content : "").join("");
-      const base = title.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "section";
-      const count = (used.get(base) || 0) + 1;
-      used.set(base, count);
-      const id = `wiki-section-${base}-${count}`;
-      token.attrSet("id", id);
-      token.attrSet("tabindex", "-1");
-      document.push({id, title, level: Number(token.tag.slice(1))});
-    }
+const KNOWLEDGE_REFERENCE = /\[\[([a-z0-9]+(?:-[a-z0-9]+)*)(?:\|([^\]\n]+))?\]\]/iy;
+
+md.inline.ruler.before("link", "knowledge_reference", (state, silent) => {
+  if (!state.env.knowledgePages || state.linkLevel || state.src[state.pos] !== "[") return false;
+  KNOWLEDGE_REFERENCE.lastIndex = state.pos;
+  const match = KNOWLEDGE_REFERENCE.exec(state.src);
+  if (!match || KNOWLEDGE_REFERENCE.lastIndex > state.posMax) return false;
+  const slug = match[1].toLowerCase();
+  const title = state.env.knowledgePages.get(slug);
+  if (title === undefined) return false;
+  if (!silent) {
+    const token = state.push("knowledge_reference", "button", 0);
+    token.meta = { slug, label: match[2]?.trim() || title };
   }
-  return md.renderer.render(tokens, md.options, env).replace(/\n$/, "");
-}
+  state.pos = KNOWLEDGE_REFERENCE.lastIndex;
+  return true;
+});
+
+md.renderer.rules.knowledge_reference = (tokens, index) => {
+  const { slug, label } = tokens[index].meta;
+  return `<button type="button" class="knowledge-reference" data-knowledge-page="${md.utils.escapeHtml(slug)}">${md.utils.escapeHtml(label)}</button>`;
+};
 
 /**
  * Vervang `@handle` van bekende users door een gestyleerde mention-chip. Draait
@@ -233,7 +184,7 @@ function _mentions(html, handles) {
  * eigen parser. Ondersteunt volledige GFM-tabellen en H1–H6, die de oude
  * parser niet kon (BETON-132). `@handle`-mentions van bekende users worden
  * chips (BETON-60); ticketrefs van bekende project-keys worden klikbaar
- * (BETON-107). Geen `[[slug]]`-interlinks (die zijn wiki-only).
+ * (BETON-107).
  *
  * @param {string} text
  * @param {Array<string>|Set<string>} [knownHandles]  handles die als chip renderen
@@ -245,69 +196,13 @@ export function renderMarkdown(text, knownHandles = [], knownProjectKeys = []) {
     knownHandles instanceof Set
       ? new Set([...knownHandles].map((h) => String(h).toLowerCase()))
       : new Set((knownHandles || []).map((h) => String(h).toLowerCase()));
-  let html = renderWith(text, 2);
+  let html = md.render(String(text ?? "")).replace(/\n$/, "");
   if (handles.size) html = _mentions(html, handles);
   const keys = new Set([...knownProjectKeys].map((k) => String(k).toUpperCase()));
   if (keys.size) html = linkifyTicketRefs(html, keys);
   return html;
 }
 
-/**
- * Render wiki-markdown naar veilige HTML met wiki- en ticket-interlinks
- * (brede wiki-view). Géén heading-offset (H1=H1, …, H6=H6); wél `[[..]]`-
- * interlinks (BETON-25/57) met optionele dood/levend-markering.
- *
- * Cross-scope (BETON-306): een link kan een scope-qualifier dragen
- * (`[[BETON:slug]]`, `[[global:slug]]`); een kale `[[slug]]` resolvet via
- * `resolveWikiLink` — huidige scope, dan globaal, dan een uniek project. De
- * levend/dood-check gebeurt tegen de gekwalificeerde `knownRefs`-set (keys
- * `"<scope> <slug>"`, bv. uit `GET /wiki/index`). Het anker draagt de resolved
- * scope mee in `data-wiki-scope` zodat de navigatie naar de juiste scope gaat.
- *
- * Alias (BETON-346): `[[slug|Weergavetekst]]` toont de aliastekst i.p.v. de
- * slug/qualifier; het doel blijft de slug. Zodra het zichtbare label niet meer
- * 1-op-1 de bestemming toont (alias, of een kale link die van scope sprong)
- * krijgt het anker een `title` met de echte bestemming — anders is niet meer
- * te zien waar de link heen gaat.
- *
- * @param {string} text
- * @param {Iterable<string>} [knownRefs] bestaande refs als `"<scope> <slug>"`-keys
- * @param {Iterable<string>} [knownProjectKeys] bekende project-keys (voor ticketref-links)
- * @param {string} [currentScope] scope van de huidige weergave (voor kale links)
- * @returns {string} veilige HTML (zonder trailing newline)
- */
-export function renderWikiMarkdown(text, knownRefs, knownProjectKeys = [], currentScope = "global", options = {}) {
-  const known = knownRefs != null ? new Set(knownRefs) : null;
-  const keys = new Set([...knownProjectKeys].map((k) => String(k).toUpperCase()));
-  let html = renderWith(text, 0, options.headings);
-  if (keys.size) html = linkifyTicketRefs(html, keys);
-  return textOnly(html, part => part.replace(WIKILINK_RE, (_m, rawScope, slug, alias) => {
-    const { scope } = resolveWikiLink(rawScope, slug, currentScope, known);
-    const dead = known != null && !known.has(`${scope} ${slug}`);
-    const cls = dead ? "wikilink wikilink-dead" : "wikilink";
-    const deadAttr = dead ? ' data-wiki-dead="true"' : "";
-    // Label: een alias wint; anders de qualifier zoals geschreven
-    // (`BETON:slug`) zodat cross-scope zichtbaar is; anders de kale slug.
-    // `alias` komt uit de al door markdown-it HTML-geëscapete tekst (deze
-    // functie matcht ná `renderWith`), dus onveilige tekens (`<`/`>`/`&`/`"`)
-    // staan er al als entity — rechtstreeks in de HTML zetten is veilig,
-    // zelfde aanname als de bestaande kale `label`.
-    const pageTitle = options.titles?.get(`${scope} ${slug}`);
-    const label = alias || (pageTitle ? escapeHtml(pageTitle) : (rawScope ? `${rawScope}:${slug}` : slug));
-    // Toon de bestemming in de tooltip zodra het zichtbare label 'm niet meer
-    // dekt: een alias verbergt 'm altijd; een expliciete qualifier (`BETON:x`)
-    // toont 'm juist al volledig in het label; een kale link laat 'm alleen
-    // zien als hij niet van scope sprong.
-    const showsDestination = !alias && (rawScope || scope === currentScope);
-    const titleAttr = !dead && (!showsDestination || pageTitle) ? ` title="${escapeHtml(scope)}: ${slug}"` : "";
-    return `<a class="${cls}" data-wiki="${slug}" data-wiki-scope="${escapeHtml(scope)}"${deadAttr}${titleAttr} role="link" tabindex="0">${label}</a>`;
-  }));
-}
-
-
-/** Render content and its outline from the exact same parsed token stream. */
-export function renderWikiDocument(text, knownRefs, projectKeys, currentScope, titles = new Map()) {
-  const headings = [];
-  const html = renderWikiMarkdown(text, knownRefs, projectKeys, currentScope, {headings, titles});
-  return {html, headings};
+export function renderKnowledgeMarkdown(text, title, pages) {
+  return md.render(String(text ?? ""), { knowledgeTitle: title, knowledgePages: pages });
 }

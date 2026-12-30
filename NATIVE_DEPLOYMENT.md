@@ -138,6 +138,20 @@ For a source from the era of the retired knowledge service, use the separate
 verified transfer receipt in existing schemas 60–86, including installations
 whose pages already reside in SQLite.
 
+If the legacy release used schema 84 for the coordination-ticket column,
+prepare the stopped, owner-only `source.sqlite3` copy before starting the
+pinned source reader. Run the bridge from the candidate checkout:
+
+```sh
+uv run python tools/prepare_knowledge_source.py /private/source/source.sqlite3
+```
+
+The bridge applies the other historical schema-84 migration on that copy
+when needed. It preserves the coordination column and the original source.
+The pinned reader and recovery checks still have to complete the transfer
+before the candidate can start on that data.
+
+
 1. Open a separate checkout with `git worktree add --detach /private/knowledge-transfer-v1
    549456783a56b2102d207d039d48c4ed26d69d11`, or unpack the matching source
    archive. Run `uv sync --locked --extra mcp` there. Use this checkout's

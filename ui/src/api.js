@@ -94,7 +94,7 @@ async function upload(path, file) {
   return resp.json();
 }
 
-// Wiki-pad: project-scope of globaal (BETON-24). project=null → globale wiki.
+// The knowledge API supports global and project scopes.
 function wikiBase(project, slug) {
   return project ? `/projects/${project}/wiki/${slug}` : `/wiki/${slug}`;
 }
@@ -328,25 +328,15 @@ export const api = {
     req("POST", `/items/${ref}/relations`, { type, target }),
   deleteRelation: (ref, type, target) =>
     req("DELETE", `/items/${ref}/relations`, { type, target }),
-  // Wiki (BETON-24). project=null → globale wiki.
+  // Knowledge and proposals use the existing wiki API paths.
   wikiProposals: (project) => req("GET", `/wiki-proposals${project ? `?project=${encodeURIComponent(project)}` : ""}`),
   wikiProposalScopes: () => req("GET", "/wiki-proposals/scopes"),
   wikiReview: (id, approve) => req("POST", `/wiki-proposals/${id}/review`, { approve }),
-  wikiProtect: (project, slug, protectedValue) => req("PUT", "/wiki-protection", {project, slug, protected: protectedValue}),
   wikiList: (project) => req("GET", project ? `/projects/${project}/wiki` : "/wiki"),
-  // Cross-scope index [{scope, slug}] voor levend/dood-markering (BETON-306).
-  wikiIndex: () => req("GET", "/wiki/index"),
   wikiCreate: (project, body) =>
     req("POST", project ? `/projects/${project}/wiki` : "/wiki", body),
-  wikiGet: (project, slug) => req("GET", wikiBase(project, slug)),
   wikiUpdate: (project, slug, body) => req("PATCH", wikiBase(project, slug), body),
   wikiDelete: (project, slug) => req("DELETE", wikiBase(project, slug)),
-  // Edit-history (BETON-209).
-  wikiRevisions: (project, slug) => req("GET", `${wikiBase(project, slug)}/revisions`),
-  wikiRevision: (project, slug, id) =>
-    req("GET", `${wikiBase(project, slug)}/revisions/${id}`),
-  wikiRestore: (project, slug, id) =>
-    req("POST", `${wikiBase(project, slug)}/revisions/${id}/restore`),
   // Chat-met-triage (BETON-120). project=null → globale thread.
   triageChat: (project) =>
     req("GET", project ? `/projects/${project}/triage-chat` : "/triage-chat"),

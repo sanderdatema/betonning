@@ -168,14 +168,14 @@ In **Agents & users**, human administrators can test an active agent's saved
 webhook. This queues one synthetic stand-down event through the normal signed
 delivery pipeline. The UI reports pending/retry/success/failure separately;
 refreshing status does not send another test. Changing or disabling the target
-before delivery cancels the test. Tickets and wiki content are never included.
+before delivery cancels the test. Tickets and knowledge content are never included.
 Server-generated webhook instructions and Telegram text follow the saved
 installation language, or the `HEGEMONE_LANGUAGE=en|nl` deployment override.
 Browser notifications follow the browser language. Existing content and protocol
 markers are kept. The AI output language is configured separately and defaults to `en`; use saved installation settings or the
 `HEGEMONE_AI_LANGUAGE=en|nl` deployment override to choose it.
 This installation setting is independent of the browser language and does not
-translate existing tickets, wiki pages or chat history. To retain Dutch for both server messages and AI output when upgrading, choose
+translate existing tickets, knowledge items or chat history. To retain Dutch for both server messages and AI output when upgrading, choose
 `nl` for both settings or set `HEGEMONE_LANGUAGE=nl` and
 `HEGEMONE_AI_LANGUAGE=nl` as deployment overrides. Unsupported values prevent startup.
 External webhook agents manage their own output language.
@@ -187,10 +187,10 @@ Open **More actions → Installation settings** as a human administrator to mana
 installation defaults, AI providers and background-work opt-ins. The versioned API
 is `/api/v1/settings/installation`. Deployment overrides are shown as managed
 values. Save changes before testing a provider; the test sends only short synthetic
-text and does not send tickets or wiki content.
+text and does not send tickets or knowledge content.
 Use **Import and export** in the same panel to download a version 1 configuration
 file or review an import. Applying an import requires a separate confirmation.
-Files omit credentials, delivery URLs and ticket/wiki content. Existing keys and
+Files omit credentials, delivery URLs, and the contents of tickets and knowledge items. Existing keys and
 delivery endpoints are kept; newly imported agents start disabled. A preview
 expires after ten minutes and must be regenerated if relevant settings change.
 
@@ -240,8 +240,8 @@ starting the current version.
 
 Focused tests cover schema-51 data preservation and stopped-directory restore.
 The local Linux/arm64 container smoke also verified fresh setup, non-root volume
-writes, authenticated MCP, encrypted-provider-key restore, attachments/wiki/comments
-and a schema-51 upgrade using synthetic fixtures. These are point-in-time checks;
+writes, authenticated MCP, encrypted-provider-key restore, attachments, knowledge,
+comments, and a schema-51 upgrade using synthetic fixtures. These are point-in-time checks;
 the verification workflow repeats these automated gates for the release revision.
 The separate installation review is recorded in [RELEASE_VERIFICATION.md](RELEASE_VERIFICATION.md).
 
@@ -257,7 +257,7 @@ repository contains a new source history; private development history is exclude
 
 ## Project documentation
 
-- [User guide](USER_GUIDE.md): everyday workflows, questions, wiki, agents and troubleshooting.
+- [User guide](USER_GUIDE.md): everyday workflows, questions, knowledge, agents and troubleshooting.
 
 - [Agent setup](AGENT_SETUP.md): identities, permissions, MCP, REST and webhooks.
 - [Contributing](CONTRIBUTING.md): development workflow, review and AI assistance.

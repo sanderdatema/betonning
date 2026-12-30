@@ -192,6 +192,7 @@ class ItemCreate(BaseModel):
     )
     assignee: str | None = None  # user-handle
     parent: str | None = None  # ref, bv. "SOS-1"
+    coordination_only: bool = Field(default=False, strict=True)
     milestone: str | None = None  # milestone-naam
     due_date: str | None = None  # ISO-datum (YYYY-MM-DD), streefdatum
     deferred_until: str | None = None  # ISO-datum, uitstellen tot (BETON-212)
@@ -338,6 +339,7 @@ class ItemUpdate(BaseModel):
         return value
 
     parent: str | None = None
+    coordination_only: bool = Field(default=False, strict=True)
     milestone: str | None = None
     labels: list[str] | None = None  # volledige vervanging van de labelset
     # Uitstellen (BETON-39): ISO-datum → item naar de deferred-state; "" of null wist.

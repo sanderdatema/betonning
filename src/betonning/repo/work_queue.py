@@ -163,7 +163,7 @@ def ticket_rows(conn, project_id, *, sequences=None):
         selected = "i.seq IN (" + ",".join("?" for _ in sequences) + ")"
         params = tuple(sequences)
     return conn.execute(
-        f"""SELECT i.id, i.seq, i.title, i.priority, i.workload, i.assignee_id,
+        f"""SELECT i.id, i.seq, i.title, i.priority, i.workload, i.assignee_id, i.coordination_only,
                    i.content_revision, COALESCE(i.plan_md, '') != '' AS has_plan,
                    a.handle AS assignee, t.handle AS human_test_by, i.human_test_pending,
                    s.name AS state, s.grp, s.blocks_work, i.locked_at, i.deferred_until,
@@ -215,6 +215,55 @@ def visible_blockers(deps, allowed):
     return entry
 
 
+def subtask_waits(conn, parent_ids, allowed, *, signals=None):
+    """Return a reason when every remaining direct child is waiting."""
+    if not parent_ids:
+        return {}
+    children = defaultdict(list)
+    for start in range(0, len(parent_ids), 500):
+        ids = parent_ids[start:start + 500]
+        marks = ",".join("?" for _ in ids)
+        for child in conn.execute(
+            f"""SELECT i.id, i.parent_id, p.key AS project,
+                       i.human_test_pending OR EXISTS (
+                           SELECT 1 FROM comments c WHERE c.item_id=i.id
+                               AND {comments.question_open_sql('c')}
+                       ) AS awaiting_human
+                FROM items i JOIN projects p ON p.id=i.project_id
+                LEFT JOIN states s ON s.id=i.state_id
+                WHERE i.parent_id IN ({marks}) AND i.archived_at IS NULL
+                    AND ({states.state_open_sql('s')} OR i.human_test_pending)
+                    AND {items.task_sql('i')}""", ids,
+        ):
+            children[child["parent_id"]].append(child)
+
+    signals = signals or {}
+    missing = [c["id"] for group in children.values() for c in group
+               if not c["awaiting_human"] and c["id"] not in signals]
+    child_signals = signals | items.work_signals_bulk(conn, missing) if missing else signals
+    result = {}
+    for parent_id, group in children.items():
+        human = dependencies = restricted = False
+        for child in group:
+            if child["awaiting_human"]:
+                human = True
+            elif child_signals[child["id"]]["blocked_by"]:
+                dependencies = True
+            else:
+                break
+            if allowed is not None and child["project"] not in allowed:
+                restricted = True
+        else:
+            if restricted:
+                reason = "restricted"
+            elif human and dependencies:
+                reason = "human_review_and_dependencies"
+            else:
+                reason = "human_review" if human else "dependencies"
+            result[parent_id] = {"reason": reason, "message": outbound(f"subtask_wait.{reason}")}
+    return result
+
+
 def work_queue(
     conn: sqlite3.Connection, project, user, *, limit: int, next_only: bool,
     detail: QueueDetail | None = None, previous_revision: str | None = None,
@@ -229,8 +278,11 @@ def work_queue(
     can_work = can_assign(conn, project, user, level=level)
     rows = ticket_rows(conn, pid)
     signals, pauses_by_item, links = work_inputs(conn, pid, rows)
+    subtask_wait_by_item = subtask_waits(
+        conn, [row["id"] for row in rows if row["coordination_only"]], allowed, signals=signals,
+    )
     ready, graph, advice = {}, {}, {}
-    blocked, waiting, paused = [], [], []
+    blocked, waiting, paused, coordinating = [], [], [], []
     counts: Counter[str] = Counter()
     for row in rows:
         ref = f"{key}-{row['seq']}"
@@ -247,12 +299,19 @@ def work_queue(
         elif status == "blocked":
             blocked.append({"ref": ref, **visible_blockers(deps, allowed)})
         elif status == "ready":
-            ready[ref] = row
-            advice[ref] = rel.get("prefer_after", [])
+            if wait := subtask_wait_by_item.get(row["id"]):
+                coordinating.append({"ref": ref, **wait})
+            else:
+                ready[ref] = row
+                advice[ref] = rel.get("prefer_after", [])
         elif status != "paused":
             counts[status] += 1
 
     order = list(_ordered(ready, advice))
+    subtask_wait = {
+        "waiting_for_subtasks_count": len(coordinating),
+        "waiting_for_subtasks": coordinating[:limit],
+    }
     result = {
         "project": key, "ready_count": len(order), "blocked_count": len(blocked),
         "backlog_count": counts["backlog"], "in_progress_count": counts["in_progress"],
@@ -260,6 +319,7 @@ def work_queue(
         "unavailable_count": counts["unavailable"], "waiting_for_human_count": len(waiting),
         "waiting_for_human": waiting[:limit], "cycles": _cycles(graph, limit),
         "paused_count": len(paused), "paused": paused[:limit],
+        **subtask_wait,
     }
     if not order:
         result["reason"] = outbound("queue.empty" if can_work else "queue.unavailable")
@@ -283,6 +343,8 @@ def work_queue(
             "human_test_by": row["human_test_by"],
             "prefer_after": [peer for peer in advice[ref] if peer in ready],
         }
+        if row["coordination_only"]:
+            summary["coordination_only"] = True
         if detail == "full" or (detail is None and next_only):
             summary = _selected(conn, row, summary, allowed, next_only=next_only)
         elif detail == "execution":
@@ -308,6 +370,7 @@ def work_queue(
         ref = selected[0]
         return {"project": key, "item": summaries[0],
                 "reason": outbound("queue.choice", priority=ready[ref]["priority"]),
-                "paused_count": len(paused), "paused": paused[:limit]}
+                "paused_count": len(paused), "paused": paused[:limit],
+                **(subtask_wait if coordinating else {})}
     return {**result, "ready": summaries, "blocked": blocked[:limit],
             "parallel_possible": len(order) > 1, "human_test_required": human_test_required}
