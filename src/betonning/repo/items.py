@@ -351,6 +351,30 @@ def compact(item: dict) -> dict:
     return _to_compact(item)
 
 
+def visible_reference(ref: str, allowed_projects: frozenset[str] | None) -> bool:
+    return allowed_projects is None or ref.rsplit("-", 1)[0].upper() in allowed_projects
+
+
+def restrict_references(item: dict, allowed_projects: frozenset[str] | None) -> dict:
+    """Keep structured ticket references within the reader's project scope."""
+    if allowed_projects is None:
+        return item
+    if item.get("parent") and not visible_reference(item["parent"], allowed_projects):
+        item["parent"] = None
+    for group, refs in item.get("relations", {}).items():
+        item["relations"][group] = [ref for ref in refs if visible_reference(ref, allowed_projects)]
+    for group, rows in item.get("relations_detail", {}).items():
+        item["relations_detail"][group] = [row for row in rows if visible_reference(row["ref"], allowed_projects)]
+    signals = item.get("work_signals")
+    if signals:
+        blockers = signals["blocked_by"]
+        allowed = [ref for ref in blockers if visible_reference(ref, allowed_projects)]
+        if len(allowed) < len(blockers):
+            signals["restricted_blocker"] = True
+        signals["blocked_by"] = allowed
+    return item
+
+
 def children_counts(conn: sqlite3.Connection, parent_id: int) -> tuple[int, int]:
     """(done, total) van de levende (niet-gearchiveerde) subtaken van een item.
 
@@ -495,8 +519,10 @@ def _labels_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> dict[int, lis
 
 class WorkSignals(TypedDict):
     blocked_by: list[str]
+    restricted_blocker: NotRequired[bool]
     question_for_viewer: bool
     execution: dict[str, str | None] | None
+    manual_work_owner: NotRequired[str]
     closed: NotRequired[bool]
 
 
@@ -528,13 +554,17 @@ def work_signals_bulk(
                 if viewer_id in (row['assignee_id'], row['created_by']) or viewer in parse_mentions(row['body_md'] or ''):
                     signals[row['item_id']]['question_for_viewer'] = True
         for row in conn.execute(
-            "SELECT i.id AS item_id,s.grp,e.status,e.reason,e.responsible,e.resume_condition "
+            "SELECT i.id AS item_id,s.grp,e.status,e.reason,e.responsible,e.resume_condition,"
+            "owner.handle AS manual_work_owner "
             "FROM items i LEFT JOIN states s ON s.id=i.state_id "
+            "LEFT JOIN users owner ON owner.id=i.manual_work_owner_id "
             "LEFT JOIN execution_requests e ON e.rowid=(SELECT MAX(latest.rowid) "
             "FROM execution_requests latest WHERE latest.item_id=i.id) "
             f"WHERE i.id IN ({marks}) AND {task_sql('i')}", ids,
         ):
             signals[row['item_id']]['closed'] = row['grp'] in ('completed', 'cancelled')
+            if row['manual_work_owner']:
+                signals[row['item_id']]['manual_work_owner'] = row['manual_work_owner']
             if row['status']:
                 signals[row['item_id']]['execution'] = {key: row[key] for key in
                     ('status', 'reason', 'responsible', 'resume_condition')}
@@ -593,7 +623,7 @@ def _compact_rows(
                 "has_unread": r["id"] in unread_items,
                 "relations": relations_by_item.get(r["id"]),
                 "work_signals": signals.get(r["id"]),
-                "parent": f"{r['pkey']}-{r['parent_seq']}" if r["parent_seq"] is not None else None,
+                "parent": r["parent_ref"],
             }
         )
         for r in rows
@@ -634,7 +664,7 @@ def list_assigned_open(
                   i.locked_at AS locked_at,
                   p.key AS pkey, s.name AS state, m.name AS milestone,
                   tester.handle AS human_test_by, i.human_test_pending,
-                  a.handle AS assignee, parent_i.seq AS parent_seq
+                  a.handle AS assignee, parent_p.key || '-' || parent_i.seq AS parent_ref
            FROM items i
            JOIN projects p ON p.id = i.project_id
            LEFT JOIN states s ON s.id = i.state_id
@@ -642,6 +672,7 @@ def list_assigned_open(
            LEFT JOIN users a ON a.id = i.assignee_id
            LEFT JOIN users tester ON tester.id = i.human_test_by_id
            LEFT JOIN items parent_i ON parent_i.id = i.parent_id AND {task_sql('parent_i')}
+           LEFT JOIN projects parent_p ON parent_p.id = parent_i.project_id
            WHERE i.assignee_id IN ({placeholders}) AND i.archived_at IS NULL
              AND {task_sql('i')}
              AND {LIVE_PROJECT}
@@ -700,10 +731,7 @@ def create(
     if seq is None:
         seq = projects_repo.next_seq(conn, project_id)
     if state_id is None:
-        default = conn.execute(
-            "SELECT id FROM states WHERE project_id = ? ORDER BY is_default DESC, sort_order LIMIT 1",
-            (project_id,),
-        ).fetchone()
+        default = states_repo.get_for_create(conn, project_id)
         state_id = default["id"] if default else None
     fields = {
         "project_id": project_id,
@@ -752,6 +780,7 @@ _PATCHABLE = {
     "workload": "workload",
     "progress_percent": "progress_percent",
     "assignee_id": "assignee_id",
+    "manual_work_owner_id": "manual_work_owner_id",
     "parent_id": "parent_id",
     "coordination_only": "coordination_only",
     "milestone_id": "milestone_id",
@@ -874,11 +903,7 @@ def guardrail_active_sql(alias: str = "items") -> str:
 
 # Selecteert precies de kolommen die _compact_rows nodig heeft, met aliassen
 # voor state/assignee/project zodat er geen per-item vervolgquery's nodig zijn.
-# `parent_seq` (BETON-344): de parent-relatie zit niet in de `relations`-tabel
-# maar in `items.parent_id` zelf — vandaar een losse self-join i.p.v. iets voor
-# `_relations_bulk`. Altijd hetzelfde project als het kind (cross-project
-# parent is een 400 bij het zetten, api/items.py:_resolve_parent_id), dus geen
-# aparte project-key-lookup nodig: `pkey` geldt voor beide.
+# A moved parent can belong to a different project than its child.
 _COMPACT_SELECT = (
     "SELECT DISTINCT items.id AS id, items.seq AS seq, items.title AS title, items.item_type, items.ticket_type, "
     # BETON-420: op de kaart alleen de boolean, berekend uit de item-rij zelf —
@@ -895,13 +920,14 @@ _COMPACT_SELECT = (
     "items.deferred_until AS deferred_until, items.due_date AS due_date, "
     "p.key AS pkey, st.name AS state, ms.name AS milestone, "
     "tester.handle AS human_test_by, items.human_test_pending, "
-    "u.handle AS assignee, parent_i.seq AS parent_seq FROM items "
+    "u.handle AS assignee, parent_p.key || '-' || parent_i.seq AS parent_ref FROM items "
     "JOIN projects p ON p.id = items.project_id "
     "LEFT JOIN states st ON st.id = items.state_id "
     "LEFT JOIN milestones ms ON ms.id = items.milestone_id "
     "LEFT JOIN users u ON u.id = items.assignee_id "
     "LEFT JOIN users tester ON tester.id = items.human_test_by_id "
-    f"LEFT JOIN items parent_i ON parent_i.id = items.parent_id AND {task_sql('parent_i')}"
+    f"LEFT JOIN items parent_i ON parent_i.id = items.parent_id AND {task_sql('parent_i')} "
+    "LEFT JOIN projects parent_p ON parent_p.id = parent_i.project_id"
 )
 
 # Zelfde MAX-expressie als elders (_compact_rows / triage_worker._LAST_ACTIVITY_SQL):

@@ -101,7 +101,7 @@ def _visible_proposal(finding, user):
 
 
 def _evidence(conn, findings):
-    evidence = {finding["id"]: [] for finding in findings}
+    evidence: dict[int, list[tuple[int, dict | None]]] = {finding["id"]: [] for finding in findings}
     if evidence:
         placeholders = ", ".join("?" for finding in evidence)
         for row in conn.execute(

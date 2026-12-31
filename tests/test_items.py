@@ -1692,3 +1692,42 @@ def test_progress_percent_update_and_compact_list(client, auth, project):
         assert client.patch(url, json={"progress_percent": value}, headers=auth).status_code == 422
     assert client.patch(url, json={"title": "Still progressing"}, headers=auth).json()["progress_percent"] == 100
     assert client.patch(url, json={"progress_percent": None}, headers=auth).json()["progress_percent"] is None
+
+
+def test_agent_creation_requires_one_work_class_for_ready_agent_work(client, auth, project, conn):
+    from betonning.repo import users as users_repo
+    from betonning.repo import states as states_repo
+    from betonning.repo import projects as projects_repo
+
+    _, key = users_repo.create(conn, handle="builder", display_name="Builder", kind="agent", agent_type="coding")
+    users_repo.create(conn, handle="specialist", display_name="Specialist", kind="agent", agent_type="hermes")
+    project_id = projects_repo.get_by_key(conn, project)["id"]
+    states_repo.create(conn, project_id=project_id, name="Ready custom", group="unstarted")
+    states_repo.create(conn, project_id=project_id, name="Waiting", group="unstarted", blocks_work=True)
+    conn.commit()
+    agent = {"Authorization": f"Bearer {key}"}
+    for labels in ([], ["routine", "complex"]):
+        response = _create(client, agent, project, state="Ready custom", labels=labels)
+        assert response.status_code == 422
+        assert "recommended model and reasoning effort" in response.json()["detail"]
+    assert _create(client, agent, project, state="Ready custom", labels=["ROUTINE"]).status_code == 201
+    assert _create(client, agent, project, state="Ready custom", assignee="person").status_code == 201
+    assert _create(client, agent, project, state="Ready custom", assignee="specialist").status_code == 201
+    assert _create(client, agent, project, state="backlog").status_code == 201
+    assert _create(client, agent, project, state="Waiting").status_code == 201
+    assert _create(client, agent, project, state="Ready custom", deferred_until="2099-01-01").status_code == 201
+    assert _create(client, auth, project, state="Ready custom").status_code == 201
+
+
+def test_agent_batch_creation_rolls_back_without_work_class(client, auth, project, conn):
+    from betonning.repo import users as users_repo
+
+    _, key = users_repo.create(conn, handle="builder", display_name="Builder", kind="agent")
+    conn.commit()
+    agent = {"Authorization": f"Bearer {key}"}
+    response = client.post(f"/api/v1/projects/{project}/items/batch", headers=agent, json=[
+        {"title": "Valid", "state": "todo", "labels": ["routine"]},
+        {"title": "Invalid", "state": "todo"},
+    ])
+    assert response.status_code == 422
+    assert client.get(f"/api/v1/projects/{project}/items", headers=auth).json() == []

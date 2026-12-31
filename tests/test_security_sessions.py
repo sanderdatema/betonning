@@ -1,5 +1,10 @@
 """Browser-CSRF en expliciete agentrechten (BETON-505)."""
+import asyncio
+
+import httpx
 import pytest
+
+from betonning import mcp_server
 
 
 def test_browser_session_csrf_logout(client, auth):
@@ -83,6 +88,68 @@ def test_scoped_agent_cannot_move_or_link_to_another_project(client, auth, proje
     assert client.post(url + '/relations', headers=headers, json=advice).status_code == 403
     assert client.post(url + '/relations', headers=auth, json=advice).status_code == 201
     assert not any(client.get(url, headers=headers).json()['relations_detail'].values())
+
+
+def test_scoped_ticket_reads_hide_cross_project_refs(client, auth, project, monkeypatch):
+    assert client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).status_code == 201
+    person = client.post("/api/v1/users", headers=auth, json={"handle": "worker", "display_name": "Worker"})
+    assert person.status_code == 201
+    scoped = {"Authorization": f"Bearer {person.json()['api_key']}"}
+    policy = {"api_key_projects": [project], "api_key_scopes": ["read", "write"]}
+    assert client.patch("/api/v1/users/worker", headers=auth, json=policy).status_code == 200
+
+    def create(key, title, **fields):
+        response = client.post(f"/api/v1/projects/{key}/items", headers=auth, json={"title": title, **fields})
+        assert response.status_code == 201
+        return response.json()["ref"]
+
+    parent = create(project, "Restricted parent")
+    visible = create(project, "Visible task", parent=parent, assignee="worker")
+    move = client.post(f"/api/v1/items/{parent}/move", headers=auth, json={"project": "OTHER"})
+    hidden_parent = move.json()["ref"]
+    child = create(project, "Restricted child", parent=visible, assignee="worker")
+    move = client.post(f"/api/v1/items/{child}/move", headers=auth, json={"project": "OTHER"})
+    hidden_child = move.json()["ref"]
+    assert client.post(f"/api/v1/items/{visible}/relations", headers=auth,
+                       json={"type": "blocked_by", "target": hidden_parent}).status_code == 201
+
+    for route in (f"/api/v1/projects/{project}/items", f"/api/v1/items/{visible}", "/api/v1/me/issues"):
+        result = client.get(route, headers=scoped)
+        assert result.status_code == 200, result.text
+        assert hidden_parent not in result.text and hidden_child not in result.text
+        assert "Restricted parent" not in result.text and "Restricted child" not in result.text
+        row = result.json()[0] if isinstance(result.json(), list) else result.json()
+        assert row["ref"] == visible and row["parent"] is None
+        assert row["work_signals"]["restricted_blocker"]
+    restored = client.post(f"/api/v1/items/{visible}/restore", headers=scoped)
+    assert restored.status_code == 200 and restored.json()["parent"] is None
+    assert hidden_parent not in restored.text
+    assert client.get("/api/v1/ref-candidates?q=OTHER", headers=scoped).status_code == 403
+    for route in (f"/api/v1/projects/{project}/activity", f"/api/v1/items/{visible}/activity"):
+        activity = client.get(route, headers=scoped)
+        assert activity.status_code == 200 and hidden_parent not in activity.text
+    local = create(project, "Local connection")
+    relation = client.post(f"/api/v1/items/{visible}/relations", headers=scoped,
+                           json={"type": "relates_to", "target": local})
+    assert relation.status_code == 201 and relation.json()["relates_to"] == [local]
+    assert hidden_parent not in relation.text
+    detail = client.get(f"/api/v1/items/{visible}", headers=auth).json()
+    assert detail["parent"] == hidden_parent and detail["children"] == [hidden_child]
+
+    monkeypatch.setattr(mcp_server, "_resolve_key", lambda ctx: None)
+    monkeypatch.setattr(mcp_server, "_client", lambda key: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=client.app), base_url="http://test", headers=scoped,
+    ))
+
+    async def verify_mcp():
+        assert [row["key"] for row in await mcp_server.list_projects()] == [project]
+        assert {row["ref"] for row in await mcp_server.list_items(project)} == {visible, local}
+        assert [row["ref"] for row in await mcp_server.get_my_issues()] == [visible]
+        assert (await mcp_server.get_item(visible))["work_signals"]["restricted_blocker"]
+        with pytest.raises(RuntimeError, match="403"):
+            await mcp_server.get_item(hidden_parent)
+
+    asyncio.run(verify_mcp())
 
 
 def test_browser_session_blijft_dertig_dagen_geldig(client, auth, monkeypatch):

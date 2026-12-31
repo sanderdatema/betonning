@@ -82,6 +82,15 @@ def list_for_project(conn: sqlite3.Connection, project_id: int) -> list[dict]:
              "deferred_reference_count": references.get(r["id"], 0)} for r in rows]
 
 
+def get_for_create(conn: sqlite3.Connection, project_id: int, state_id: int | None = None) -> sqlite3.Row | None:
+    if state_id is not None:
+        return conn.execute("SELECT * FROM states WHERE id = ? AND project_id = ?", (state_id, project_id)).fetchone()
+    return conn.execute(
+        "SELECT * FROM states WHERE project_id = ? ORDER BY is_default DESC, sort_order LIMIT 1",
+        (project_id,),
+    ).fetchone()
+
+
 def get_by_name(conn: sqlite3.Connection, project_id: int, name: str) -> sqlite3.Row | None:
     # Case-insensitief (COLLATE NOCASE, BETON-35): `Todo`/`TODO` resolven naar de
     # opgeslagen state ongeacht hoofdletters. De opgeslagen naam blijft canoniek.

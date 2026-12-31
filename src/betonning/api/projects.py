@@ -505,7 +505,7 @@ def list_items(
     user: sqlite3.Row = Depends(current_user),
 ) -> list[dict]:
     project = require_project(conn, key)
-    return items_repo.list_items(
+    tickets = items_repo.list_items(
         conn,
         project["id"],
         # BETON-294: has_unread is per user; gebatcht in _compact_rows (geen N+1).
@@ -523,6 +523,8 @@ def list_items(
         closed_limit=closed_limit,
         include_archived=archived,
     )
+    allowed = credential_policy.projects(user)
+    return [items_repo.restrict_references(ticket, allowed) for ticket in tickets]
 
 
 @router.get("/projects/{key}/state-counts")
@@ -563,6 +565,20 @@ def create_item(
         resolved["state_id"] = _resolve_state_id(conn, project, "deferred")
     label_ids = [_resolve_label_id(conn, project, name) for name in body.labels]
     with nullcontext() if conn.in_transaction else db_module.transaction(conn):
+        if user["kind"] == "agent":
+            state = states_repo.get_for_create(conn, project["id"], resolved.get("state_id"))
+            assignee = users_repo.get(conn, resolved["assignee_id"]) if resolved.get("assignee_id") else None
+            agent_work = assignee is None or (
+                assignee["kind"] == "agent" and assignee["agent_type"] in (None, "coding")
+            )
+            if (state and state["grp"] in ("unstarted", "started")
+                    and not state["blocks_work"] and not body.deferred_until and agent_work):
+                classes = {name.lower() for name in body.labels} & set(model_classes_repo.CLASSES)
+                if len(classes) != 1:
+                    raise HTTPException(
+                        422, "Choose exactly one work-class label: routine, standaard, complex, or zeer-complex. "
+                        "The work class determines the recommended model and reasoning effort.",
+                    )
         row = items_repo.create(
             conn,
             project_id=project["id"],
@@ -582,6 +598,10 @@ def create_item(
         if label_ids:
             labels_repo.set_for_item(conn, row["id"], label_ids)
         data = items_repo.serialize(conn, row)
+        data["model_for_you"] = (
+            model_classes_repo.hint_for(conn, row["id"], user["handle"])
+            if user["kind"] == "agent" else None
+        )
         if body.human_test_by and user["kind"] == "agent" and data["state"]:
             state = states_repo.get_by_name(conn, project["id"], data["state"])
             assert state is not None
@@ -669,6 +689,7 @@ def create_linked_items(
             result.append({
                 "key": spec.key, "ref": item["ref"], "parent": item["parent"],
                 "labels": item["labels"], "has_plan": item["has_plan"],
+                "model_for_you": item["model_for_you"],
                 **({"item_type": "plan"} if item["item_type"] == "plan" else {}),
                 "relations": relations_repo.for_item(conn, item["id"]),
             })
@@ -683,7 +704,7 @@ def project_activity(
     type: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     conn: sqlite3.Connection = Depends(get_db),
-    _: sqlite3.Row = Depends(current_user),
+    user: sqlite3.Row = Depends(current_user),
 ) -> list[dict]:
     """Activiteitenfeed voor één project (BETON-372): events van al zijn items,
     nieuwste eerst. Spiegelt `GET /items/{ref}/activity` (`events_repo.serialize`)
@@ -706,4 +727,5 @@ def project_activity(
         types=types,
         limit=limit,
     )
-    return events_repo.serialize_bulk(conn, rows)
+    allowed = credential_policy.projects(user)
+    return [events_repo.restrict_references(event, allowed) for event in events_repo.serialize_bulk(conn, rows)]

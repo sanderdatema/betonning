@@ -293,7 +293,7 @@ def observe_item(conn, item_id: int, *, prerequisite_changed: bool = False, now:
     if config is None or item['archived_at'] or projects.is_archived(conn,item['project_id']):
         return request
     state = conn.execute('SELECT * FROM states WHERE id=?', (item['state_id'],)).fetchone() if item['state_id'] else None
-    if state is None or state['grp'] != 'unstarted':
+    if state is None or state['grp'] != 'unstarted' or item['manual_work_owner_id'] is not None:
         return request
     intent = intent_event(conn,item)
     if request is not None and request['user_id'] == user['id'] and request['intent_event_id'] == intent:

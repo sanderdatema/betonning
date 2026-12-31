@@ -3972,3 +3972,16 @@ def test_exact_triage_advice_repeats_only_after_new_evidence(conn, seeded):
     _comment(conn, item, _person_id(conn), "New evidence from a human")
     triage_mod.apply_triage(conn, item, result, triage_id)
     assert len(comments_repo.list_for_item(conn, item["id"])) == 3
+
+
+def test_triage_does_not_choose_work_class_for_agent_created_item(conn, seeded):
+    project_id, triage_id = seeded
+    item = _make_item(conn, project_id, "Existing agent work")
+    agent = users_repo.get_by_handle(conn, "claude")
+    conn.execute("UPDATE items SET created_by = ? WHERE id = ?", (agent["id"], item["id"]))
+    item = items_repo.get_by_ref(conn, _ref(item))
+    result = triage_mod.TriageResult(type_label="bug", model_label="complex", assignee="claude", comment="c")
+    triage_mod.apply_triage(conn, item, result, triage_id)
+    labels = items_repo.serialize(conn, items_repo.get_by_ref(conn, _ref(item)))["labels"]
+    assert "bug" in labels
+    assert "complex" not in labels

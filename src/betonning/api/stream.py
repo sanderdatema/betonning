@@ -154,8 +154,12 @@ async def _event_generator(
             # Projectgebonden credentials zien geen cross-project eventpayloads.
             if key_fingerprint is not None and viewer_id is not None:
                 principal = users_repo.get(conn, viewer_id)
-                if credential_policy.projects(principal) is not None:
+                allowed = credential_policy.projects(principal)
+                if allowed is not None:
                     for _, data in rows:
+                        events_repo.restrict_references(data, allowed)
+                        if data.get("item"):
+                            items_repo.restrict_references(data["item"], allowed)
                         payload = data.get("payload") or {}
                         if isinstance(payload, dict):
                             for field in ("target", "ref", "from", "to", "project"):

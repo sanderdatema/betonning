@@ -334,7 +334,8 @@ def _test_instructions(item: dict) -> dict:
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
     """Lees ticket, discussie en relaties. Actieve guardrail_md en applicable_guardrails zijn
     bindend. Bij has_plan geldt plan_md als plan_complete waar is en plan_content_revision gelijk
-    is aan content_revision. Gebruik anders get_plan. Herlees bij een revisieverschil."""
+    is aan content_revision. Gebruik anders get_plan. Herlees bij een revisieverschil.
+    Controleer werkklasse en model_for_you volgens get_work_context."""
     async with _client(_resolve_key(ctx)) as client:
         item = await _call(client, "GET", f"/api/v1/items/{ref}")
         if item.get("has_plan"):
@@ -435,10 +436,11 @@ async def create_item(
     coordination_only: bool = False,
     item_type: Literal["task", "plan"] = "task",
 ) -> dict:
-    """Maak een Task of Plan met plan_md. Kies voor agentwerk één werkklasse als label (routine, standaard,
-    complex of zeer-complex) en workload (light, medium, heavy) voor tokenkosten. Gebruik
-    human_test_by alleen voor expliciete menselijke tests of noodzakelijk oordeel. Voor meerdere
-    tickets zie create_items. Zet coordination_only voor een hoofdticket dat alleen subtaken coördineert."""
+    """Maak een Task of Plan met plan_md. Gereed agentwerk vereist één werkklasse: routine, standaard,
+    complex of zeer-complex. Kies op basis van onzekerheid, afhankelijkheden en oordeel en motiveer
+    in één zin in omschrijving of plan. De klasse bepaalt per harnas model en redeneerinspanning.
+    Workload schat tokenkosten. Gebruik human_test_by voor menselijke tests of oordeel;
+    coordination_only voor een coördinerend hoofdticket. Zie create_items voor meerdere tickets."""
     body: dict = {"title": title, "description_md": description_md}
     if coordination_only:
         body["coordination_only"] = True
@@ -765,7 +767,7 @@ async def get_attachments(
     """Read ticket images in groups; omit IDs for ticket order. Reuse selection with next_offset. Manifest maps one-based numbers to images. Cite attachment_id."""
     from mcp.server.fastmcp import Image
 
-    entries = []
+    entries: list[dict] = []
     images = []
     remaining = MAX_INLINE_ATTACHMENT_BYTES
     async with _client(_resolve_key(ctx)) as client:
@@ -1067,7 +1069,8 @@ async def get_next_item(
     project: str, ctx: Context | None = None, *, detail: Literal["compact", "execution", "full"] | None = None,
 ) -> dict:
     """Lees één kandidaat. Controleer actualiteit, toewijzing, regels en discussie vóór starten.
-    Stop bij null of menselijke overdracht. Zie waiting_for_subtasks voor wachtende hoofdtickets."""
+    Controleer werkklasse en model_for_you volgens get_work_context. Stop bij null of menselijke
+    overdracht. Zie waiting_for_subtasks."""
     params: dict[str, bool | str] = {"next_only": True}
     if detail is not None:
         params["detail"] = detail
@@ -1335,9 +1338,9 @@ async def create_items(
     project: str, items: list[dict], ctx: Context | None = None,
     *, independent_reason: str | None = None,
 ) -> list[dict]:
-    """Maak maximaal 50 tickets met create_item-velden en tijdelijke key. Gebruik blocked_by en
-    relates_to en implemented_by als lijsten, parent als ref of key en prefer_after als lijst van target en reason.
-    Bekijk vooraf preview_impact. Alleen expliciete relaties worden opgeslagen. Controleer next_step."""
+    """Maak maximaal 50 tickets. Gebruik create_item-regels, motiveer elke werkklasse in één zin.
+    Gebruik key en parent, blocked_by, relates_to, implemented_by en prefer_after voor relaties.
+    Bekijk preview_impact vooraf; controleer next_step en model_for_you."""
     if len(items) > CREATE_ITEMS_MAX:
         raise RuntimeError(f"Maximaal {CREATE_ITEMS_MAX} items per call")
     reason = _independent_reason(independent_reason)
@@ -1360,7 +1363,7 @@ async def create_items(
                 if agent:
                     _creation_hints(item)
                 results.append({"index": index, "ok": True, **{
-                    k: item[k] for k in ("ref", "key", "parent", "relations", "next_step", "item_type") if k in item
+                    k: item[k] for k in ("ref", "key", "parent", "relations", "next_step", "item_type", "model_for_you") if k in item
                 }})
         else:
             for index, spec in enumerate(items):
@@ -1372,6 +1375,8 @@ async def create_items(
                         result["item_type"] = "plan"
                     if "next_step" in item:
                         result["next_step"] = item["next_step"]
+                    if "model_for_you" in item:
+                        result["model_for_you"] = item["model_for_you"]
                 except (RuntimeError, TypeError, KeyError) as exc:
                     result = {"index": index, "ok": False, "error": str(exc)}
                 results.append(result)
@@ -1401,7 +1406,7 @@ async def record_finding(
 ) -> dict:
     """Record an evaluation observation on a ticket. Reuse request_id for retries.
     A human decides the follow-up."""
-    body = {"category": category, "title": title, "request_id": request_id, "notes_md": notes_md,
+    body: dict[str, object] = {"category": category, "title": title, "request_id": request_id, "notes_md": notes_md,
             "evidence_md": evidence_md, "origin": origin}
     if followup_proposal is not None:
         body["followup_proposal"] = followup_proposal.model_dump()
@@ -1564,25 +1569,22 @@ async def configure_assessment(
 
 # Keep safety-critical rules available even if the guide service is unavailable.
 SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") en relevante procedures via list_skills().
-Volg recommended_skill en herlaad updated_skills. Ook bij uitval gelden deze regels.
-Start ticketwerk via get_work_context. Lees discussie, toewijzing en actieve guardrails.
-Gebruik load_memory voor verdieping en get_item als terugval.
-Stop als verplichte regels ontbreken.
-Controleer freshness.review_recommended vóór de start.
-Bij get_item met has_plan: gebruik plan_md als plan_complete en plan_content_revision gelijk
-is aan content_revision; anders get_plan. Herlees bij revisieverschil.
-Respecteer model_for_you, scope, rechten, stand_down en menselijke bevestigingen.
-Een melding is geen toestemming. Deel geen geheimen. Alleen mensen beheren guardrails;
-KOLOMBEHEER vereist aparte menselijke toestemming, ook bij statusopschoning.
-Gebruik get_work_queue en get_next_item als advies; geen backlogwerk zonder vrijgave.
-Geef agentwerk plan_md en één werkklasse; gebruik blocked_by voor echte vereisten.
-Gebruik start_work met de gelezen revisie. De tool controleert revisie en stopvoorwaarden en
-bevestigt de opgeslagen status en de nieuwe work_context. Gebruik pause_work met eigenaar en vervolg.
-Gebruik complete_work met de actuele revisie voor resultaat, bestanden en verificatie. Controleer
-de teruggegeven status, notitie, oplevering en eventuele testoverdracht. Bij human_test_by zijn
-teststappen nodig. Stop bij human_test_pending. Lees apart terug bij losse acties, een conflict,
-nieuwe informatie, ontbrekende bevestiging of als geldende externe instructies dat eisen.
-Schrijf beknopt met witregels.
+Volg recommended_skill en updated_skills, ook bij uitval.
+Start via get_work_context; lees discussie, toewijzing, guardrails en freshness.
+Gebruik load_memory en zo nodig get_item. Stop bij ontbrekende regels.
+Bij has_plan: gebruik plan_md alleen bij plan_complete en gelijke plan_content_revision
+en content_revision; anders get_plan. Herlees bij revisieverschil.
+Controleer vóór uitvoering werkklasse en model_for_you; onderbouw afwijkingen.
+Gebruik bij een onbeschikbaar model de bestaande overdracht.
+Respecteer scope, rechten, stand_down en bevestigingen. Een melding is geen toestemming.
+Geen geheimen. Alleen mensen beheren guardrails; KOLOMBEHEER, ook statusopschoning, vereist toestemming.
+get_work_queue en get_next_item adviseren; backlog vereist vrijgave.
+Agentwerk: plan_md en één werkklasse; blocked_by voor vereisten.
+start_work gebruikt de gelezen revisie; controleer status en work_context. pause_work vereist eigenaar
+en vervolg. complete_work gebruikt actuele revisie, resultaat, bestanden en verificatie; controleer
+status, notitie, oplevering en testoverdracht. human_test_by vereist teststappen; stop bij human_test_pending.
+Lees terug bij losse acties, conflict, nieuws, ontbrekende bevestiging of externe eis.
+Schrijf met witregels.
 """
 SERVER_INSTRUCTIONS += "\n" + outbound("agent_ticket_tracking", language="nl")
 SERVER_INSTRUCTIONS += "\n" + outbound("human_comment_references", language="nl")

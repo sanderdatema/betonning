@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .. import db
+from .. import credential_policy, db
 from ..deps import current_user, get_db, require_item
 from ..models import CommentCreate, ItemUpdate
 from ..outbound import outbound
@@ -88,6 +88,8 @@ def complete_work(
         item = require_item(conn, ref)
         _require_task_mutation(item)
         current = items.serialize(conn, item, viewer_id=user["id"])
+        allowed = credential_policy.projects(user)
+        items.restrict_references(current, allowed)
         current["open_findings"] = evaluation.outstanding(conn, item["id"])
         previous = None
         if body.idempotency_key:
@@ -128,6 +130,7 @@ def complete_work(
         if updated["locked_at"] is None:
             check_comment_auto_lock(conn, updated)
         saved = items.serialize(conn, items.get_required(conn, item["id"]), viewer_id=user["id"])
+        items.restrict_references(saved, allowed)
         saved["open_findings"] = current["open_findings"]
         result = completion.record(
             conn, item_id=item["id"], actor_id=user["id"], comment_id=note["id"],

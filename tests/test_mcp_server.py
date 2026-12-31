@@ -1708,6 +1708,7 @@ def test_get_item_model_for_you_onbekend_harnas_is_null(mcp_as_agent):
 
 def test_get_item_model_for_you_null_voor_mens(mcp_env):
     created = _run(mcp_server.create_item("SOS", "mens"))
+    assert created["model_for_you"] is None
     assert _run(mcp_server.get_item(created["ref"]))["model_for_you"] is None
 
 
@@ -1758,7 +1759,7 @@ def test_ordering_advice_round_trip(mcp_env):
 
 def test_human_test_stops_sequence_until_approval(agent_env):
     item = _run(mcp_server.create_item(
-        "SOS", "Check navigation", human_test_by="person", state="in-progress",
+        "SOS", "Check navigation", human_test_by="person", state="in-progress", labels=["routine"],
     ))
     ref = item["ref"]
     assert _run(mcp_server.get_item(ref))["human_test_by"] == "person"
@@ -1844,3 +1845,47 @@ def test_batch_rejects_targets_outside_key_scope(client, auth, project):
                          json=[{"title": "Example", "blocked_by": ["OTHER-1"]}])
     assert result.status_code == 403
     assert client.get("/api/v1/projects/SOS/items", headers=auth).json() == []
+
+
+def test_create_responses_include_caller_model_recommendation(mcp_as_agent):
+    mcp_as_agent("claude")
+    single = _run(mcp_server.create_item("SOS", "Single", state="todo", labels=["complex"], plan_md="Plan"))
+    assert single["model_for_you"] == {"class": "complex", "model": "opus"}
+    plain = _run(mcp_server.create_items("SOS", [
+        {"title": "Plain", "state": "todo", "labels": ["routine"], "plan_md": "Plan"},
+    ]))
+    assert plain[0]["model_for_you"] == {"class": "routine", "model": "sonnet"}
+    linked = _run(mcp_server.create_items("SOS", [
+        {"key": "first", "title": "First", "state": "todo", "labels": ["complex"], "plan_md": "Plan"},
+        {"key": "second", "title": "Second", "blocked_by": ["first"], "state": "todo", "labels": ["routine"], "plan_md": "Plan"},
+    ]))
+    assert linked[0]["model_for_you"] == {"class": "complex", "model": "opus"}
+    assert linked[1]["model_for_you"] == {"class": "routine", "model": "sonnet"}
+    assert linked[1]["relations"]["blocked_by"] == [linked[0]["ref"]]
+    assert "impact" in linked[0]
+
+
+def test_create_model_recommendation_is_caller_specific(mcp_as_agent):
+    mcp_as_agent("codex")
+    item = _run(mcp_server.create_item("SOS", "Codex", labels=["routine"]))
+    assert item["model_for_you"] == {"class": "routine", "model": "gpt-5.4-mini"}
+
+
+def test_create_batches_accept_older_server_without_model_hint(mcp_as_agent, monkeypatch):
+    mcp_as_agent("claude")
+    call = mcp_server._call
+
+    async def older_server(client, method, path, **kwargs):
+        result = await call(client, method, path, **kwargs)
+        if method == "POST" and path.endswith("/items"):
+            result.pop("model_for_you", None)
+        if method == "POST" and path.endswith("/items/batch"):
+            for row in result:
+                row.pop("model_for_you", None)
+        return result
+
+    monkeypatch.setattr(mcp_server, "_call", older_server)
+    plain = _run(mcp_server.create_items("SOS", [{"title": "Plain", "labels": ["routine"]}]))
+    linked = _run(mcp_server.create_items("SOS", [{"key": "one", "title": "Linked", "labels": ["routine"]}]))
+    assert plain[0]["ok"] and "model_for_you" not in plain[0]
+    assert linked[0]["ok"] and "model_for_you" not in linked[0]

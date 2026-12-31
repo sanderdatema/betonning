@@ -1,6 +1,8 @@
 """Read-only context, scoped changes, and confirmed tracker transitions."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import httpx
 import pytest
@@ -234,6 +236,65 @@ def test_mcp_confirms_start_and_pause_without_changing_assignment(client, auth, 
     assert readback["context"]["assignment"]["assignee"] is None
     assert [c["id"] for c in readback["context"]["discussion"]] == [paused["comment_id"]]
     assert "Read the examples." in readback["context"]["discussion"][0]["body_md"]
+
+
+@pytest.mark.parametrize(("state", "assignee"), [("todo", None), ("in-progress", "coding-agent")])
+def test_concurrent_manual_starts_have_one_owner(client, auth, project, state, assignee):
+    agents = {}
+    for handle in ("worker-one", "worker-two"):
+        response = client.post("/api/v1/users", headers=auth, json={
+            "handle": handle, "display_name": handle, "kind": "agent", "agent_type": "coding",
+        })
+        assert response.status_code == 201
+        assert client.patch(f"/api/v1/users/{handle}", headers=auth, json={
+            "api_key_projects": [project], "api_key_scopes": ["read", "write"],
+        }).status_code == 200
+        agents[handle] = {"Authorization": f"Bearer {response.json()['api_key']}"}
+    ref = _create(client, auth, project, state=state, assignee=assignee).json()["ref"]
+    path = f"/api/v1/items/{ref}"
+    before = {handle: _context(client, headers, ref)["revision"] for handle, headers in agents.items()}
+    ready = Barrier(len(agents))
+
+    def start(handle):
+        ready.wait(timeout=5)
+        return handle, client.post(f"{path}/start-work", headers=agents[handle],
+                                   json={"expected_revision": before[handle]})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(start, agents))
+    assert sorted(response.status_code for _, response in results) == [200, 409]
+    owner, started = next((handle, response.json()) for handle, response in results if response.is_success)
+    other = next(handle for handle in agents if handle != owner)
+    assert started["owner"] == owner
+    assert started["assignee"] == assignee
+    item = client.get(path, headers=auth).json()
+    assert item["work_signals"]["manual_work_owner"] == owner
+    listed = client.get(f"/api/v1/projects/{project}/items", headers=auth).json()
+    assert listed[0]["work_signals"]["manual_work_owner"] == owner
+
+    reviewed = _context(client, agents[other], ref)
+    assert {"code": "manual_work_owned", "owner": owner} in reviewed["context"]["stop_conditions"]
+    rev = {"expected_revision": reviewed["revision"]}
+    pause = {"owner": owner, "reason": "Pass the review", "next_step": "Read the fixture"}
+    assert client.post(f"{path}/start-work", headers=agents[other], json=rev).status_code == 409
+    assert client.post(f"{path}/pause-work", headers=agents[other], json={**rev, **pause}).status_code == 409
+    assert client.patch(path, headers=agents[other], json={"state": "done"}).status_code == 409
+    assert client.patch(path, headers=agents[other], json={"assignee": other}).status_code == 409
+
+    # Either the current agent or a supervising human can release active work.
+    pause_headers = auth if assignee else agents[owner]
+    revision = _context(client, pause_headers, ref)["revision"]
+    paused = client.post(f"{path}/pause-work", headers=pause_headers,
+                         json={"expected_revision": revision, **pause})
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["assignee"] == assignee
+    assert "manual_work_owner" not in client.get(path, headers=auth).json()["work_signals"]
+    revision = _context(client, agents[other], ref)["revision"]
+    assert client.post(f"{path}/start-work", headers=agents[other],
+                       json={"expected_revision": revision}).json()["owner"] == other
+    finished = client.patch(path, headers=agents[other], json={"state": "done"})
+    assert finished.status_code == 200, finished.text
+    assert "manual_work_owner" not in finished.json()["work_signals"]
 
 
 def test_pause_rolls_back_note_if_transition_fails(client, auth, project, monkeypatch):

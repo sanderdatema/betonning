@@ -92,9 +92,12 @@ def start_work(
         if reviewed["stop_conditions"]:
             raise HTTPException(409, detail={"stop_conditions": reviewed["stop_conditions"]})
         state = _destination(conn, item["project_id"], body.state, "started", "in-progress")
-        updated = apply_item_update(conn, ref, ItemUpdate(state=state), user, within_transaction=True)
+        updated = apply_item_update(
+            conn, ref, ItemUpdate(state=state), user, within_transaction=True,
+            claim_manual_work=user["kind"] == "agent",
+        )
         saved = work_context.snapshot(conn, items.get_required(conn, item["id"]), user)
-        return {**_confirmation(conn, item["id"], updated), "owner": updated["assignee"] or user["handle"],
+        return {**_confirmation(conn, item["id"], updated), "owner": user["handle"],
                 "next_step": outbound("work.start_next"),
                 "work_context": work_context.changes(saved, snapshot["revision"])}
 
@@ -117,6 +120,7 @@ def pause_work(
         if (item["archived_at"] or item["locked_at"] or item["human_test_pending"] or item["deferred_until"]
                 or current is None or current["grp"] not in ("started", "unstarted")
                 or "work_permission" in causes
+                or ("manual_work_owned" in causes and user["kind"] == "agent")
                 or ("different_assignee" in causes and user["kind"] == "agent"
                     and not set(previous).intersection(users.visible_queue_ids(conn, user)))
                 or (run is not None and run["status"] in execution.ACTIVE)):

@@ -1348,7 +1348,8 @@ def apply_triage(
             (item["id"],),
         ))
         label_names = [result.type_label] if not before_labels else []
-        if _uses_work_class(conn, effective_user) and not any(name.lower() in MODEL_CLASSES for name in before_labels):
+        creator = users_repo.get(conn, item["created_by"]) if item["created_by"] is not None else None
+        if (creator is None or creator["kind"] != "agent") and _uses_work_class(conn, effective_user) and not any(name.lower() in MODEL_CLASSES for name in before_labels):
             label_names.append(result.model_label)
         added_labels = [name for name in label_names if name]
         for name in added_labels:

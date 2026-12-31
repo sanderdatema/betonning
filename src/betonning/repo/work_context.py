@@ -126,6 +126,8 @@ def _stop_conditions(
             "next_step": outbound("test.wait" if detail["human_test_pending"] else "work.await_assignment"),
         })
     signals = detail["work_signals"]
+    if item["manual_work_owner_id"] not in (None, user["id"]):
+        causes.append({"code": "manual_work_owned", "owner": signals["manual_work_owner"]})
     blockers = signals["blocked_by"]
     if blockers:
         visible = [ref for ref in blockers if allowed is None or ref.rsplit("-", 1)[0] in allowed]
@@ -204,6 +206,7 @@ def snapshot(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> 
     state = states.get_by_name(conn, item["project_id"], detail["state"]) if detail["state"] else None
     delivery = guardrails.delivery_context(conn, item["project_id"], item_id=item["id"])
     assignment = {k: detail[k] for k in ("assignee", "human_test_by", "human_test_pending")}
+    assignment["manual_work_owner"] = detail["work_signals"].get("manual_work_owner")
     assignment["model_for_you"] = (
         model_classes.hint_for(conn, item["id"], user["handle"]) if user["kind"] == "agent" else None
     )

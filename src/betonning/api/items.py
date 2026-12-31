@@ -376,9 +376,10 @@ def get_item(
         matches = guardrails_repo.matching_tasks(conn, item["project_id"], rule_id=item["id"])
         data["matching_tasks"] = matches.get(item["id"], {"count": 0, "tasks": []})
     if allowed is not None:
-        for group, related in data["relations_detail"].items():
-            data["relations_detail"][group] = [r for r in related if r["ref"].rsplit("-", 1)[0] in allowed]
-        data["relations"] = {group: [r["ref"] for r in rows] for group, rows in data["relations_detail"].items()}
+        live_children = [c for c in child_rows if not c["archived_at"]]
+        data["children_total"] = len(live_children)
+        data["children_done"] = sum(c["work_signals"]["closed"] for c in live_children)
+    items_repo.restrict_references(data, allowed)
     if data["item_type"] == "plan":
         execution_tickets = data["relations_detail"].get("implemented_by", [])
         if not execution_tickets:
@@ -555,6 +556,11 @@ def mark_item_read(
     return {"ref": ref, "last_seen_event_id": marker, "has_unread": unread}
 
 
+def _viewer_item(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> dict:
+    data = items_repo.serialize(conn, item, viewer_id=user["id"])
+    return items_repo.restrict_references(data, credential_policy.projects(user))
+
+
 @router.post("/items/{ref}/lock")
 def lock_item(
     ref: str,
@@ -570,10 +576,10 @@ def lock_item(
     Idempotent: een al gelockt item blijft gelockt, zonder tweede event."""
     item = _require_item(conn, ref)
     if item["locked_at"] is not None:
-        return items_repo.serialize(conn, item, viewer_id=user["id"])
+        return _viewer_item(conn, item, user)
     with db_module.transaction(conn):
         _lock_item(conn, item, user["id"], reason="manual")
-    return items_repo.serialize(conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"])
+    return _viewer_item(conn, items_repo.get_required(conn, item["id"]), user)
 
 
 @router.post("/items/{ref}/unlock")
@@ -600,7 +606,7 @@ def unlock_item(
     opgehoogd — dat zou een noodstop weg-klikken die nooit geklapt heeft)."""
     item = _require_item(conn, ref)
     if item["locked_at"] is None:
-        return items_repo.serialize(conn, item, viewer_id=user["id"])
+        return _viewer_item(conn, item, user)
     headroom = body.headroom if body is not None else items_repo.UNLOCK_HEADROOM
     with db_module.transaction(conn):
         released = held_repo.release(conn, item["id"])
@@ -646,7 +652,7 @@ def unlock_item(
         # het tegenovergestelde van het slot, dus hier hoort de agent hem juist
         # wél te krijgen.
         webhooks.fanout(conn, event=event)
-    return items_repo.serialize(conn, fresh, viewer_id=user["id"])
+    return _viewer_item(conn, fresh, user)
 
 
 # --- Guardrails -----------------------------------------------------------
@@ -786,9 +792,7 @@ def _guardrail_target(
 
 
 def _rule_result(conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row) -> dict:
-    return items_repo.serialize(
-        conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"]
-    )
+    return _viewer_item(conn, items_repo.get_required(conn, item["id"]), user)
 
 
 _NO_PROPOSAL = "Er staat geen guardrail-concept op dit ticket."
@@ -1067,6 +1071,11 @@ def lift_guardrail(
         return _rule_result(conn, item, user)
 
 
+def _visible_relations(conn: sqlite3.Connection, item_id: int, user: sqlite3.Row) -> dict:
+    relations = relations_repo.for_item(conn, item_id)
+    return items_repo.restrict_references({"relations": relations}, credential_policy.projects(user))["relations"]
+
+
 def _mirrored_relation_type(relation_type: str) -> str:
     return {"implemented_by": "implements", "implements": "implemented_by"}.get(relation_type, relation_type)
 
@@ -1137,7 +1146,7 @@ def add_relation(
                 observe_execution=stored_type != "implemented_by",
             )
             webhooks.fanout(conn, event=mirror)
-    return relations_repo.for_item(conn, item["id"])
+    return _visible_relations(conn, item["id"], user)
 
 
 def _item_is_closed(conn: sqlite3.Connection, item: sqlite3.Row) -> bool:
@@ -1414,6 +1423,7 @@ def apply_comment(
                     raise HTTPException(409, outbound("comment.pending_review",
                         question=pending[-1]["body_md"][:300], previous=previous["body_md"][:300]))
         if body.kind == "question":
+            _require_manual_work_owner(_require_item(conn, ref), user)
             open_questions = comments_repo.open_questions_for_item(conn, item["id"])
             if (body.session_handoff and open_questions) or any(q["session_handoff"] for q in open_questions):
                 raise HTTPException(status_code=409, detail="Resolve open questions before creating a session handoff or another question")
@@ -1476,8 +1486,9 @@ def item_activity(
 ) -> list[dict]:
     with db_module.transaction(conn, immediate=False):
         item = _require_item(conn, ref)
+        allowed = credential_policy.projects(user)
         activity = [
-            events_repo.serialize(conn, e)
+            events_repo.restrict_references(events_repo.serialize(conn, e), allowed)
             for e in events_repo.list_for_item(conn, item["id"])
         ]
         return rollouts_repo.local_activity(conn, item, user, activity)
@@ -1652,21 +1663,27 @@ def update_item(
     return apply_item_update(conn, ref, body, user, if_match=if_match)
 
 
+def _require_manual_work_owner(item: sqlite3.Row, user: sqlite3.Row) -> None:
+    if user["kind"] == "agent" and item["manual_work_owner_id"] not in (None, user["id"]):
+        raise HTTPException(409, outbound("work.owned"))
+
+
 def apply_item_update(
     conn: sqlite3.Connection, ref: str, body: ItemUpdate, user: sqlite3.Row,
-    *, if_match: str | None = None, within_transaction: bool = False,
+    *, if_match: str | None = None, within_transaction: bool = False, claim_manual_work: bool = False,
 ) -> dict:
     """Reuse item guards, events and lifecycle inside an enclosing operation."""
-    # Lock before reading: concurrent editors cannot validate the same old text.
-    if not within_transaction and {
-        "description_md", "plan_md", "state", "assignee", "human_test_by", "deferred_until",
-    } & body.model_fields_set:
+    # Lock before checking revisions and ownership so a competing start cannot
+    # interleave between authorization and a ticket update.
+    if not within_transaction:
         with db_module.transaction(conn):
             return apply_item_update(
                 conn, ref, body, user, if_match=if_match, within_transaction=True,
+                claim_manual_work=claim_manual_work,
             )
     item = _require_item(conn, ref)
     _require_task_mutation(item)
+    _require_manual_work_owner(item, user)
     project = conn.execute(
         "SELECT * FROM projects WHERE id = ?", (item["project_id"],)
     ).fetchone()
@@ -1675,10 +1692,11 @@ def apply_item_update(
     handover = data.pop("handover_md", None)
     expected_revision = data.pop("expected_content_revision", None)
     change_reason = data.pop("change_reason", None)
+    allowed = credential_policy.projects(user)
     old = items_repo.serialize(conn, item)
     if expected_revision is not None and expected_revision != item["content_revision"]:
         raise HTTPException(status_code=409, detail={
-            "message": CATALOG["content_revision_stale"]["nl"], "item": old,
+            "message": CATALOG["content_revision_stale"]["nl"], "item": items_repo.restrict_references(old, allowed),
         })
 
     # Optimistic concurrency (BETON-44): de If-Match-header wint van het body-veld.
@@ -1690,7 +1708,7 @@ def apply_item_update(
             status_code=409,
             detail={
                 "message": "Item is intussen gewijzigd (updated_at komt niet overeen)",
-                "item": old,
+                "item": items_repo.restrict_references(old, allowed),
             },
         )
 
@@ -1723,9 +1741,10 @@ def apply_item_update(
     plan_changed = plan_provided and plan_val != (item["plan_md"] or None)
 
     changed = _changed_keys(data, old)
-    if not changed and not deferred_changed and not plan_changed:
+    owner_changed = claim_manual_work and item["manual_work_owner_id"] is None
+    if not changed and not deferred_changed and not plan_changed and not owner_changed:
         # Niets wijzigt echt → geen write, geen event, geen fanout.
-        return old
+        return items_repo.restrict_references(old, allowed)
 
     # BETON-454: een agent sluit een ticket niet af terwijl er een open vraag
     # staat — trek hem eerst in (`withdraw_question`) of laat de mens antwoorden.
@@ -1871,6 +1890,8 @@ def apply_item_update(
         )
 
     fields: dict = {}
+    if owner_changed:
+        fields["manual_work_owner_id"] = user["id"]
     if "human_test_by" in changed:
         fields["human_test_by_id"] = _resolve_tester_id(conn, tester)
     if test_handoff:
@@ -1890,6 +1911,8 @@ def apply_item_update(
         fields["assignee_id"] = (
             _resolve_assignee_id(conn, data["assignee"]) if data["assignee"] else None
         )
+        if item["manual_work_owner_id"] is not None and fields["assignee_id"] != item["manual_work_owner_id"]:
+            fields["manual_work_owner_id"] = None
     if "parent" in changed:
         fields["parent_id"] = (
             _resolve_parent_id(
@@ -2003,6 +2026,10 @@ def apply_item_update(
             }
             for key in payload_keys
         }
+        old_owner = old["work_signals"].get("manual_work_owner")
+        new_owner = new["work_signals"].get("manual_work_owner")
+        if old_owner != new_owner:
+            payload["manual_work_owner"] = {"from": old_owner, "to": new_owner}
         # BETON-218: het plan kan groot zijn — het event markeert alléén dat het
         # wijzigde (geen from/to-inhoud), anders blaast elke plan-edit het
         # event-log en de webhook-payloads op.
@@ -2056,8 +2083,8 @@ def apply_item_update(
             _maybe_suggest_close_parent(conn, item, user["id"])
     if handover_body:
         # De notitie kan de commentdrempel raken: geef ook het nieuwe slot terug.
-        return items_repo.serialize(conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"])
-    return new
+        new = items_repo.serialize(conn, items_repo.get_required(conn, item["id"]), viewer_id=user["id"])
+    return items_repo.restrict_references(new, allowed)
 
 
 @router.delete("/items/{ref}/relations")
@@ -2101,7 +2128,7 @@ def delete_relation(
                 observe_execution=stored_type != "implemented_by",
             )
             webhooks.fanout(conn, event=mirror)
-    return relations_repo.for_item(conn, item["id"])
+    return _visible_relations(conn, item["id"], user)
 
 
 def _require_comment(
@@ -2623,7 +2650,7 @@ def _emit_label_change(
     conn: sqlite3.Connection, item: sqlite3.Row, user: sqlite3.Row, before: list[str]
 ) -> dict:
     """Schrijf een item.updated-event voor een labelwijziging (labels from→to)."""
-    fresh = items_repo.serialize(conn, items_repo.get_required(conn, item["id"]))
+    fresh = _viewer_item(conn, items_repo.get_required(conn, item["id"]), user)
     after = fresh["labels"]
     if before != after:
         event = events_repo.record(
@@ -2712,6 +2739,7 @@ def archive_item(
             items_repo.hard_delete(conn, item["id"])
         return
     with db_module.transaction(conn):
+        _require_manual_work_owner(_require_item(conn, ref), user)
         items_repo.archive(conn, item["id"])
         event = events_repo.record(
             conn,
@@ -2760,6 +2788,7 @@ def move_item(
     old_ref = ref
     label_names = items_repo.serialize(conn, item)["labels"]
     with db_module.transaction(conn):
+        _require_manual_work_owner(_require_item(conn, ref), user)
         moved = items_repo.move_to_project(conn, item["id"], target["id"])
         assert moved is not None
         # Labels remappen: de item_labels van het bronproject wijzen naar
@@ -2785,7 +2814,7 @@ def move_item(
         # assignee/subscribe_all triggeren — anders blijft het onopgemerkt tot
         # iemand het toevallig opent.
         webhooks.fanout(conn, event=moved_event)
-    return items_repo.serialize(conn, moved)
+    return _viewer_item(conn, moved, user)
 
 
 @router.post("/items/{ref}/restore")
@@ -2800,7 +2829,7 @@ def restore_item(
     item = _require_item(conn, ref)
     _require_task_mutation(item)
     if item["archived_at"] is None:
-        return items_repo.serialize(conn, item)
+        return _viewer_item(conn, item, user)
     with db_module.transaction(conn):
         items_repo.unarchive(conn, item["id"])
         event = events_repo.record(
@@ -2811,7 +2840,7 @@ def restore_item(
             payload={},
         )
         webhooks.fanout(conn, event=event)
-    return items_repo.serialize(conn, items_repo.get_required(conn, item["id"]))
+    return _viewer_item(conn, items_repo.get_required(conn, item["id"]), user)
 
 
 @router.post("/items/{ref}/enrich")

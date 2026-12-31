@@ -172,6 +172,7 @@
 !src/betonning/migrations/089_plan_tickets.sql
 !src/betonning/migrations/090_onboarding_tour.sql
 !src/betonning/migrations/091_evaluation_followups_and_evidence.sql
+!src/betonning/migrations/092_manual_work_owner.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json

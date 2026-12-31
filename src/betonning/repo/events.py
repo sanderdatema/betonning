@@ -66,6 +66,29 @@ def serialize(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
+def restrict_references(event: dict, allowed_projects: frozenset[str] | None) -> dict:
+    if allowed_projects is None:
+        return event
+    from .items import visible_reference
+
+    payload = event["payload"]
+    fields: tuple[str, ...]
+    if event["type"] in ("relation.created", "relation.deleted"):
+        fields = ("target",)
+    elif event["type"] == "item.moved":
+        fields = ("from", "to")
+    elif event["type"] == "item.updated" and isinstance(payload.get("parent"), dict):
+        payload = payload["parent"]
+        fields = ("from", "to")
+    else:
+        return event
+    for field in fields:
+        ref = payload.get(field)
+        if isinstance(ref, str) and not visible_reference(ref, allowed_projects):
+            payload[field] = None
+    return event
+
+
 def list_for_item(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
     """Events voor één item, oplopend (oudste eerst)."""
     return conn.execute(

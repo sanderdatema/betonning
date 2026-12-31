@@ -11,12 +11,14 @@ export function itemAction(item, {virtualHandles = new Set()} = {}) {
   if (signals.blocked_by?.length) return {
     key: 'action.blockedBy', params: {refs: signals.blocked_by.join(', ')}, blockers: signals.blocked_by,
   };
+  if (signals.restricted_blocker) return {key:'action.restrictedBlocker', params:{}};
   const execution = item.execution || signals.execution;
   if (execution && ['blocked', 'stopping'].includes(execution.status)) return {
     key: execution.status === 'stopping' ? 'action.stopping' : 'action.blocked', params:{},
     reason: execution.reason, responsible: execution.responsible, condition: execution.resume_condition,
   };
   if (execution && ['pending','claimed','running'].includes(execution.status)) return {key:`action.${execution.status}`, params:{}};
+  if (signals.manual_work_owner) return {key:'action.manualOwner', params:{owner:signals.manual_work_owner}};
   if (item.assignee && virtualHandles.has(item.assignee)) return {key:'action.queue', params:{queue:item.assignee}};
   return null;
 }

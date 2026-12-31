@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from .. import db as db_module
+from .. import credential_policy
 from ..deps import current_user, get_db
 from ..repo import inbox as inbox_repo
 from ..repo import items as items_repo
@@ -61,6 +62,11 @@ def my_issues(
 
     BETON-207: een coding-/Hermes-agent ziet óók de gedeelde virtuele queue die
     bij z'n type past, zodat de virtuele toewijzing vindbaar is."""
-    return items_repo.list_assigned_open(
+    tickets = items_repo.list_assigned_open(
         conn, users_repo.visible_queue_ids(conn, user), viewer_id=user["id"]
     )
+    allowed = credential_policy.projects(user)
+    return [
+        items_repo.restrict_references(ticket, allowed)
+        for ticket in tickets if items_repo.visible_reference(ticket["ref"], allowed)
+    ]

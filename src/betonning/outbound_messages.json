@@ -51,6 +51,10 @@
     "en": "The current task state, ownership or execution prevents pausing here.",
     "nl": "De huidige status, toewijzing of uitvoering verhindert pauzeren via deze actie."
   },
+  "work.owned": {
+    "en": "Another agent owns the active work on this ticket.",
+    "nl": "Een andere agent is eigenaar van het actieve werk aan dit ticket."
+  },
   "work.pause_note": {
     "en": "**Paused**\n\n{reason}\n\n**Owner** {owner}\n\n**Next step** {next_step}",
     "nl": "**Gepauzeerd**\n\n{reason}\n\n**Eigenaar** {owner}\n\n**Volgende stap** {next_step}"

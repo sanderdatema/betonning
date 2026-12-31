@@ -250,7 +250,7 @@ def _recommend(draft, wanted, candidate, declared):
     elif historical:
         suggestion, risk = (60, "relates_to", historical[0]["type"]), "review_prior_evidence"
     elif topical:
-        title_terms = next((field.terms for field in draft.text if field.field == "title"), frozenset())
+        title_terms: frozenset[str] = next((field.terms for field in draft.text if field.field == "title"), frozenset())
         title_overlap = len(title_terms.intersection(topical["terms"]))
         suggestion = (40 + len(topical["terms"]) + min(title_overlap, 3) * 2, "relates_to", "topic_match")
     if declared:
