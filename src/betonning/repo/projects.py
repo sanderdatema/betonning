@@ -189,6 +189,7 @@ def create(
         (key, name, description),
     )
     project_id = cur.lastrowid
+    assert project_id is not None
     access.set_type_access(conn, project_id, "hermes", "none")
     if with_default_states:
         for order, state in enumerate(project_template.get(conn)):
