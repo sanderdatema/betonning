@@ -141,7 +141,7 @@
     ShieldQuestionMark,
     MessageSquareDot,
     History,
-    Cpu,
+    Cpu, PanelRight,
   } from "@lucide/svelte";
 
   // readPersisted/writePersisted verhuisden naar lib/viewState.js (BETON-364)
@@ -1301,6 +1301,7 @@
     row.scrollIntoView({ block: "nearest" });
   }
   function onGlobalKey(e) {
+    if (showTour) return;
     if (hasOverlay(overlays, "palette") || hasOverlay(overlays, "mine") || hasOverlay(overlays, "inbox")) return;
     if (isTypingTarget(e.target)) return; // niet kapen tijdens typen
     const action = shortcutAction(e, { chord: gChord ? "g" : null });
@@ -1797,29 +1798,29 @@
 
   <div class="workspace">
     <div class="workspace-navigation">
-      <button class="navigation-toggle" class:tour-target={showTour && !navigationOpen && (tourStep === 2 || (tourStep === 0 && !showTickets))} aria-expanded={navigationOpen} aria-controls="workspace-nav" onclick={() => (navigationOpen = !navigationOpen)}>
+      <button class="navigation-toggle" aria-expanded={navigationOpen} aria-controls="workspace-nav" onclick={() => (navigationOpen = !navigationOpen)}>
         <Menu size={18} />
         <span>{activeView === "overview" ? $t("project.overview") : currentName || $t("nav.navigation")}</span>
         {#if inboxUnread && !navigationOpen}<span class="inbox-badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
         <ChevronDown size={16} />
       </button>
-      <nav id="workspace-nav" class="workspace-nav" class:expanded={navigationOpen} aria-label={$t("nav.navigation")}>
+      <nav id="workspace-nav" class="workspace-nav" class:expanded={navigationOpen || (showTour && (tourStep === 2 || (tourStep === 0 && !showTickets)))} aria-label={$t("nav.navigation")}>
         <button class="destination tb-inbox" class:tour-target={showTour && tourStep === 2}
-          aria-pressed={hasOverlay(overlays, "inbox")}
+          aria-haspopup="dialog" aria-expanded={hasOverlay(overlays, "inbox")}
           aria-label={$t("nav.inbox") + (inboxUnread ? " · " + $t("inbox.unread", {count: inboxUnread}) : "") + (knowledgeScopes.length ? " · " + $t("wiki.review") : "")}
           onclick={(event) => { event.currentTarget.focus({ preventScroll: true }); refreshInbox(); openOverlay("inbox"); }}>
           <Bell size={16} /> {$t("nav.inbox")}
           {#if inboxUnread}<span class="inbox-badge" aria-hidden="true">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
-          {#if knowledgeScopes.length}<span class="inbox-knowledge-badge" title={$t("wiki.review")} aria-hidden="true"></span>{/if}
+          {#if knowledgeScopes.length}<span class="inbox-knowledge-badge" title={$t("wiki.review")} aria-hidden="true"></span>{/if} <PanelRight size={14} aria-hidden="true" />
         </button>
-        <button class="destination" aria-pressed={hasOverlay(overlays, "mine")}
+        <button class="destination" aria-haspopup="dialog" aria-expanded={hasOverlay(overlays, "mine")}
           onclick={(event) => { event.currentTarget.focus({ preventScroll: true }); openMine(); }}>
-          <UserCheck size={16} /> {$t("nav.myTickets")}
+          <UserCheck size={16} /> {$t("nav.myTickets")} <PanelRight size={14} aria-hidden="true" />
         </button>
         <div class="nav-group">
           <div class="nav-project-heading">
             <span>{$t("nav.projectPicker")}</span>
-            <button class="icon-btn" title={$t("nav.projects")} aria-label={$t("nav.projects")} onclick={() => openOverlay("projects")}>
+            <button class="icon-btn" aria-haspopup="dialog" title={$t("nav.projects")} aria-label={$t("nav.projects")} onclick={() => openOverlay("projects")}>
               <FolderCog size={16} />
             </button>
           </div>
@@ -1846,35 +1847,28 @@
               onclick={openRules}><ShieldAlert size={16} /> {$t("rules.title")}</button>
             <button class="destination" aria-current={!showRules && activeView === "activity" ? "page" : undefined}
               onclick={() => setActiveView("activity")}><History size={16} /> {$t("nav.activity")}</button>
+            <div class="panel-divider"></div>
             {#if me?.kind === "human"}
-              <button class="destination" aria-pressed={hasOverlay(overlays, "chat")} title={currentName}
+              <button class="destination" aria-haspopup="dialog" aria-expanded={hasOverlay(overlays, "chat")} title={currentName}
                 onclick={() => openOverlay("chat")}>
-                <MessageSquare size={16} /> {$t("nav.triage")}
+                <MessageSquare size={16} /> {$t("nav.triage")} <PanelRight size={14} aria-hidden="true" />
               </button>
             {/if}
-            <button class="destination" onclick={() => openOverlay("settings")}>
-              <Settings size={16} /> {$t("nav.projectSettings")}
+            <button class="destination" aria-haspopup="dialog" onclick={() => openOverlay("settings")}>
+              <Settings size={16} /> {$t("nav.projectSettings")} <PanelRight size={14} aria-hidden="true" />
             </button>
           {:else if me?.kind === "human"}
-            <button class="destination" aria-pressed={hasOverlay(overlays, "chat")} onclick={() => openOverlay("chat")}>
-              <MessageSquare size={16} /> {$t("nav.triage")} · {$t("triage.global")}
+            <button class="destination" aria-haspopup="dialog" aria-expanded={hasOverlay(overlays, "chat")} onclick={() => openOverlay("chat")}>
+              <MessageSquare size={16} /> {$t("nav.triage")} · {$t("triage.global")} <PanelRight size={14} aria-hidden="true" />
             </button>
           {/if}
         </div>
       </nav>
     </div>
     <main class="workspace-main">
-  {#if showTour}
-    <OnboardingTour
-      bind:step={tourStep}
-      actions={{
-        board: () => setActiveView("board"),
-        ticket: projectReadOnly ? null : () => openNew(),
-        inbox: () => { refreshInbox(); openOverlay("inbox"); },
-      }}
-      onfinish={finishTour}
-    />
-  {/if}
+      {#if showTour}
+        <OnboardingTour bind:step={tourStep} onfinish={finishTour} />
+      {/if}
 
       {#if showTickets && current}
         <section class="ticket-header" aria-label={$t("nav.tickets")}>
@@ -2892,7 +2886,10 @@
   }
   .destination :global(svg) { flex-shrink: 0; }
   .workspace-nav .destination:hover { background: var(--surface-2); color: var(--text); }
-  .workspace-nav .destination[aria-current], .workspace-nav .destination[aria-pressed="true"] {
+  .panel-divider { border-top: 1px solid var(--border); margin: 8px 0; }
+  .destination[aria-haspopup] :global(svg:last-child) { margin-left: auto; color: var(--text-tertiary); }
+  .destination[aria-haspopup] .inbox-badge { margin-left: 0; }
+  .workspace-nav .destination[aria-current] {
     background: var(--accent-soft); color: var(--accent); font-weight: 650;
   }
   .ticket-header, .ticket-heading, .ticket-controls, .ticket-view {
@@ -2929,13 +2926,6 @@
     .ticket-controls { gap: 6px; }
     .ticket-controls > button { font-size: var(--text-base); padding-inline: 8px; }
   }
-  .tour-target {
-    outline: 3px dashed var(--accent);
-    box-shadow: 0 0 0 3px var(--surface);
-    outline-offset: 3px;
-  }
-  .tour-target:focus-visible { outline-offset: 5px; }
-
   .rule-list { max-width: 1280px; margin: 0 auto; padding: clamp(18px, 3vw, 44px) clamp(16px, 3vw, 36px); }
   .rule-toolbar, .rule-filters, .rule-line, .rule-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .rule-toolbar { justify-content: space-between; margin-bottom: 24px; }

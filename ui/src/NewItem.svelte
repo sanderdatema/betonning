@@ -107,7 +107,6 @@
   let assignee = $state(draft.assignee ?? "");
   let humanTestRequired = $state(draft.humanTestRequired ?? false);
   let assignShortcuts = $derived(handoffTargets({ assignee }, me, users, quickAssignmentSelection(me?.handle, $quickAssignmentPreferences)));
-  const selectedAssignee = $derived(users.find(user => user.handle === assignee));
   let dueDate = $state(draft.dueDate ?? "");
   let deferUntil = $state(draft.deferUntil ?? "");
   let selectedLabels = $state([...(draft.selectedLabels ?? initial.labels ?? [])]);
@@ -675,9 +674,6 @@
               {/each}
             </div>
           {/if}
-          <p class="hint assignment-choice" role="status">
-            {assignee ? $t(selectedAssignee?.is_virtual ? "ticket.selectedQueue" : "ticket.selectedAssignee", {handle:assignee}) : $t("assignee.none")}
-          </p>
         </div>
         <Collapsible.Root bind:open={moreOpen} class="more-options">
           <Collapsible.Trigger type="button" class="more-toggle">
@@ -867,7 +863,6 @@
   .new-item-foot { position: sticky; bottom: -24px; background: var(--surface); padding: 12px 0 24px; align-items: center; flex-wrap: wrap; z-index: 1; }
   .foot-explanation { flex: 1 1 100%; }
   .assignment-group { margin: 16px 0; }
-  .assignment-choice { margin-top: 8px; }
 
   .quick-assign {
     display: flex;

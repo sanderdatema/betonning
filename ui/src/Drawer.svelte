@@ -9,6 +9,7 @@
   import { latestTask } from "./lib/latestTask.js";
   import { tick, onDestroy } from "svelte";
   import { api } from "./api.js";
+  import WorkloadBadge from "./WorkloadBadge.svelte";
   import AutoTextarea from "./AutoTextarea.svelte";
   import Avatar from "./Avatar.svelte";
   import DiffView from "./DiffView.svelte";
@@ -2226,7 +2227,7 @@
             <div class="prop-row">
               <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "state"} onclick={() => toggleProp("state")}>
                 <span class="prop-label">{$t("drawer.status")}</span>
-                <span class="prop-val">{item.state}</span>
+                <span class="prop-val"><span class="col-dot" style:background={stateColor(states, item.state)}></span>{item.state}</span>
               </button>
               {#if expandedProp === "state"}
                 <SegmentedControl
@@ -2241,7 +2242,7 @@
             <div class="prop-row">
               <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "effort"} onclick={() => toggleProp("effort")}>
                 <span class="prop-label">{$t("detail.effort")}</span>
-                <span class="prop-val">{workloadOpts.find((option) => option.value === item.workload)?.label || "—"}</span>
+                <span class="prop-val"><WorkloadBadge workload={item.workload} size={14} />{workloadOpts.find((option) => option.value === item.workload)?.label || "—"}</span>
               </button>
               {#if expandedProp === "effort"}
                 <span class="rail-hint">{$t("detail.effortHint")}</span>
@@ -2258,7 +2259,7 @@
             <div class="prop-row">
               <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "assignee"} onclick={() => toggleProp("assignee")}>
                 <span class="prop-label">{$uiText("ui.assignedTo")}</span>
-                <span class="prop-val">{item.assignee ? `@${item.assignee}` : $uiText("detail.unassigned")}</span>
+                <span class="prop-val">{#if item.assignee}<Avatar handle={item.assignee} avatarUrl={avatarMap.get(item.assignee)} size={20} />{/if}{item.assignee ? `@${item.assignee}` : $uiText("detail.unassigned")}</span>
               </button>
               {#if expandedProp === "assignee"}
                 <AssigneeSelect
@@ -2395,7 +2396,7 @@
                  naar een tweede regel i.p.v. een eigen blok met kop te worden. -->
             <div class="prop-row work-class">
               <div class="prop-line static">
-                <span class="prop-label">{$t("detail.workClass")}</span>
+                <span class="prop-label" title={$t("detail.workClassHint")}>{$t("detail.workClass")}</span>
                 <div class="prop-val dchips">
                   {#each detailLabels.models as name (name)}
                     <Chip tone="label" hue={labelHueOf(name, projectKeyOfRef(item?.ref))} removable={!projectReadOnly} onremove={() => toggleLabel(name)}>{name}</Chip>
@@ -2404,16 +2405,13 @@
                   {/each}
                 </div>
               </div>
-              <p class="rail-hint">{$t("detail.workClassHint")}</p>
             </div>
 
             <div class="prop-row">
               <div class="prop-line static">
                 <span class="prop-label">{railProps.get("labels").label}</span>
                 <div class="prop-val dchips">
-                  {#if !detailLabels.plain.length}
-                    <span class="prop-empty">{railProps.get("labels").text}</span>
-                  {/if}
+
                   {#each detailLabels.plain as name (name)}
                     <Chip tone="label" hue={labelHueOf(name, projectKeyOfRef(item?.ref))} removable={!projectReadOnly} onremove={() => toggleLabel(name)}>{name}</Chip>
                   {/each}
@@ -2469,9 +2467,7 @@
                   {/if}
                 </span>
                 <div class="prop-val dchips">
-                  {#if railProps.get("subtasks").empty}
-                    <span class="prop-empty">{railProps.get("subtasks").text}</span>
-                  {/if}
+
                   {#if decomposeProposal == null}
                     <button
                       class="label-add"
@@ -2556,8 +2552,8 @@
               <div class="prop-line static">
                 <span class="prop-label">{railProps.get("relations").label}</span>
                 <div class="prop-val rel-groups">
-                  {#if railProps.get("relations").empty}
-                    <span class="prop-empty">{railProps.get("relations").text}</span>
+                  {#if !relAddOpen}
+                    <button class="label-add" disabled={projectReadOnly} type="button" title={$uiText("ui.addRelation")} aria-label={$uiText("ui.addRelation")} onclick={openRelAdd}><Plus size={14} /></button>
                   {/if}
                 </div>
               </div>
@@ -2581,15 +2577,7 @@
                   oncancel={() => (confirmRelation = null)}
                 />
               {/if}
-              <!-- BETON-414: de compacte knop is de ENIGE affordance, ook als
-                   er al relaties liggen. Voorheen gold `empty.relations &&
-                   !relAddOpen`, dus een ticket met vijf relaties kreeg
-                   permanent een select + tekstveld + knop die niemand vroeg. -->
-              {#if !relAddOpen}
-                <button disabled={projectReadOnly} class="add-affordance" type="button" onclick={openRelAdd}>
-                  <Plus size={14} /> {$uiText("ui.addRelation")}
-                </button>
-              {:else}
+              {#if relAddOpen}
               <div class="rel-add">
                 <Select disabled={projectReadOnly}
                   ariaLabel={$uiText("ui.relationType")}
@@ -4016,50 +4004,36 @@
     gap: var(--space-2);
     padding: 3px 0;
   }
-  .prop-row + .prop-row {
+  .prop-row.work-class, .prop-row:has(.follower-row) {
+    margin-top: 8px;
+    padding-top: 10px;
     border-top: 1px solid var(--border);
   }
   .prop-line {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    display: grid;
+    grid-template-columns: minmax(0, min(38%, 124px)) minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
     width: 100%;
-    text-align: left;
-    background: none;
-    border: none;
-    padding: 4px 6px;
-    margin-left: -6px;
+    padding: 3px 6px;
+    min-height: 32px;
+    border: 0;
     border-radius: var(--radius-sm);
-    cursor: pointer;
-    color: var(--text);
-    font-size: var(--text-sm);
-    min-height: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-  .prop-line.static {
-    cursor: default;
+  button.prop-line:hover, button.prop-line[aria-expanded="true"] { background: var(--surface-2); }
+  .prop-label, .prop-val { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .prop-label { color: var(--text-secondary); font-size: var(--text-base); font-weight: 500; }
+  .prop-val { color: var(--text); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+  .rail-actions .prop-val { font-weight: 600; }
+  button.prop-line:not(:disabled) .prop-val::after {
+    content: ""; width: 6px; height: 6px; margin: -3px 4px 0 3px;
+    border: solid var(--text-tertiary); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
   }
-  .prop-line:not(.static):hover {
-    background: var(--surface-2);
-  }
-  .prop-label {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    flex: none;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  .prop-val {
-    margin-left: auto;
-    min-width: 0;
-    text-align: right;
-    color: var(--text);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-  }
-  .prop-val.dchips {
-    justify-content: flex-end;
-  }
+  button.prop-line[aria-expanded="true"] .prop-val::after { transform: rotate(225deg); margin-top: 3px; }
   .prop-empty {
     color: var(--text-tertiary);
   }
@@ -4535,17 +4509,6 @@
     gap: 8px;
     margin-top: 10px;
     flex-wrap: wrap;
-  }
-  /* Compacte "+ toevoegen"-affordance voor lege secties (BETON-242): klikken
-     toont het invoerblok. BETON-418: omlijnd als gewone actie (rand, vlak en
-     tekstkleur uit de globale button-regel) — als kale --text-tertiary-tekst
-     (3,09/3,58) las hij als uitgeschakeld. Hier alleen de maat. */
-  .add-affordance {
-    gap: 5px;
-    margin-top: 2px;
-    padding: 4px 8px;
-    min-height: 0;
-    font-size: var(--text-sm);
   }
   .rel-box {
     position: relative;
