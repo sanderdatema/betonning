@@ -11,8 +11,9 @@
   import Chip from "./Chip.svelte";
   import ConfirmBar from "./ConfirmBar.svelte";
   import Select from "./Select.svelte";
+  import SettingsHeader from "./SettingsHeader.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import {
-    ArrowLeft,
     Plus,
     Trash2,
     Check,
@@ -43,6 +44,8 @@
   const STATE_GROUPS = ["backlog", "unstarted", "started", "completed", "cancelled"];
 
   let error = $state("");
+  let section = $state("overview");
+  let errors = $state({});
   let loading = $state(false);
   let triage = $state(triageEnabled);
   let triageBusy = $state(false);
@@ -100,21 +103,21 @@
     load();
   });
 
-  async function guard(fn) {
+  async function guard(group, fn) {
     if (readOnly) return;
-    error = "";
+    errors[group] = "";
     try {
       await fn();
       onchanged?.();
     } catch (e) {
-      error = e.message;
+      errors[group] = e.message;
     }
   }
 
   async function saveName() {
     const name = nameDraft.trim();
     if (!name || name === projectName) return;
-    await guard(async () => {
+    await guard("name", async () => {
       const p = await api.updateProject(projectKey, { name });
       projectName = p.name;
       nameDraft = p.name;
@@ -125,7 +128,7 @@
   // --- Omschrijving ---
   async function saveDescription() {
     if (descDraft === (projectDescription || "")) return;
-    await guard(async () => {
+    await guard("description", async () => {
       const p = await api.updateProject(projectKey, { description: descDraft });
       projectDescription = p.description;
       descSaved = true;
@@ -136,7 +139,7 @@
   async function toggleAutoLock() {
     if (!canSetAutoLock || autoLockBusy) return;
     autoLockBusy = true;
-    await guard(async () => {
+    await guard("autoLock", async () => {
       const p = await api.setAutoLock(projectKey, !autoLock);
       autoLock = p.auto_lock_enabled;
     });
@@ -147,7 +150,7 @@
   async function toggleTriage() {
     triageBusy = true;
     const next = !triage;
-    await guard(async () => {
+    await guard("triage", async () => {
       const p = await api.setTriage(projectKey, next);
       triage = p.triage_enabled;
     });
@@ -155,7 +158,7 @@
   }
   async function backfill() {
     backfillMsg = "";
-    await guard(async () => {
+    await guard("triage", async () => {
       const r = await api.backfillTriage(projectKey);
       backfillMsg = $t("projectSettings.triageQueued", {count: r.queued});
     });
@@ -165,7 +168,7 @@
   async function toggleTicketReuse() {
     wikiBusy = true;
     const next = !ticketReuse;
-    await guard(async () => {
+    await guard("wiki", async () => {
       const p = await api.setTicketReuse(projectKey, next);
       ticketReuse = p.wiki_compile_enabled;
     });
@@ -175,14 +178,14 @@
   // Type-niveau: 'assign' is de globale default → als niveau wissen (null) i.p.v.
   // een expliciete rij. none/respond zetten wel een rij.
   async function setType(type, level) {
-    await guard(async () => {
+    await guard("access", async () => {
       access = await api.setTypeAccess(projectKey, type, level === "assign" ? null : level);
     });
   }
   // Per-agent: 'inherit' (null) wist de override; anders expliciet niveau.
   async function setAgent(handle, value) {
     const level = value === "inherit" ? null : value;
-    await guard(async () => {
+    await guard("access", async () => {
       access = await api.setAgentAccess(projectKey, handle, level);
     });
   }
@@ -191,7 +194,7 @@
   async function addLabel() {
     const name = newLabel.name.trim();
     if (!name) return;
-    await guard(async () => {
+    await guard("labels", async () => {
       await api.createLabel(projectKey, { name });
       newLabel = { name: "" };
       labels = await api.labels(projectKey);
@@ -199,14 +202,14 @@
     });
   }
   async function setLabelColor(l, color) {
-    await guard(async () => {
+    await guard("labels", async () => {
       await api.updateProjectLabel(projectKey, l.name, { color });
       labels = await api.labels(projectKey);
       setLabelPalette(labels, projectKey);
     });
   }
   async function delLabel(name) {
-    await guard(async () => {
+    await guard("labels", async () => {
       await api.deleteProjectLabel(projectKey, name);
       labels = await api.labels(projectKey);
       setLabelPalette(labels, projectKey);
@@ -217,7 +220,7 @@
   async function addMilestone() {
     const name = newMilestone.name.trim();
     if (!name) return;
-    await guard(async () => {
+    await guard("milestones", async () => {
       await api.createMilestone(projectKey, {
         name,
         due_date: newMilestone.due_date || null,
@@ -227,7 +230,7 @@
     });
   }
   async function toggleMilestone(m) {
-    await guard(async () => {
+    await guard("milestones", async () => {
       await api.updateMilestone(projectKey, m.name, {
         status: m.status === "completed" ? "open" : "completed",
       });
@@ -235,14 +238,14 @@
     });
   }
   async function setMilestoneDueDate(m, dueDate) {
-    await guard(async () => {
+    await guard("milestones", async () => {
       await api.updateMilestone(projectKey, m.name, { due_date: dueDate || null });
       milestones = await api.milestones(projectKey);
     });
   }
   let confirmDeleteMilestone = $state(null);
   async function delMilestone(name) {
-    await guard(async () => {
+    await guard("milestones", async () => {
       await api.deleteMilestone(projectKey, name);
       milestones = await api.milestones(projectKey);
     });
@@ -253,7 +256,7 @@
   async function addState() {
     const name = newState.name.trim();
     if (!name) return;
-    await guard(async () => {
+    await guard("columns", async () => {
       await api.createState(projectKey, {
         name,
         group: newState.group,
@@ -269,7 +272,7 @@
     });
   }
   async function setStateWorkBlock(s, blocksWork) {
-    await guard(async () => {
+    await guard("columns", async () => {
       await api.updateState(projectKey, s.name, { blocks_work: blocksWork });
       states = await api.states(projectKey);
     });
@@ -286,16 +289,19 @@
   }
   async function saveStateName(s) {
     const name = stateNameDraft.trim();
-    editingStateName = null;
-    if (!name || name === s.name) return;
-    await guard(async () => {
+    if (!name || name === s.name) {
+      editingStateName = null;
+      return;
+    }
+    await guard("columns", async () => {
       await api.updateState(projectKey, s.name, { name });
+      editingStateName = null;
       states = await api.states(projectKey);
     });
   }
 
   async function setStateColor(s, color) {
-    await guard(async () => {
+    await guard("columns", async () => {
       await api.updateState(projectKey, s.name, { color });
       states = await api.states(projectKey);
     });
@@ -308,7 +314,7 @@
     if (other < 0 || other >= states.length) return;
     const a = states[index];
     const b = states[other];
-    await guard(async () => {
+    await guard("columns", async () => {
       await api.updateState(projectKey, a.name, { sort_order: b.sort_order });
       await api.updateState(projectKey, b.name, { sort_order: a.sort_order });
       states = await api.states(projectKey);
@@ -325,31 +331,45 @@
     deleteStateTarget = "";
   }
   async function delState(state) {
-    if (deletingState) return;
-    deletingState = true; error = "";
+    if (readOnly || deletingState) return;
+    deletingState = true; errors.columns = "";
     try {
       await api.deleteState(projectKey, state.name, deleteStateTarget || undefined, state.item_count ?? 0);
       states = await api.states(projectKey);
       confirmDeleteState = null;
       await onchanged?.();
     } catch (e) {
-      error = e.message;
+      errors.columns = e.message;
       states = await api.states(projectKey).catch(() => states);
     } finally { deletingState = false; }
   }
 </script>
 
 <div class="ps">
-  <header class="ps-top">
-    <button class="icon-btn" title={$t("common.back")} onclick={() => onback?.()}><ArrowLeft size={18} /></button>
-    <h3 class="ps-title"><strong>{projectKey}</strong> — {$t("projectSettings.title")}</h3>
-  </header>
+  <SettingsHeader title={$t("projectSettings.title")} scope={projectKey} {onback}>
+    <nav aria-label={$t("settings.sections")}>
+      <SegmentedControl
+        itemAria="pressed"
+        value={section}
+        onchange={(value) => section = value}
+        options={[
+          { value: "overview", label: $t("settings.projectOverview") },
+          { value: "access", label: $t("settings.projectAccess") },
+          { value: "workflow", label: $t("settings.projectWorkflow") },
+          { value: "labels", label: $t("settings.projectLabels") },
+        ]}
+      />
+    </nav>
+  </SettingsHeader>
   <ErrorNote message={error} onRetry={load} />
 
-  {#if readOnly}<p class="project-readonly-note" role="status">{$t("api.project_archived_readonly")}</p>{/if}
+  {#if readOnly}<p class="project-readonly-note" role="status"><strong>{$t("settings.readOnly")}</strong> {$t("api.project_archived_readonly")}</p>{/if}
   <fieldset disabled={readOnly} class="settings-fields">
+  <div hidden={section !== "overview"}>
   <section class="ps-sec">
     <div class="ps-head"><Info size={14} /> {$t("projectSettings.name")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.onSave")}</p>{/if}
+    <ErrorNote message={errors.name} />
     <form class="desc-edit name-edit" onsubmit={(e) => { e.preventDefault(); saveName(); }}>
       <label for="project-name" class="ps-note">{$t("projectSettings.nameLabel")}</label>
       <input id="project-name" bind:value={nameDraft} oninput={() => { nameSaved = false; }} required maxlength="200" />
@@ -365,6 +385,8 @@
   <!-- Omschrijving -->
   <section class="ps-sec">
     <div class="ps-head"><Info size={14} /> {$t("ticket.description")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.projectDescriptionTiming")}</p>{/if}
+    <ErrorNote message={errors.description} />
     <span class="ps-note">
       {$t("projectSettings.descriptionHint")}
     </span>
@@ -387,6 +409,8 @@
 
   <section class="ps-sec">
     <div class="ps-head"><Info size={15} /> {$t("projectSettings.autoLock")}</div>
+    <p class="ps-timing">{$t(!readOnly && canSetAutoLock ? "settings.immediate" : "settings.readOnly")}</p>
+    <ErrorNote message={errors.autoLock} />
     <div class="ps-row ps-triage">
       <span class="ps-note">{$t("projectSettings.autoLockNote")}</span>
       <button
@@ -404,6 +428,8 @@
   <!-- Triage -->
   <section class="ps-sec">
     <div class="ps-head"><Sparkles size={15} /> {$t("projectSettings.triage")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.triage} />
     <div class="ps-row ps-triage">
       <span class="ps-note">
         {$t("projectSettings.triageNote")}
@@ -433,6 +459,8 @@
   <!-- Lokale kenniscontext -->
   <section class="ps-sec">
     <div class="ps-head"><BookOpen size={15} /> {$t("projectSettings.wiki")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.wiki} />
     <div class="ps-row ps-triage">
       <span class="ps-note">
         {$t("projectSettings.wikiNote")}
@@ -451,9 +479,13 @@
     </div>
   </section>
 
+  </div>
+
   <!-- Agent-toegang (BETON-123) -->
-  <section class="ps-sec">
+  <section class="ps-sec" hidden={section !== "access"}>
     <div class="ps-head"><Users size={15} /> {$t("projectSettings.access")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.access} />
     <span class="ps-note">
       {$t("projectSettings.accessNote")}
     </span>
@@ -471,6 +503,7 @@
                 <button
                   class="seg-btn"
                   class:on={(access.type_defaults[agentType] ?? "assign") === lvl}
+                  aria-pressed={(access.type_defaults[agentType] ?? "assign") === lvl}
                   onclick={() => setType(agentType, lvl)}
                 >{ACCESS_LABEL[lvl]}</button>
               {/each}
@@ -487,7 +520,10 @@
               @{a.handle}
               <span class="ac-type">{a.agent_type ? agentTypeLabel(a.agent_type, $locale) : "—"}</span>
             </span>
-            <span class="ac-eff">{$t("projectSettings.effective", {level: ACCESS_LABEL[a.effective]})}</span>
+            <span class="ac-eff">
+              {#if !a.override}<span class="ac-inherited">{$t("settings.inherited")}</span>{/if}
+              {$t("projectSettings.effective", {level: ACCESS_LABEL[a.effective]})}
+            </span>
             <Select
               class="ac-select"
               ariaLabel={$t("projectSettings.accessFor", {name: "@" + a.handle})}
@@ -507,8 +543,10 @@
   </section>
 
   <!-- Labels -->
-  <section class="ps-sec">
-    <div class="ps-head">Labels</div>
+  <section class="ps-sec" hidden={section !== "labels"}>
+    <div class="ps-head">{$t("settings.projectLabels")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.labels} />
     {#if loading}
       <Skeleton preset="lines" count={2} />
     {:else}
@@ -543,8 +581,11 @@
   </section>
 
   <!-- Milestones -->
+  <div hidden={section !== "workflow"}>
   <section class="ps-sec">
-    <div class="ps-head"><Flag size={14} /> Milestones</div>
+    <div class="ps-head"><Flag size={14} /> {$t("settings.projectMilestones")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.milestones} />
     {#if loading}
       <Skeleton preset="lines" count={2} />
     {:else}
@@ -605,6 +646,8 @@
   <!-- States / kolommen -->
   <section class="ps-sec">
     <div class="ps-head">{$t("projectSettings.columns")}</div>
+    {#if !readOnly}<p class="ps-timing">{$t("settings.immediate")}</p>{/if}
+    <ErrorNote message={errors.columns} />
     {#if loading}<Skeleton preset="lines" count={3} />{/if}
     {#each states as s, i (s.name)}
       <div class="ps-row ps-item st-row">
@@ -698,6 +741,7 @@
       <button class="primary sm st-add-btn" onclick={addState}><Plus size={14} /> {$t("common.add")}</button>
     </div>
   </section>
+  </div>
   </fieldset>
 </div>
 
@@ -706,17 +750,9 @@
   .state-delete-confirm { padding:12px;background:var(--danger-soft);border-radius:var(--radius-sm);margin-bottom:12px; }
   .state-delete-confirm p { margin:0 0 10px; }
   .state-delete-confirm .hint { color:var(--text-secondary);font-size:var(--text-sm); }
-  .ps-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .ps-title {
-    font-size: var(--text-lg);
-    font-weight: 600;
-    margin: 0;
-  }
+  [hidden] { display: none; }
+  .ps-timing { margin: 0 0 8px; color: var(--text-secondary); font-size: var(--text-sm); }
+  .ac-inherited { display: block; font-weight: 600; }
   .ps-sec {
     padding: 14px 0;
     border-top: 1px solid var(--border);

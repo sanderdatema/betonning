@@ -29,6 +29,9 @@
   let entries = $derived((mode === "pages" ? pages : proposals).filter(
     (entry) => entry.title.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
   ));
+  let scopeName = $derived(scope === "global" ? $t("wiki.global") : projectName || project);
+  let hasEntries = $derived((mode === "pages" ? pages : proposals).length > 0);
+  let showReader = $derived(editing || creating || (mode === "pages" ? current : proposal) || entries.length);
   let dirty = $derived((editing || creating) && (creating ? !!(title || body) : title !== base?.title || body !== base?.body_md));
   let seq = 0;
   function guard(action) { if (dirty || busy) { if (dirty && !busy) pendingLeave = action; return false; } action(); return true; }
@@ -82,15 +85,18 @@
     });
   }
   function switchScope(value) {
+    if (scope === value) return;
     change(() => {
+      seq++;
       scope = value;
-      onroute({ scope, page: null });
+      loading = true;
       pages = [];
       proposals = [];
       selected = null;
       filter = "";
       mobileReading = false;
       fullDiff = false;
+      onroute({ scope, page: null });
     });
   }
   function changeExcerpts(segments) {
@@ -173,9 +179,13 @@
   <header class="workspace-header">
     <h1 id="knowledge-title">{$t("knowledge.title")}</h1>
     {#if project}
-      <SegmentedControl itemAria="pressed" variant="soft" ariaLabel={$t("wiki.scope")} value={scope}
-        options={[{value:"global", label:$t("wiki.global")},{value:"project", label:projectName || project}]}
-        onchange={switchScope} />
+      <div class="scope-picker">
+        <SegmentedControl itemAria="pressed" variant="soft" ariaLabel={$t("wiki.scope")} value={scope}
+          options={[{value:"global", label:$t("wiki.global")},{value:"project", label:projectName || project}]}
+          onchange={switchScope} />
+      </div>
+    {:else}
+      <span class="scope-name">{scopeName}</span>
     {/if}
   </header>
 
@@ -224,26 +234,30 @@
               <ChevronRight class="entry-chevron" size={15} aria-hidden="true" />
             </button>
           {:else}
-            <p class="list-message">{$t(filter.trim() ? "knowledge.noMatches" : mode === "pages" ? "knowledge.empty" : "wiki.noProposals")}</p>
+            <p class="list-message" role="status">{$t(hasEntries ? "knowledge.noMatches" : mode === "pages" ? "knowledge.empty" : "wiki.noProposals")}</p>
           {/each}
         {/if}
       </nav>
     </aside>
 
+    {#if showReader}
     <article class="reader" aria-label={$t("knowledge.title")}>
       {#if mobileReading}
         <button type="button" class="back" onclick={showList}><ArrowLeft size={17} aria-hidden="true" />{$t("knowledge.backToList")}</button>
       {/if}
       {#if editing || creating}
         <div class="document-header">
-          <h2 tabindex="-1" bind:this={readerHeading}>{$t(creating ? "knowledge.new" : "wiki.edit")}</h2>
+          <div class="title-block">
+            <h2 tabindex="-1" bind:this={readerHeading}>{$t(creating ? "knowledge.new" : "wiki.edit")}</h2>
+            <p class="byline">{$t("knowledge.inScope", { scope: scopeName })}</p>
+          </div>
           <div class="actions">
             <button class="primary" disabled={busy || readOnly} onclick={save}>{$t("common.save")}</button>
             <button disabled={busy} onclick={() => change(() => { if (!current) mobileReading = false; })}>{$t("common.cancel")}</button>
           </div>
         </div>
         <div class="editor">
-          <label class="editor-title">{$t("wiki.title")}<input class="full" bind:value={title} disabled={busy || readOnly} /></label>
+          <label class="editor-title">{$t("wiki.title")}<input bind:value={title} disabled={busy || readOnly} /></label>
           <div class="field-label">{$t("wiki.content")}</div>
           <MarkdownEditor value={body} rows={14} ariaLabel={$t("wiki.content")} oninput={(event) => body = event.currentTarget.value} />
         </div>
@@ -272,7 +286,7 @@
         <div class="document-header">
           <div class="title-block">
             <h2 tabindex="-1" bind:this={readerHeading}>{proposal.title}</h2>
-            <p class="byline">{$t("wiki.by")} @{proposal.author}</p>
+            <p class="byline">{$t("knowledge.inScope", { scope: scopeName })} · {$t("wiki.by")} @{proposal.author}</p>
           </div>
           {#if !readOnly}
             <div class="actions">
@@ -305,14 +319,18 @@
           <div class="md prose">{@html renderKnowledgeMarkdown(proposal.body_md, proposal.title)}</div>
         {/if}
       {:else}
-        <p class="empty-reader">{$t(mode === "pages" ? "knowledge.selectItem" : proposals.length ? "knowledge.selectProposal" : "wiki.noProposals")}</p>
+        <p class="empty-reader">{$t(mode === "pages" ? "knowledge.selectItem" : "knowledge.selectProposal")}</p>
       {/if}
     </article>
+    {/if}
   </div>
 </section>
 <style>
   .knowledge { max-width: 1360px; margin-inline: auto; padding: clamp(16px, 3vw, 40px); }
-  .workspace-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .workspace-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .scope-picker { min-width: 0; max-width: 100%; }
+  .scope-picker :global(button) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .scope-name { color: var(--text-secondary); }
   h1 { margin: 0; font-size: 1.65rem; line-height: 1.2; font-weight: 680; letter-spacing: -.025em; }
   .layout { display: grid; grid-template-columns: minmax(245px, 300px) minmax(0, 1fr); align-items: start; gap: 20px; }
   .library, .reader { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
@@ -345,7 +363,6 @@
   .document-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 23px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
   .title-block, .document-header > h2 { flex: 1 1 290px; min-width: 0; }
   h2 { margin: 0; max-width: 32ch; color: var(--text); font-size: clamp(1.45rem, 2.45vw, 2.1rem); line-height: 1.18; letter-spacing: -.024em; font-weight: 680; overflow-wrap: anywhere; }
-  h2:focus { outline: none; }
   h3 { margin: 0 0 12px; font-size: 1rem; font-weight: 650; }
   .byline { margin: 8px 0 0; font-size: .875rem; overflow-wrap: anywhere; }
   .edit, .back { display: inline-flex; gap: 7px; align-items: center; }
@@ -357,7 +374,7 @@
   .prose :global(pre code) { font-size: .85em; }
   .prose :global(.knowledge-reference) { display: inline; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: .15em; white-space: normal; }
   .editor-title, .field-label { display: block; margin-bottom: 10px; }
-  .editor-title input { display: block; margin-block: 6px 16px; }
+  .editor-title input { display: block; width: 100%; margin-block: 6px 16px; }
   .empty-reader { margin: 0; }
   .diff-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .diff-heading h3 { margin: 0; }

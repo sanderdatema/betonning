@@ -2,6 +2,7 @@
 export const wikiMessages = {
   "en": {
     "knowledge.title": "Knowledge",
+    "knowledge.inScope": "Scope: {scope}",
     "knowledge.sections": "Knowledge sections",
     "knowledge.items": "Knowledge items",
     "knowledge.new": "New knowledge item",
@@ -49,6 +50,7 @@ export const wikiMessages = {
   },
   "nl": {
     "knowledge.title": "Kennis",
+    "knowledge.inScope": "Bereik: {scope}",
     "knowledge.sections": "Kennisonderdelen",
     "knowledge.items": "Kennisitems",
     "knowledge.new": "Nieuw kennisitem",
@@ -75,7 +77,7 @@ export const wikiMessages = {
     "wiki.keepEditing": "Verder bewerken",
     "wiki.editConflict": "Deze pagina is intussen gewijzigd.",
     "wiki.proposalSaved": "Je voorstel is opgeslagen voor menselijke beoordeling.",
-    "wiki.scope": "Scope",
+    "wiki.scope": "Bereik",
     "wiki.global": "Globaal",
     "wiki.title": "Titel",
     "wiki.edit": "Bewerken",

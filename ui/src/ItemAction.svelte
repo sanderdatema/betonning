@@ -1,12 +1,12 @@
 <script>
   import { t } from './lib/i18n.js';
   import { itemAction } from './lib/itemAction.js';
-  let { item, virtualHandles = new Set(), detail = false } = $props();
+  let { item, virtualHandles = new Set(), detail = false, summary } = $props();
   const action = $derived(itemAction(item, {virtualHandles}));
 </script>
 {#if action}
-  <div class="item-action" class:detail>
-    <strong>{$t(action.key, action.params)}</strong>
+  <div class="item-action" class:detail={detail || summary}>
+    {#if summary}{@render summary(action)}{:else}<strong>{$t(action.key, action.params)}</strong>{/if}
     {#if detail}
       {#if action.reason}<p>{action.reason}</p>{/if}
       {#if action.responsible}<p>{$t('execution.responsible')}: {action.responsible}</p>{/if}

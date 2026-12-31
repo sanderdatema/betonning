@@ -162,28 +162,38 @@
 
 <div class="activity-view">
   <header class="activity-head">
-    <h2><History size={18} /> {$t("activity.title")} — {projectName}</h2>
-    <div class="activity-filters">
+    <div class="activity-title">
+      <p>{projectName}</p>
+      <h2><History size={18} /> {$t("settings.activityName")}</h2>
+    </div>
+    <button class="icon-btn" title={$t("activity.refresh")} aria-label={$t("activity.refresh")} onclick={load} disabled={loading}>
+      <RefreshCw size={15} />
+    </button>
+  </header>
+
+  <div class="activity-filters">
+    <div class="activity-filter">
+      <span>{$t("settings.activityActor")}</span>
       <Select
-        ariaLabel="Actor"
+        ariaLabel={$t("settings.activityActor")}
         value={filters.actor}
         options={[
           { value: "", label: $t("activity.everyone") },
           ...users.map((u) => ({ value: u.handle, label: `@${u.handle}` })),
         ]}
-        onchange={(v) => setActor(v)}
+        onchange={setActor}
       />
+    </div>
+    <div class="activity-filter">
+      <span>{$t("settings.activityType")}</span>
       <Select
-        ariaLabel="Type"
+        ariaLabel={$t("settings.activityType")}
         value={filters.type}
         options={TYPE_OPTIONS}
-        onchange={(v) => setType(v)}
+        onchange={setType}
       />
-      <button class="icon-btn" title={$t("activity.refresh")} onclick={load} disabled={loading}>
-        <RefreshCw size={15} />
-      </button>
     </div>
-  </header>
+  </div>
 
   {#if error}
     <p class="activity-error" role="alert">{error}</p>
@@ -191,9 +201,10 @@
 
   {#if loading && !events.length}
     <Skeleton preset="rows" count={6} />
-  {:else if !events.length}
+  {:else if !grouped.length && !hasMore}
     <EmptyState icon={History} title={$t("activity.none")} />
   {:else}
+    <p class="activity-order">{$t("settings.newestFirst")}</p>
     <div class="activity-days">
       {#each grouped as g (g.day)}
         <section class="activity-day">
@@ -209,9 +220,9 @@
                   <span class="activity-detail">
                     <span class="activity-actor">@{e.actor ?? $t("activity.system")}</span>
                     {describeEvent(e, $locale)}{#if e.count > 1}<span class="activity-count"> ({e.count}×)</span>{/if}
-                    <span class="activity-time" title={absoluteTime(e.created_at, $locale)}>
+                    <time class="activity-time" datetime={e.created_at} title={absoluteTime(e.created_at, $locale)}>
                       · {formatTimestamp(e.created_at, Date.now(), $locale)}
-                    </span>
+                    </time>
                   </span>
                   {#if e.comment_preview}<span class="activity-preview">{e.comment_preview}</span>{/if}
                 </button>
@@ -246,6 +257,8 @@
     gap: var(--space-3);
     flex-wrap: wrap;
   }
+  .activity-title { min-width: 0; overflow-wrap: anywhere; }
+  .activity-title p, .activity-order { color: var(--text-secondary); font-size: var(--text-sm); margin: 0; }
   .activity-head h2 {
     display: flex;
     align-items: center;
@@ -257,9 +270,11 @@
     display: flex;
     flex-wrap: wrap;
     max-width: 100%;
-    align-items: center;
-    gap: var(--space-2);
+    align-items: end;
+    gap: var(--space-3);
   }
+  .activity-filter { display: grid; gap: var(--space-1); min-width: 0; }
+  .activity-filter > span { color: var(--text-secondary); font-size: var(--text-sm); font-weight: 600; }
   .activity-filters :global(.select-trigger) {
     font-size: 0.85rem;
   }

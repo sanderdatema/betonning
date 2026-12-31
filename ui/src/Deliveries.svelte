@@ -4,19 +4,20 @@
   // Toont per delivery status/kanaal/doel-user/event-type/pogingen/tijd; filtert
   // op status en laat mislukte/geannuleerde leveringen opnieuw inplannen.
   import { api } from "./api.js";
-  import { formatTimestamp } from "./lib/board.js";
+  import { absoluteTime, formatTimestamp } from "./lib/board.js";
   import {
     DELIVERY_STATUSES,
     statusLabel,
     statusTone,
     canReplay,
   } from "./lib/deliveries.js";
+  import SettingsHeader from "./SettingsHeader.svelte";
   import Avatar from "./Avatar.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import ErrorNote from "./ErrorNote.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
-  import { ArrowLeft, RotateCcw, RefreshCw, Webhook } from "@lucide/svelte";
+  import { CircleAlert, RotateCcw, RefreshCw, Webhook } from "@lucide/svelte";
 
   let { avatarMap = new Map(), onback } = $props();
 
@@ -69,26 +70,27 @@
 </script>
 
 <div class="dl">
-  <header class="dl-top">
-    <button class="icon-btn" title={$t("common.back")} onclick={() => onback?.()}><ArrowLeft size={18} /></button>
-    <h3 class="dl-title"><Webhook size={18} /> {$t("nav.deliveries")}</h3>
-    <button class="icon-btn sm" title={$t("common.refresh")} aria-label={$t("common.refresh")} onclick={load} disabled={busy}>
-      <RefreshCw size={16} />
-    </button>
-  </header>
-
-  <div class="dl-filters">
-    <SegmentedControl
-      variant="pill"
-      ariaLabel={$t("deliveries.filter")}
-      value={filter}
-      onchange={setFilter}
-      options={[
-        { value: "", label: $t("deliveries.all") },
-        ...DELIVERY_STATUSES.map((s) => ({ value: s, label: statusLabel(s, $locale) })),
-      ]}
-    />
-  </div>
+  <SettingsHeader title={$t("nav.deliveries")} scope={$t("settings.administration")} icon={Webhook} {onback}>
+    {#snippet actions()}
+      <button class="icon-btn sm" title={$t("common.refresh")} aria-label={$t("common.refresh")} onclick={load} disabled={busy}>
+        <RefreshCw size={16} />
+      </button>
+    {/snippet}
+    <div class="dl-filters">
+      <span class="dl-filter-label">{$t("settings.deliveryStatus")}</span>
+      <SegmentedControl
+        variant="pill"
+        itemAria="pressed"
+        ariaLabel={$t("deliveries.filter")}
+        value={filter}
+        onchange={setFilter}
+        options={[
+          { value: "", label: $t("deliveries.all") },
+          ...DELIVERY_STATUSES.map((s) => ({ value: s, label: statusLabel(s, $locale) })),
+        ]}
+      />
+    </div>
+  </SettingsHeader>
 
   <ErrorNote message={error} onRetry={load} />
 
@@ -100,10 +102,14 @@
       title={filter ? $t("deliveries.noStatus", {status: statusLabel(filter, $locale)}) : $t("deliveries.none")}
     />
   {:else}
+    <p class="dl-order">{$t("settings.newestFirst")}</p>
     <ul class="dl-list">
       {#each rows as d (d.id)}
         <li class="dl-item">
-          <span class="dl-status tone-{statusTone(d.status)}">{statusLabel(d.status, $locale)}</span>
+          <span class="dl-status tone-{statusTone(d.status)}">
+            {#if d.status === "failed"}<CircleAlert size={14} />{/if}
+            {statusLabel(d.status, $locale)}
+          </span>
           <div class="dl-main">
             <div class="dl-line1">
               <span class="dl-event">{d.event_type || "—"}</span>
@@ -117,9 +123,11 @@
                 </span>
               {/if}
               <span class="dl-meta">{$t(d.attempts === 1 ? "deliveries.attemptOne" : "deliveries.attemptMany", {count: d.attempts})}</span>
-              <span class="dl-meta">{formatTimestamp(d.created_at, Date.now(), $locale)}</span>
+              <time class="dl-meta" datetime={d.created_at} title={absoluteTime(d.created_at, $locale)}>{formatTimestamp(d.created_at, Date.now(), $locale)}</time>
             </div>
-            {#if d.last_error}<div class="dl-err" title={d.last_error}>{d.last_error}</div>{/if}
+            {#if d.last_error}
+              <div class="dl-err"><strong>{$t("settings.deliveryError")}</strong> · {d.last_error}</div>
+            {/if}
           </div>
           {#if canReplay(d.status)}
             <button class="sm dl-replay" onclick={() => replay(d.id)} disabled={replaying === d.id}>
@@ -138,24 +146,10 @@
 </div>
 
 <style>
-  .dl-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-  .dl-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-lg);
-    font-weight: 600;
-    margin: 0;
-    flex: 1;
-  }
-  .dl-filters {
-    margin-bottom: 12px;
-  }
+  .dl-filters { display: grid; gap: var(--space-2); }
+  .dl-filter-label, .dl-order { font-size: var(--text-sm); color: var(--text-secondary); }
+  .dl-filter-label { font-weight: 600; }
+  .dl-order { margin: 0 0 var(--space-2); }
   .dl-list {
     list-style: none;
     margin: 0;
@@ -181,6 +175,7 @@
   .dl-event {
     font-weight: 600;
     font-size: var(--text-md);
+    overflow-wrap: anywhere;
   }
   .dl-channel {
     font-size: var(--text-xs);
@@ -211,12 +206,13 @@
     margin-top: 4px;
     font-size: var(--text-sm);
     color: var(--danger);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   /* Statusbadge — kleur via bestaande tokens per toon. */
   .dl-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     flex: 0 0 auto;
     font-size: var(--text-xs);
     font-weight: 600;
@@ -245,6 +241,11 @@
     align-items: center;
     gap: 5px;
     white-space: nowrap;
+  }
+  @media (max-width: 520px) {
+    .dl-item { flex-wrap: wrap; }
+    .dl-main { flex: 1 1 65%; }
+    .dl-replay { margin-inline-start: auto; }
   }
   .dl-more {
     display: flex;

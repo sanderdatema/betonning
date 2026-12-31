@@ -3,7 +3,8 @@
   import { t } from './lib/i18n.js';
   import { api } from './api.js';
   import ErrorNote from './ErrorNote.svelte';
-  import { ArrowLeft } from '@lucide/svelte';
+  import SettingsHeader from './SettingsHeader.svelte';
+  import SegmentedControl from './SegmentedControl.svelte';
   import ConfigurationTransfer from './ConfigurationTransfer.svelte';
   import ConfirmBar from './ConfirmBar.svelte';
   import { installationDraft, installationUpdate, managed, providerStatus, canTestProvider, PROVIDERS } from './lib/installationSettings.js';
@@ -15,7 +16,9 @@
   let clearKeys = $state({ llm: false, embedding: false });
   let busy = $state(false);
   let loading = $state(untrack(() => !data));
-  let error = $state('');
+  let loadError = $state('');
+  let saveError = $state('');
+  let section = $state('settings');
   let saved = $state(false);
   let confirmReload = $state(false);
   let tests = $state({});
@@ -31,25 +34,25 @@
     tests = {};
   }
   async function load() {
-    loading = true; error = ''; saved = false; confirmReload = false;
+    loading = true; loadError = ''; saveError = ''; saved = false; confirmReload = false;
     try { accept(await api.installationSettings()); }
-    catch (e) { error = e?.message || $t('installation.loadFailed'); }
+    catch (e) { loadError = e?.message || $t('installation.loadFailed'); }
     finally { loading = false; }
   }
   onMount(() => { if (!initialData) load(); });
 
   async function save() {
     if (!dirty || busy) return;
-    busy = true; error = ''; saved = false;
+    busy = true; saveError = ''; saved = false;
     try {
       const result = await api.saveInstallationSettings(installationUpdate(data, draft, keys, clearKeys));
       accept(result); saved = true;
-    } catch (e) { error = e?.message || $t('installation.saveFailed'); }
-    finally { keys = { llm: '', embedding: '' }; busy = false; }
+    } catch (e) { saveError = e?.message || $t('installation.saveFailed'); }
+    finally { busy = false; }
   }
   async function test(name) {
     if (dirty || busy || testing) return;
-    testing = name; error = '';
+    testing = name;
     try {
       const result = await api.testInstallationProvider(name);
       tests = { ...tests, [name]: result.ok ? 'testOk' : 'testFailed' };
@@ -61,24 +64,34 @@
 </script>
 
 <section class="installation-settings">
-  <header>
-    {#if onback}<button class="icon-btn" aria-label={$t('installation.back')} title={$t('installation.back')} onclick={onback}><ArrowLeft size={18} /></button>{/if}
-    <h3>{$t('installation.title')}</h3>
-  </header>
-  <p class="muted">{$t('installation.intro')}</p>
-  <ErrorNote message={error} onRetry={!data ? load : undefined} />
+  <SettingsHeader title={$t('installation.title')} scope={$t('settings.administration')} {onback}>
+    {#if data && draft}
+      <nav aria-label={$t('settings.sections')}>
+        <SegmentedControl itemAria="pressed" value={section} onchange={(value) => section = value}
+          options={[
+            { value: 'settings', label: $t('settings.installationConfiguration') },
+            { value: 'transfer', label: $t('configuration.title') },
+          ]} />
+      </nav>
+    {/if}
+  </SettingsHeader>
+  <ErrorNote message={loadError} onRetry={!data ? load : undefined} />
   {#if loading}<p role="status">{$t('installation.loading')}</p>{/if}
   {#if data && draft}
-    <form onsubmit={(e) => { e.preventDefault(); save(); }}>
+    <form hidden={section !== 'settings'} onsubmit={(e) => { e.preventDefault(); save(); }}>
+      <div class="form-intro">
+        <p class="muted">{$t('installation.intro')}</p>
+        <p class="muted">{$t('settings.onSave')}</p>
+      </div>
       <fieldset disabled={blocked}>
         <legend>{$t('installation.general')}</legend>
         <label>{$t('installation.publicUrl')}
-          {#if managed(data, 'public_url')}<span class="managed">{$t('installation.managed')}</span>
+          {#if managed(data, 'public_url')}<span class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</span>
           {:else}<input type="url" required bind:value={draft.public_url} placeholder="https://tickets.example.org" />{/if}
         </label>
         {#each ['language', 'ai_language'] as field}
           <label>{$t(field === 'language' ? 'installation.language' : 'installation.aiLanguage')}
-            {#if managed(data, field)}<span class="managed">{$t('installation.managed')}</span>
+            {#if managed(data, field)}<span class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</span>
             {:else}<select bind:value={draft[field]}><option value="en">English</option><option value="nl">Nederlands</option></select>{/if}
           </label>
         {/each}
@@ -89,15 +102,16 @@
           <legend>{$t(`installation.${name}`)}</legend>
           <p class="provider-status" class:failed={!dirty && tests[name] === 'testFailed'} role="status">{$t(`installation.${providerStatus(status, !dirty ? tests[name] : null)}`)}</p>
           <label class="check-row"><input type="checkbox" disabled={managed(data, 'enabled', name)} checked={managed(data, 'enabled', name) ? !!status?.enabled : draft[name].enabled} onchange={(e) => draft[name].enabled = e.currentTarget.checked} />{$t('installation.enabled')}</label>
+          {#if managed(data, 'enabled', name)}<p class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</p>{/if}
           {#each ['base_url', 'model', 'timeout'] as field}
             <label>{$t(field === 'base_url' ? 'installation.endpoint' : `installation.${field}`)}
-              {#if managed(data, field, name)}<span class="managed">{$t('installation.managed')}</span>
+              {#if managed(data, field, name)}<span class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</span>
               {:else if field === 'timeout'}<input type="number" min="1" max="120" step="1" bind:value={draft[name].timeout} required />
               {:else}<input type={field === 'base_url' ? 'url' : 'text'} bind:value={draft[name][field]} maxlength={field === 'base_url' ? 2048 : 100} />{/if}
             </label>
           {/each}
           {#if managed(data, 'api_key', name)}
-            <p class="managed">{$t('installation.managed')}</p>
+            <p class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</p>
           {:else}
             <p class="muted">{$t(data.settings[name].has_api_key ? 'installation.keyPresent' : 'installation.keyAbsent')}</p>
             <label>{$t('installation.key')}
@@ -116,26 +130,30 @@
         <legend>{$t('installation.background')}</legend>
         {#each ['triage_enabled', 'wiki_compile_enabled'] as field}
           <label class="check-row"><input type="checkbox" disabled={managed(data, field)} checked={managed(data, field) ? !!data.runtime?.[field] : draft[field]} onchange={(e) => draft[field] = e.currentTarget.checked} />{$t(field === 'triage_enabled' ? 'installation.triage' : 'installation.wiki')}</label>
-          {#if managed(data, field)}<p class="managed">{$t('installation.managed')}</p>{/if}
+          {#if managed(data, field)}<p class="managed"><strong>{$t('settings.readOnly')}</strong> · {$t('installation.managed')}</p>{/if}
         {/each}
         <p class="muted">{$t('installation.optIn')}</p>
       </fieldset>
+      <ErrorNote message={saveError} />
       <div class="actions">
         <button type="submit" class="primary" disabled={!dirty || blocked}>{$t(busy ? 'installation.saving' : 'installation.save')}</button>
         <button type="button" disabled={blocked} onclick={() => dirty ? confirmReload = true : load()}>{$t('installation.reload')}</button>
         <span role="status">{#if dirty}{$t('installation.unsaved')}{:else if saved}{$t('installation.saved')}{/if}</span>
       </div>
     </form>
-    <ConfigurationTransfer {dirty} disabled={blocked} onbusychange={(value) => transferBusy = value} onapplied={imported} />
+    <div hidden={section !== 'transfer'}>
+      <ConfigurationTransfer {dirty} disabled={blocked} onbusychange={(value) => transferBusy = value} onapplied={imported} />
+    </div>
     {#if confirmReload}<ConfirmBar message={$t('installation.discard')} confirmLabel={$t('installation.discardYes')} onconfirm={load} oncancel={() => confirmReload = false} />{/if}
   {/if}
 </section>
 
 <style>
   .installation-settings { display: flex; flex-direction: column; gap: var(--space-4); padding: 0; }
-  header, .actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-  h3, p { margin: 0; }
-  h3 { font-size: var(--text-lg); font-weight: 600; }
+  [hidden] { display: none; }
+  .actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  p { margin: 0; }
+  .form-intro { display: grid; gap: var(--space-2); }
   form { display: flex; flex-direction: column; gap: var(--space-6); }
   fieldset { display: flex; flex-direction: column; gap: var(--space-3); border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 14px 0; min-width: 0; }
   legend { font-weight: 600; font-size: var(--text-sm); color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; padding: 0; }

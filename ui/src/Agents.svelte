@@ -7,6 +7,8 @@
   import AutoTextarea from "./AutoTextarea.svelte";
   import Avatar from "./Avatar.svelte";
   import SectionHead from "./SectionHead.svelte";
+  import SettingsHeader from "./SettingsHeader.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import ErrorNote from "./ErrorNote.svelte";
   import Skeleton from "./Skeleton.svelte";
   import EmptyState from "./EmptyState.svelte";
@@ -15,7 +17,6 @@
   import { webhookDot } from "./lib/inbox.js";
   import { formatTimestamp, absoluteTime } from "./lib/board.js";
   import {
-    ArrowLeft,
     Plus,
     Trash2,
     Check,
@@ -37,6 +38,7 @@
   const visibleUsers = $derived([...users].filter(u => u.active || showInactive)
     .sort((a,b) => Number(!!b.active) - Number(!!a.active) || (a.display_name || a.handle).localeCompare(b.display_name || b.handle)));
   let error = $state("");
+  let formErrors = $state({ create: "", edit: "" });
   let loading = $state(false);
   let users = $state([]);
   let health = $state({}); // handle → webhook-health (BETON-457)
@@ -89,20 +91,23 @@
   });
 
   let guarding = false; // Cmd+Enter twee keer snel mag niet dubbel versturen (BETON-462)
-  async function guard(fn) {
+  async function guard(fn, form) {
     if (guarding) return;
     guarding = true;
-    error = "";
+    if (form) formErrors[form] = "";
+    else error = "";
     try {
       await fn();
     } catch (e) {
-      error = e.message;
+      if (form) formErrors[form] = e.message;
+      else error = e.message;
     } finally {
       guarding = false;
     }
   }
 
   async function startEdit(u) {
+    formErrors.edit = "";
     editing = u.handle;
     draft = {
       display_name: u.display_name,
@@ -123,7 +128,7 @@
         // Alleen toepassen als het formulier nog steeds deze user bewerkt
         // (niet ondertussen gesloten of naar een andere user gewisseld).
         if (editing === u.handle) draft.webhook_url = detail.webhook_url || "";
-      });
+      }, "edit");
     }
   }
 
@@ -144,7 +149,7 @@
       await api.updateUser(handle, body);
       editing = null;
       await load();
-    });
+    }, "edit");
   }
 
   async function removeWebhook(handle) {
@@ -154,7 +159,7 @@
       draft.webhook_url = "";
       draft.webhook_secret = "";
       await load();
-    });
+    }, "edit");
   }
 
   async function deactivate(handle) {
@@ -202,7 +207,7 @@
       };
       creating = false;
       await load();
-    });
+    }, "create");
   }
 
   async function rotateKey(handle) {
@@ -246,15 +251,25 @@
 </script>
 
 <div class="ag">
-  <header class="ag-top">
-    <button class="icon-btn" title={$t("common.back")} onclick={() => onback?.()}><ArrowLeft size={18} /></button>
-    <h3 class="ag-title"><Bot size={18} /> {$t("agents.title")}</h3>
-    {#if !creating}
-      <button class="primary sm ag-newbtn" onclick={() => { creating = true; createdKey = ""; keyEvent = "created"; }}>
-        <Plus size={14} /> {$t("common.new")}
-      </button>
-    {/if}
-  </header>
+  <SettingsHeader title={$t("agents.title")} scope={$t("settings.administration")} icon={Bot} {onback}>
+    <nav aria-label={$t("settings.sections")}>
+      <SegmentedControl
+        itemAria="pressed"
+        value={creating ? "create" : "directory"}
+        onchange={(value) => {
+          creating = value === "create";
+          if (creating) {
+            createdKey = "";
+            keyEvent = "created";
+          }
+        }}
+        options={[
+          { value: "directory", label: $t("settings.agentDirectory") },
+          { value: "create", label: $t("agents.new") },
+        ]}
+      />
+    </nav>
+  </SettingsHeader>
   <ErrorNote message={error} onRetry={load} />
 
   <!-- Ruwe key één keer tonen na create -->
@@ -321,18 +336,19 @@
           </div>
         </div>
       {/if}
+      <ErrorNote message={formErrors.create} />
       <div class="form-actions">
         <button class="primary sm" onclick={createUser}
                 disabled={!newUser.handle.trim() || !newUser.display_name.trim()}>
           <Plus size={14} /> {$t("common.create")}
         </button>
-        <button class="ghost sm" onclick={() => (creating = false)}>{$t("common.cancel")}</button>
+        <button class="ghost sm" onclick={() => { creating = false; formErrors.create = ""; }}>{$t("common.cancel")}</button>
       </div>
     </section>
   {/if}
 
   <!-- Lijst -->
-  <section class="ag-sec">
+  <section class="ag-sec" hidden={creating}>
     {#if loading}
       <Skeleton preset="card" count={3} />
     {:else if !users.length}
@@ -385,6 +401,8 @@
               </div>
             {/if}
             {#if u.kind === "agent"}<CredentialPolicy handle={u.handle} />{/if}
+            <p class="ag-timing">{$t("settings.onSave")}</p>
+            <ErrorNote message={formErrors.edit} />
             <div class="form-actions">
               <button class="primary sm" onclick={() => saveEdit(u.handle)}><Check size={14} /> {$t("common.save")}</button>
               <button class="ghost sm" onclick={() => (editing = null)}>{$t("common.cancel")}</button>
@@ -413,6 +431,7 @@
                       ? $t("agents.unreachable", {count: h.failed_count}) + (h.last_delivered_at ? ", " + $t("agents.lastSuccess", {time: absoluteTime(h.last_delivered_at, $locale)}) : ", " + $t("agents.neverSuccess"))
                       : h.last_delivered_at ? $t("agents.lastSuccess", {time: formatTimestamp(h.last_delivered_at, Date.now(), $locale)}) : $t("agents.noTraffic")}
                   ></span>
+                  {#if h.unreachable}<span class="ag-last">{$t("agents.unreachable", {count: h.failed_count})}</span>{/if}
                   {#if h.last_delivered_at}<span class="ag-last">{$t("agents.lastDelivery", {time: formatTimestamp(h.last_delivered_at, Date.now(), $locale)})}</span>{/if}
                 {/if}
               {/if}
@@ -497,28 +516,8 @@
   .ag-webhook-details { margin-top: 6px; }
   .inactive-toggle { margin-top: 12px; }
   @media (max-width: 640px) { .ag-item { flex-wrap: wrap; } .ag-actions[open] { flex-basis: 100%; } }
-  .ag-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .ag-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-lg);
-    font-weight: 600;
-    margin: 0;
-    flex: 1;
-  }
-  .ag-newbtn {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-  }
+  [hidden] { display: none; }
+  .ag-timing { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
   .ag-sec {
     padding: 12px 0;
     border-top: 1px solid var(--border);

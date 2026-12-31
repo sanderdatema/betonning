@@ -10,14 +10,14 @@ const section = (text, start, end) => text.slice(text.indexOf(start), text.index
 
 function entry(initial) {
   const context = {
-    initial, projectKey: "TEST", title: "Example", description: "Rule text", stateName: "", workload: "",
+    initial, $state: (v) => v, untrack: (fn) => fn(), draft: {}, clearDraft: vi.fn(), projectKey: "TEST", title: "Example", description: "Rule text", stateName: "", workload: "",
     assignee: "", humanTestRequired: false, dueDate: "", deferUntil: "", selectedLabels: [],
     milestone: "", parentRef: "", pendingImages: [], pendingRelations: [], reviewBy: "", scopeKind: "project",
     createdPending: null, busy: false, error: "", me: { kind: "human" },
     stripPlaceholders: (text) => text, oncreated: vi.fn(), onerror: vi.fn(),
     api: { createItem: vi.fn(async () => ({ ref: "TEST-1" })), createGuardrail: vi.fn(async () => ({ ref: "TEST-2" })) },
   };
-  const kind = section(form, "  const itemType =", "  let scopeKind");
+  const kind = section(form, "  const isGuardrail =", "  let scopeKind");
   const submit = section(form, "  async function submit(e)", "  const descPicker");
   runInNewContext(`${kind}\n${submit}`, context);
   return context;
@@ -25,11 +25,15 @@ function entry(initial) {
 
 describe("new ticket and guardrail entry points", () => {
   it("routes the ordinary form to task creation and preserves legacy rule origins", async () => {
-    expect(form).not.toContain('bind:value={itemType}');
+    expect(form).not.toContain('value: "guardrail"');
     const task = entry({});
     await task.submit({ preventDefault() {} });
     expect(task.api.createItem).toHaveBeenCalledOnce();
     expect(task.api.createGuardrail).not.toHaveBeenCalled();
+    expect(task.clearDraft).toHaveBeenCalledOnce();
+    const plan = entry({ itemType: "plan" });
+    await plan.submit({ preventDefault() {} });
+    expect(plan.api.createItem).toHaveBeenCalledWith("TEST", expect.objectContaining({ item_type: "plan" }));
     for (const initial of [{ guardrail: true }, { originRef: "TEST-9" }]) {
       const rule = entry(initial);
       await rule.submit({ preventDefault() {} });

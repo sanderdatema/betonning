@@ -2,10 +2,15 @@
 export function itemAction(item, {virtualHandles = new Set()} = {}) {
   if (!item || item.archived_at || item.locked || item.locked_at) return null;
   const signals = item.work_signals || {};
+  if (item.human_test_pending) return {
+    key: 'ticket.humanTestWaiting', params: {}, responsible: item.human_test_by,
+  };
   if (signals.closed) return null;
   if (signals.question_for_viewer) return {key:'action.yourAnswer', params:{}};
   if (item.has_open_question) return {key:'action.answer', params:{}};
-  if (signals.blocked_by?.length) return {key:'action.blockedBy', params:{refs:signals.blocked_by.join(', ')}};
+  if (signals.blocked_by?.length) return {
+    key: 'action.blockedBy', params: {refs: signals.blocked_by.join(', ')}, blockers: signals.blocked_by,
+  };
   const execution = item.execution || signals.execution;
   if (execution && ['blocked', 'stopping'].includes(execution.status)) return {
     key: execution.status === 'stopping' ? 'action.stopping' : 'action.blocked', params:{},

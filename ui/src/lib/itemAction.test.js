@@ -11,6 +11,11 @@ describe('factual next action',()=>{
     expect(itemAction({last_delivery_at:'now'})).toBeNull();
     expect(itemAction({work_signals:{execution:{status:'running'}}}).key).toBe('action.running');
   });
+  it('shows a pending human test even when the ticket status is completed',()=>{
+    expect(itemAction({
+      human_test_pending: true, human_test_by: 'person', work_signals: {closed: true},
+    })).toMatchObject({key: 'ticket.humanTestWaiting', responsible: 'person'});
+  });
   it('preserves blocker owner/condition and recognizes only known virtual queues',()=>{
     const execution={status:'blocked',reason:'Missing capability',responsible:'person',resume_condition:'Configure access'};
     expect(itemAction({execution})).toMatchObject({key:'action.blocked',reason:execution.reason,responsible:'person',condition:'Configure access'});

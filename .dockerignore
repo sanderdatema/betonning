@@ -306,6 +306,7 @@
 !ui/src/SectionHead.svelte
 !ui/src/SegmentedControl.svelte
 !ui/src/Select.svelte
+!ui/src/SettingsHeader.svelte
 !ui/src/Setup.svelte
 !ui/src/Skeleton.svelte
 !ui/src/TriageChat.svelte

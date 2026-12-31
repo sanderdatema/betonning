@@ -14,6 +14,7 @@ describe("knowledge navigation and review", () => {
     expect(app).toContain('activeView === "knowledge"');
     expect(inbox).toContain('onknowledge(scope.project)');
     expect(translate(language, "knowledge.title")).toBe(language === "en" ? "Knowledge" : "Kennis");
+    expect(translate(language, "knowledge.inScope", { scope: "Atlas" })).toBe(language === "en" ? "Scope: Atlas" : "Bereik: Atlas");
     expect(translate(language, "wiki.review")).toBe(language === "en" ? "Knowledge proposals" : "Kennisvoorstellen");
     expect(app).toContain('confirmed !== true && activeView === "knowledge"');
   });
@@ -27,6 +28,34 @@ describe("knowledge navigation and review", () => {
     expect(ctx.proposals).toHaveLength(0);
     expect(ctx.error).toContain("Forbidden");
     expect(ctx.loading).toBe(false);
+  });
+
+  it("discards the old scope and ignores its pending reload when titles and slugs match", async () => {
+    const projectPage = {slug: "notes", title: "Notes", body_md: "Project notes"};
+    const globalPage = {slug: "notes", title: "Notes", body_md: "Global notes"};
+    let finishProjectLoad;
+    const projectLoad = new Promise((resolve) => { finishProjectLoad = resolve; });
+    const onroute = vi.fn();
+    const ctx = {scope: "project", scopeKey: "atlas", selected: projectPage.slug, creating: false,
+      mode: "pages", seq: 0, loading: false, error: "", pages: [projectPage], proposals: [],
+      filter: "notes", mobileReading: true, fullDiff: true, change: (action) => action(), onroute,
+      api: {wikiList: (key) => key ? projectLoad : Promise.resolve([globalPage]), wikiProposals: async () => []}};
+    runInNewContext(section(knowledge, '  async function load()', '\n  $effect(() => { void scopeKey;'), ctx);
+    runInNewContext(section(knowledge, '  function switchScope(', '\n  function changeExcerpts('), ctx);
+
+    const oldRequest = ctx.load();
+    ctx.switchScope("global");
+    expect(ctx.pages).toHaveLength(0);
+    expect(ctx.selected).toBeNull();
+    expect(ctx.mobileReading).toBe(false);
+    expect(onroute).toHaveBeenCalledWith({scope: "global", page: null});
+
+    ctx.scopeKey = null;
+    await ctx.load();
+    finishProjectLoad([projectPage]);
+    await oldRequest;
+    expect(ctx.pages).toEqual([globalPage]);
+    expect(ctx.selected).toBe(globalPage.slug);
   });
 
   it("saves the selected item with its expected revision", async () => {
