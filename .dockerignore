@@ -171,6 +171,7 @@
 !src/betonning/migrations/088_coordination_only.sql
 !src/betonning/migrations/089_plan_tickets.sql
 !src/betonning/migrations/090_onboarding_tour.sql
+!src/betonning/migrations/091_evaluation_followups_and_evidence.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -305,6 +306,7 @@
 !ui/src/SectionHead.svelte
 !ui/src/SegmentedControl.svelte
 !ui/src/Select.svelte
+!ui/src/SettingsHeader.svelte
 !ui/src/Setup.svelte
 !ui/src/Skeleton.svelte
 !ui/src/TriageChat.svelte

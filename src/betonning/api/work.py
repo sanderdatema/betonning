@@ -56,7 +56,7 @@ def _reviewed_context(conn, ref, user, expected_revision):
     snapshot = work_context.snapshot(conn, item, user)
     if snapshot["revision"] != expected_revision:
         raise HTTPException(409, outbound("work.context_changed"))
-    return item, snapshot["context"]
+    return item, snapshot
 
 
 def _destination(conn, project_id, requested, group, preferred) -> str:
@@ -87,13 +87,16 @@ def start_work(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     with db.transaction(conn):
-        item, reviewed = _reviewed_context(conn, ref, user, body.expected_revision)
+        item, snapshot = _reviewed_context(conn, ref, user, body.expected_revision)
+        reviewed = snapshot["context"]
         if reviewed["stop_conditions"]:
             raise HTTPException(409, detail={"stop_conditions": reviewed["stop_conditions"]})
         state = _destination(conn, item["project_id"], body.state, "started", "in-progress")
         updated = apply_item_update(conn, ref, ItemUpdate(state=state), user, within_transaction=True)
+        saved = work_context.snapshot(conn, items.get_required(conn, item["id"]), user)
         return {**_confirmation(conn, item["id"], updated), "owner": updated["assignee"] or user["handle"],
-                "next_step": outbound("work.start_next")}
+                "next_step": outbound("work.start_next"),
+                "work_context": work_context.changes(saved, snapshot["revision"])}
 
 
 @router.post("/items/{ref}/pause-work")
@@ -102,7 +105,8 @@ def pause_work(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     with db.transaction(conn):
-        item, reviewed = _reviewed_context(conn, ref, user, body.expected_revision)
+        item, snapshot = _reviewed_context(conn, ref, user, body.expected_revision)
+        reviewed = snapshot["context"]
         current_state = reviewed["item"]["state"]
         current = states.get_by_name(conn, item["project_id"], current_state) if current_state else None
         run = execution.latest(conn, item["id"])

@@ -119,18 +119,22 @@
     // gesorteerd), niet een ruwe items-array.
     siblings = [],
     targetCommentId = null,
+    targetFindings = false,
     // BETON-361: "e" op een gefocuste kaart opent de drawer én start meteen de
     // omschrijving-edit. `autoEdit` is een one-shot signaal (geen state) — de
     // aanroeper wist zijn eigen vlag via onautoedited zodra deze drawer hem
     // heeft opgepakt, spiegelt targetCommentId/onscrolledtocomment hierboven.
     autoEdit = false,
     onscrolledtocomment,
+    onscrolledtofindings,
     onduplicate,
     onnew,
     onautoedited,
     onclose,
     onchanged,
     onopen,
+    onmatchingtask = onopen,
+    returnRule = null,
   } = $props();
 
   let item = $state(null);
@@ -1411,6 +1415,37 @@
     document.getElementById(`cmt-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
+  function focusSection(id) {
+    const section = document.getElementById(id);
+    if (!section) return false;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+    return true;
+  }
+
+  async function goToQuestion(id) {
+    pinnedCommentId = id;
+    await tick();
+    focusSection(`cmt-${id}`);
+  }
+
+  function questionMentions(comment) {
+    return [...new Set(Array.from((comment.body_md || "").matchAll(/(?<![\w-])@([A-Za-z0-9][\w-]*)/g), (match) => match[1]))];
+  }
+
+  const nextQuestion = $derived.by(() => {
+    const open = (item?.comments || []).filter((c) => c.kind === "question" && !c.answered_at && !c.withdrawn_at);
+    const viewer = me?.handle;
+    if (item?.work_signals?.question_for_viewer && viewer && viewer !== item.assignee && viewer !== item.created_by) {
+      const directed = open.findLast((c) => questionMentions(c).includes(viewer));
+      if (directed) return directed;
+    }
+    return open.at(-1);
+  });
+  const mentionedRespondents = $derived(nextQuestion
+    ? questionMentions(nextQuestion).filter((handle) => users.some((user) => user.kind === "human" && user.handle === handle))
+    : []);
+
   function startEditComment(c) {
     if (projectReadOnly) return;
     confirmDeleteId = null;
@@ -1581,6 +1616,17 @@
   // BETON-458: de reactiebalk is in rust één regel; hij groeit bij focus of
   // zodra er een concept of een afbeelding staat — een concept verdwijnt nooit.
   let composerFocused = $state(false);
+  let commentEditor = $state();
+  async function addFindingFeedback(finding) {
+    if (projectReadOnly || item?.archived_at || editingCommentId != null) return;
+    commentPicker.close();
+    const context = $uiText("detail.findingFeedback", { ref: finding.ref });
+    if (!commentText.includes(context)) {
+      commentText = [commentText.trimEnd(), context].filter(Boolean).join("\n\n") + "\n\n";
+    }
+    await tick();
+    commentEditor?.focusDraft();
+  }
   function onComposerFocusOut(e) {
     if (!e.currentTarget.contains(e.relatedTarget)) composerFocused = false;
   }
@@ -1616,14 +1662,14 @@
   // (onopgeslagen reactie), zie navTo/forceClose hieronder.
   let pendingNav = $state(null);
 
-  function navTo(targetRef) {
+  function navTo(targetRef, navigate = onopen) {
     if (!targetRef) return;
     if (hasUnsavedComment) {
-      pendingNav = targetRef;
+      pendingNav = () => navigate?.(targetRef);
       confirmClose = true;
       return;
     }
-    onopen?.(targetRef);
+    navigate?.(targetRef);
   }
 
   // Header-X / expliciete sluitknop: met onopgeslagen concept eerst waarschuwen,
@@ -1645,7 +1691,7 @@
     if (pendingNav) {
       const target = pendingNav;
       pendingNav = null;
-      onopen?.(target);
+      target();
       return;
     }
     onclose?.();
@@ -1842,9 +1888,10 @@
   {onInteractOutside}
 >
   {#if item}
+    {@const backLabel = returnRule ? $t("rules.backToRule", { ref: returnRule }) : $t("drawer.back")}
     <div class="dw" onkeydown={onDrawerKeydown} role="presentation">
       <header class="dw-head">
-        <button class="icon-btn dw-back" onclick={tryClose} aria-label={$t("drawer.back")} title={$t("drawer.back")}>
+        <button class="icon-btn dw-back" onclick={tryClose} aria-label={backLabel} title={backLabel}>
           <ArrowLeft size={19} />
         </button>
         {#if nav.total > 1}
@@ -1886,6 +1933,9 @@
         {#if item.item_type !== "guardrail"}<Chip tone="neutral" title={$t("drawer.status")}>
           <span class="col-dot" style:background={stateColor(states, item.state)}></span>
           {item.state}
+        </Chip>
+        <Chip tone="neutral" title={$uiText("ui.assignedTo")}>
+          {item.assignee ? `@${item.assignee}` : $uiText("detail.unassigned")}
         </Chip>{/if}
         {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
         {#if item.archived_at}<span class="arch-badge">{$t("drawer.archived")}</span>{/if}
@@ -1943,7 +1993,7 @@
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
-          <button class="icon-btn dw-close" title={$t("drawer.close")} onclick={tryClose}>
+          <button class="icon-btn dw-close" title={returnRule ? backLabel : $t("drawer.close")} onclick={tryClose}>
             <X size={19} />
           </button>
         </div>
@@ -2085,17 +2135,36 @@
             {#if projectReadOnly || item.item_type === "guardrail"}
               <h2 class="dw-title">{item.title}</h2>
             {:else}
-              <h2
-                class="dw-title editable"
-                role="button"
-                tabindex="0"
-                title={$uiText("ui.clickEdit")}
-                onclick={startTitle}
-                onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); startTitle(); } }}
-              >{item.title}</h2>
+              <h2 class="dw-title"><button type="button" class="edit-title" title={$uiText("ui.clickEdit")} onclick={startTitle}>{item.title}</button></h2>
             {/if}
           {/if}
-          {#if item.item_type !== "guardrail"}<ItemAction {item} virtualHandles={new Set(users.filter(u => u.is_virtual).map(u => u.handle))} />{/if}
+          {#if item.item_type !== "guardrail"}
+            <ItemAction {item} virtualHandles={new Set(users.filter(u => u.is_virtual).map(u => u.handle))}>
+              {#snippet summary(action)}
+                <div class="next-action">
+                  {#if (action.key === "action.yourAnswer" || action.key === "action.answer") && nextQuestion}
+                    <button class="link action-link" onclick={() => goToQuestion(nextQuestion.id)}>{$t(action.key)}</button>
+                    {#if action.key === "action.answer" && mentionedRespondents.length}
+                      <span>{$t("detail.nextActionBy", { owner: mentionedRespondents.map((handle) => `@${handle}`).join(", ") })}</span>
+                    {/if}
+                  {:else if action.blockers}
+                    {@const blockers = (item.relations_detail?.blocked_by || []).filter((relation) => action.blockers.includes(relation.ref))}
+                    <strong>{$t(blockers.length ? "detail.blockedByTickets" : "detail.blockedByTicket")}</strong>
+                    {#each blockers as blocker (blocker.ref)}
+                      <button class="link action-link" title={blocker.title} onclick={() => navTo(blocker.ref)}>{blocker.ref}</button>
+                    {/each}
+                  {:else if action.key === "ticket.humanTestWaiting"}
+                    <button class="link action-link" onclick={() => focusSection("drawer-human-test")}>{$t(action.key)}</button>
+                  {:else if item.execution && ["action.blocked", "action.stopping", "action.pending", "action.claimed", "action.running"].includes(action.key)}
+                    <button class="link action-link" onclick={() => focusSection("drawer-execution")}>{$t(action.key)}</button>
+                  {:else}
+                    <strong>{$t(action.key, action.params)}</strong>
+                  {/if}
+                  {#if action.responsible}<span>{$t("detail.nextActionBy", { owner: action.responsible })}</span>{/if}
+                </div>
+              {/snippet}
+            </ItemAction>
+          {/if}
         </div>
 
         {#if item.item_type !== "guardrail"}<aside class="dw-rail">
@@ -2103,94 +2172,114 @@
                Sticky op ≥1024px (zie CSS) zodat ze bereikbaar blijven op een
                venster waarop de rail langer is dan het beeld. -->
           <div class="rail-actions">
-            {#if me?.kind === "human" || item.human_test_by}
-              <div class="rail-seg">
-                <label><input type="checkbox" checked={!!item.human_test_by} disabled={projectReadOnly || busy || me?.kind !== "human"} onchange={(e) => patch({ human_test_by: e.currentTarget.checked ? me.handle : null })} /> {$t("ticket.humanTest")}</label>
-                {#if item.human_test_pending}<span role="status">{$t("ticket.humanTestWaiting")}</span>{/if}
-              </div>
-            {/if}
-            {#if me?.kind === "human" && item.human_test_by === me.handle}
-              {#key item.ref}
-                <BlindAssessment
-                  itemRef={item.ref}
-                  pending={item.human_test_pending}
-                  readOnly={projectReadOnly || !!item.archived_at}
-                  {states}
-                  {busy}
-                  onapprove={(state) => patch({ state })}
-                />
-              {/key}
-            {/if}
-            {#if me?.kind === "human" && item.human_test_by === me.handle && item.assignee === me.handle
-              && item.human_test_pending && item.human_test_handoff_id && !projectReadOnly && !item.archived_at}
-              {#if testRejection?.handoffId === item.human_test_handoff_id}
-                <form class="rail-seg" onsubmit={rejectHumanTest}>
-                  <label>
-                    {$t("ticket.humanTestFeedback")}
-                    <textarea bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy}></textarea>
-                  </label>
-                  {#if testRejection.error}<p role="alert">{testRejection.error}</p>{/if}
-                  <div class="btn-row">
-                    <button class="sm" type="button" disabled={busy} onclick={() => { testRejection = null; }}>
-                      {$t("drawer.cancel")}
-                    </button>
-                    <button class="sm primary" type="submit" disabled={busy || !testRejection.feedback.trim()}>
+            {#if me?.kind === "human" || item.human_test_by || item.human_test_pending}
+              <div class="rail-seg drawer-destination" id="drawer-human-test" tabindex="-1">
+                {#if me?.kind === "human" || item.human_test_by}
+                  <div class="rail-seg">
+                    <label><input type="checkbox" checked={!!item.human_test_by} disabled={projectReadOnly || busy || me?.kind !== "human"} onchange={(e) => patch({ human_test_by: e.currentTarget.checked ? me.handle : null })} /> {$t("ticket.humanTest")}</label>
+                    {#if item.human_test_pending}<span role="status">{$t("ticket.humanTestWaiting")}</span>{/if}
+                  </div>
+                {/if}
+                {#if item.human_test_pending && !item.human_test_by && me?.kind !== "human"}
+                  <span role="status">{$t("ticket.humanTestWaiting")}</span>
+                {/if}
+                {#if me?.kind === "human" && item.human_test_by === me.handle}
+                  {#key item.ref}
+                    <BlindAssessment
+                      itemRef={item.ref}
+                      pending={item.human_test_pending}
+                      readOnly={projectReadOnly || !!item.archived_at}
+                      {states}
+                      {busy}
+                      onapprove={(state) => patch({ state })}
+                    />
+                  {/key}
+                {/if}
+                {#if me?.kind === "human" && item.human_test_by === me.handle && item.assignee === me.handle
+                  && item.human_test_pending && item.human_test_handoff_id && !projectReadOnly && !item.archived_at}
+                  {#if testRejection?.handoffId === item.human_test_handoff_id}
+                    <form class="rail-seg" onsubmit={rejectHumanTest}>
+                      <label>
+                        {$t("ticket.humanTestFeedback")}
+                        <textarea bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy}></textarea>
+                      </label>
+                      {#if testRejection.error}<p role="alert">{testRejection.error}</p>{/if}
+                      <div class="btn-row">
+                        <button class="sm" type="button" disabled={busy} onclick={() => { testRejection = null; }}>
+                          {$t("drawer.cancel")}
+                        </button>
+                        <button class="sm primary" type="submit" disabled={busy || !testRejection.feedback.trim()}>
+                          {$t("ticket.humanTestReject")}
+                        </button>
+                      </div>
+                    </form>
+                  {:else}
+                    <button class="sm" disabled={busy} onclick={() => {
+                      testRejection = { handoffId: item.human_test_handoff_id, feedback: "", error: "" };
+                    }}>
                       {$t("ticket.humanTestReject")}
                     </button>
-                  </div>
-                </form>
-              {:else}
-                <button class="sm" disabled={busy} onclick={() => {
-                  testRejection = { handoffId: item.human_test_handoff_id, feedback: "", error: "" };
-                }}>
-                  {$t("ticket.humanTestReject")}
-                </button>
-              {/if}
+                  {/if}
+                {/if}
+              </div>
             {/if}
-            <div class="rail-seg">
-              <span class="rail-head">{$t("drawer.status")}</span>
-              <SegmentedControl
-                ariaLabel={$t("drawer.status")}
-                options={stateOpts}
-                value={item.state}
-                disabled={projectReadOnly || (busy)}
-                onchange={(v) => patch({ state: v })}
-              />
+            <div class="prop-row">
+              <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "state"} onclick={() => toggleProp("state")}>
+                <span class="prop-label">{$t("drawer.status")}</span>
+                <span class="prop-val">{item.state}</span>
+              </button>
+              {#if expandedProp === "state"}
+                <SegmentedControl
+                  ariaLabel={$t("drawer.status")}
+                  options={stateOpts}
+                  value={item.state}
+                  disabled={projectReadOnly || (busy)}
+                  onchange={(v) => patch({ state: v })}
+                />
+              {/if}
             </div>
-            <div class="rail-seg">
-              <span class="rail-head">{$t("detail.effort")}</span>
-              <span class="rail-hint">{$t("detail.effortHint")}</span>
-              <SegmentedControl
-                ariaLabel={$t("detail.effort")}
-                options={workloadOpts}
-                value={item.workload}
-                disabled={projectReadOnly || (busy)}
-                onchange={(v) => patch({ workload: v })}
-              />
+            <div class="prop-row">
+              <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "effort"} onclick={() => toggleProp("effort")}>
+                <span class="prop-label">{$t("detail.effort")}</span>
+                <span class="prop-val">{workloadOpts.find((option) => option.value === item.workload)?.label || "—"}</span>
+              </button>
+              {#if expandedProp === "effort"}
+                <span class="rail-hint">{$t("detail.effortHint")}</span>
+                <SegmentedControl
+                  ariaLabel={$t("detail.effort")}
+                  options={workloadOpts}
+                  value={item.workload}
+                  disabled={projectReadOnly || (busy)}
+                  onchange={(v) => patch({ workload: v })}
+                />
+              {/if}
             </div>
 
-            <!-- BETON-243: toewijzen in één klik — de select staat altijd open
-                 i.p.v. eerst een samenvattings-chip die je moet uitklappen. -->
-            <div class="rail-seg">
-              <span class="rail-head">{$uiText("ui.assigned")}</span>
-              <AssigneeSelect
-                class="rail-select"
-                ariaLabel={$uiText("ui.assignedTo")}
-                value={item.assignee ?? ""}
-                {users}
-                {me}
-                disabled={projectReadOnly || (busy)}
-                onchange={(v) => patch({ assignee: v })}
-              />
+            <div class="prop-row">
+              <button type="button" class="prop-line" disabled={projectReadOnly} aria-expanded={expandedProp === "assignee"} onclick={() => toggleProp("assignee")}>
+                <span class="prop-label">{$uiText("ui.assignedTo")}</span>
+                <span class="prop-val">{item.assignee ? `@${item.assignee}` : $uiText("detail.unassigned")}</span>
+              </button>
+              {#if expandedProp === "assignee"}
+                <AssigneeSelect
+                  class="rail-select"
+                  ariaLabel={$uiText("ui.assignedTo")}
+                  value={item.assignee ?? ""}
+                  {users}
+                  {me}
+                  disabled={projectReadOnly || (busy)}
+                  onchange={(v) => patch({ assignee: v })}
+                />
+                {#if quickHandoffs.length}
+                  <div class="quick-handoffs" aria-label={$uiText("detail.handoff")}>
+                    {#each quickHandoffs as target (target.handle)}
+                      <button type="button" disabled={projectReadOnly || (busy)} onclick={() => patch({ assignee: target.handle })}>{target.label}</button>
+                    {/each}
+                  </div>
+                {/if}
+              {/if}
               {#if triageNote}
                 <p class="triage-pending" role="status">{triageNote}</p>
-              {/if}
-              {#if quickHandoffs.length}
-                <div class="quick-handoffs" aria-label={$uiText("detail.handoff")}>
-                  {#each quickHandoffs as target (target.handle)}
-                    <button type="button" disabled={projectReadOnly || (busy)} onclick={() => patch({ assignee: target.handle })}>{target.label}</button>
-                  {/each}
-                </div>
               {/if}
             </div>
           </div>
@@ -2559,34 +2648,21 @@
         </aside>{/if}
 
         <div class="dw-main">
-          <WorkCompletion value={item.completion} humanTestPending={item.human_test_pending}
-            {knownHandles} {projectKeys} />
-          {#if item.item_type === "task"}
-            {#key item.ref}
-              <EvaluationFindings ref={item.ref} {me} readOnly={projectReadOnly || !!item.archived_at} {liveTick} {onopen} />
-            {/key}
-          {/if}
-          {#if item.execution}
-            <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
-              onchanged={async () => { await load(); onchanged?.(); }} />
-          {/if}
-          {#if item.feedback}
-            <section class="dw-section feedback-summary" aria-label={$uiText("detail.feedback")}>
-              <strong>{$uiText("detail.feedback")}</strong>
-              <span>{$uiText("detail.feedbackReports")}: {item.feedback.reports}</span>
-              <span>{$uiText("detail.feedbackAgents")}: {item.feedback.agents}</span>
-              <span>{$uiText("detail.feedbackProjects")}: {item.feedback.projects}</span>
-              {#if item.feedback.source_refs?.length}
-                <span>
-                  {$uiText("detail.feedbackSources")}
-                  {#each item.feedback.source_refs as ref (ref)}
-                    <button class="ref-link" onclick={() => onopen?.(ref)}>{ref}</button>
-                  {/each}
-                </span>
+          {#if item.item_type !== "guardrail" && (item.applicable_guardrails?.length || item.guardrails_warning || me?.kind === "human")}
+            <div class="applicable-rules">
+              {#if item.applicable_guardrails?.length}
+                <strong>{$t("rules.applicable")}</strong>
+                {#each item.applicable_guardrails as rule (rule.ref)}
+                  <details class="rule-preview">
+                    <summary>{rule.ref} — {rule.title}</summary>
+                    <p class="guardrail-text">{rule.guardrail_md}</p>
+                    <button class="link action-link" onclick={() => navTo(rule.ref)}>{$t("rules.open")}</button>
+                  </details>
+                {/each}
               {/if}
-              {#if item.feedback.first_at}<span title={absoluteTime(item.feedback.first_at, $locale)}>{$uiText("detail.feedbackFirst")}: {formatTimestamp(item.feedback.first_at, undefined, $locale)}</span>{/if}
-              {#if item.feedback.last_at}<span title={absoluteTime(item.feedback.last_at, $locale)}>{$uiText("detail.feedbackLast")}: {formatTimestamp(item.feedback.last_at, undefined, $locale)}</span>{/if}
-            </section>
+              {#if item.guardrails_warning}<p role="status">{item.guardrails_warning}</p>{/if}
+              {#if me?.kind === "human"}<button disabled={projectReadOnly} class="link" onclick={() => onnew?.({ originRef: item.ref })}>{$t("rules.createFrom")}</button>{/if}
+            </div>
           {/if}
           {#if item.item_type !== "guardrail"}
           <section class="dw-section" onclick={onTicketClick} onkeydown={onTicketKeydown} role="presentation">
@@ -2732,17 +2808,6 @@
           {#if item.item_type === "guardrail"}
             <p>{$t("rules.status")}: {item.guardrail_status ? $t(`rules.${item.guardrail_status}`) : $t("rules.rejected")}</p>
             {#if item.guardrail_origin_ref}<p>{$t("rules.origin")}: <button class="link" onclick={() => navTo(item.guardrail_origin_ref)}>{item.guardrail_origin_ref}</button></p>{/if}
-          {:else}
-            <section class="dw-section"><SectionHead>{$t("rules.applicable")}</SectionHead>
-              {#each item.applicable_guardrails || [] as rule (rule.ref)}
-                <div class="guardrail-card">
-                  <button class="link" onclick={() => navTo(rule.ref)}>{rule.ref} — {rule.title}</button>
-                  <p class="guardrail-text">{rule.guardrail_md}</p>
-                </div>
-              {/each}
-              {#if item.guardrails_warning}<p role="status">{item.guardrails_warning}</p>{/if}
-              {#if me?.kind === "human"}<button disabled={projectReadOnly} class="sm" onclick={() => onnew?.({ originRef: item.ref })}>{$t("rules.createFrom")}</button>{/if}
-            </section>
           {/if}
           <!-- Guardrail (BETON-420): bindende kennis die niet in een
                regressietest past. Altijd zichtbaar zodra hij actief is — ook
@@ -2781,7 +2846,6 @@
                     <ShieldAlert size={15} strokeWidth={2.5} />
                     <span>{guardrail.active ? $t("rules.activeHeading") : $t("rules.lifted")}</span>
                   </div>
-                  <p class="guardrail-text">{guardrail.text}</p>
                   <div class="guardrail-meta">
                     <span class="guardrail-scope">
                       {#if guardrail.scope.length}
@@ -2792,6 +2856,7 @@
                         <span class="muted">{item.guardrail_scope_kind === "labels" ? $t("rules.emptyLabels") : scopeSummary(guardrail.scope, $locale)}</span>
                       {/if}
                     </span>
+                    <span>{$t("rules.taskCount", { count: item.matching_tasks?.count ?? 0 })}</span>
                     <span class="guardrail-review" class:overdue={guardrail.overdue}>
                       {$uiText(guardrail.overdue ? "guardrail.overdue" : "guardrail.reviewOn", { date: guardrail.reviewBy })}
                     </span>
@@ -2803,6 +2868,7 @@
                       </span>
                     {/if}
                   </div>
+                  <p class="guardrail-text">{guardrail.text}</p>
                   {#if item.guardrail_scope_kind !== "labels" && !guardrail.scope.length && me?.kind === "human"}
                     <!-- Projectbreed bezet een van de vijf plekken; scopen is
                          daarom één klik. Zie de toelichting bij
@@ -2966,7 +3032,7 @@
           {/if}
 
           {#if item.item_type === "guardrail" && guardrail.active}
-            <div class="dw-section"><GuardrailTasks rule={item} onopen={navTo} /></div>
+            <div class="dw-section"><GuardrailTasks rule={item} onopen={(target) => navTo(target, onmatchingtask)} /></div>
           {/if}
 
           <!-- Plan/handover (BETON-218): apart veld, standaard ingeklapt en pas
@@ -3043,6 +3109,40 @@
           {/each}
           {/if}
 
+          {#if item.item_type === "task"}
+            {#key item.ref}
+              <EvaluationFindings ref={item.ref} {me} readOnly={projectReadOnly || !!item.archived_at}
+                {liveTick} onopen={navTo} relations={item.relations_detail}
+                focusRequested={targetFindings} onfocused={onscrolledtofindings}
+                onfeedback={editingCommentId == null ? addFindingFeedback : undefined} onattachment={openLightbox} />
+            {/key}
+          {/if}
+          <WorkCompletion value={item.completion} humanTestPending={item.human_test_pending}
+            {knownHandles} {projectKeys} />
+          {#if item.execution}
+            <div id="drawer-execution" class="drawer-destination" tabindex="-1">
+              <ExecutionStatus value={item.execution} ref={item.ref} {me} readOnly={projectReadOnly}
+                onchanged={async () => { await load(); onchanged?.(); }} />
+            </div>
+          {/if}
+          {#if item.feedback}
+            <section class="dw-section feedback-summary" aria-label={$uiText("detail.feedback")}>
+              <strong>{$uiText("detail.feedback")}</strong>
+              <span>{$uiText("detail.feedbackReports")}: {item.feedback.reports}</span>
+              <span>{$uiText("detail.feedbackAgents")}: {item.feedback.agents}</span>
+              <span>{$uiText("detail.feedbackProjects")}: {item.feedback.projects}</span>
+              {#if item.feedback.source_refs?.length}
+                <span>
+                  {$uiText("detail.feedbackSources")}
+                  {#each item.feedback.source_refs as ref (ref)}
+                    <button class="ref-link" onclick={() => onopen?.(ref)}>{ref}</button>
+                  {/each}
+                </span>
+              {/if}
+              {#if item.feedback.first_at}<span title={absoluteTime(item.feedback.first_at, $locale)}>{$uiText("detail.feedbackFirst")}: {formatTimestamp(item.feedback.first_at, undefined, $locale)}</span>{/if}
+              {#if item.feedback.last_at}<span title={absoluteTime(item.feedback.last_at, $locale)}>{$uiText("detail.feedbackLast")}: {formatTimestamp(item.feedback.last_at, undefined, $locale)}</span>{/if}
+            </section>
+          {/if}
           {#if attachments.length}
             <section class="dw-section">
               <SectionHead>{$uiText("ui.attachments")}</SectionHead>
@@ -3130,7 +3230,7 @@
                 {#if entry.kind === "comment"}
                   {@const c = entry.comment}
                   {@const qs = questionState(c)}
-                  <li id="cmt-{c.id}" class="tl-comment" class:cmt-long-open={collapseOf(c).collapsible && !collapseOf(c).collapsed} class:question={qs.isQuestion} class:answered={qs.isQuestion && qs.answered} class:withdrawn={qs.isQuestion && qs.withdrawn}>
+                  <li id="cmt-{c.id}" tabindex="-1" class="drawer-destination tl-comment" class:cmt-long-open={collapseOf(c).collapsible && !collapseOf(c).collapsed} class:question={qs.isQuestion} class:answered={qs.isQuestion && qs.answered} class:withdrawn={qs.isQuestion && qs.withdrawn}>
                     {#if qs.isQuestion}
                       <span class="q-icon" aria-hidden="true"><MessageCircleQuestion size={20} /></span>
                     {:else}
@@ -3486,6 +3586,7 @@
           {#if !projectReadOnly}
           <div class="composer" class:compact={composerCompact} hidden={editingCommentId != null} onfocusin={() => (composerFocused = true)} onfocusout={onComposerFocusOut}>
               <MarkdownEditor
+                bind:this={commentEditor}
                 bind:textareaRef={textarea}
                 ariaLabel={$uiText("ui.newComment")}
                 rows={composerCompact ? 1 : 3}
@@ -3798,10 +3899,14 @@
     line-height: 1.3;
     margin: 0;
     text-align: inherit;
+    overflow-wrap: anywhere;
   }
-  .dw-title.editable {
+  .edit-title {
     display: block;
     width: 100%;
+    font: inherit;
+    text-align: inherit;
+    white-space: normal;
     background: none;
     border: none;
     padding: 4px 6px;
@@ -3810,9 +3915,45 @@
     cursor: text;
     color: var(--text);
   }
-  .dw-title.editable:hover {
+  .edit-title:hover {
     background: var(--surface-2);
   }
+  .next-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .action-link {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    font-weight: 600;
+  }
+  .drawer-destination {
+    scroll-margin-block-start: 6rem;
+  }
+  .drawer-destination:focus-visible {
+    outline-offset: 2px;
+  }
+  .applicable-rules {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  .applicable-rules summary {
+    cursor: pointer;
+    color: var(--text);
+  }
+  .applicable-rules p { margin: 0; }
+  .rule-preview {
+    border-inline-start: 2px solid var(--guardrail-border);
+    padding-inline-start: var(--space-3);
+    margin-block-start: var(--space-2);
+  }
+  .rule-preview .guardrail-text { margin-block: var(--space-2); }
   .title-edit {
     display: block;
     font-size: var(--text-2xl);
@@ -3868,10 +4009,7 @@
       display: none;
     }
   }
-  /* Eén regel per eigenschap: label links (stil, geen kapitalen — de
-     actiegroep houdt de uppercase .rail-head, dát is de hiërarchie), waarde
-     rechts. Chips-waarden breken af naar een tweede regel binnen dezelfde rij
-     i.p.v. een eigen blok met kop te worden. */
+  /* Eigenschappen tonen hun label links en de huidige waarde rechts. */
   .prop-row {
     display: flex;
     flex-direction: column;
@@ -3948,14 +4086,6 @@
     font-size: var(--text-xs);
     line-height: 1.4;
   }
-  .rail-head {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-secondary);
-  }
-  /* Altijd-zichtbare rail-select (BETON-243): vult de railbreedte. */
   :global(.rail-select) {
     width: 100%;
   }
@@ -4190,16 +4320,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .guardrail-card > button.link {
-    align-self: flex-start;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font-weight: 600;
-  }
-  .guardrail-card + .guardrail-card, .guardrail-card + button, .guardrail-card + [role="status"] {
-    margin-top: 12px;
   }
   .guardrail-head {
     display: flex;

@@ -74,6 +74,13 @@
     writePreviewMode(v);
   }
 
+  export async function focusDraft() {
+    mode = "write";
+    await tick();
+    textareaRef?.focus();
+    textareaRef?.setSelectionRange(value.length, value.length);
+  }
+
   // Meegroeien (BETON-438), Cmd+Enter en Escape (BETON-462) zitten in
   // AutoTextarea; hier alleen doorgeven.
 

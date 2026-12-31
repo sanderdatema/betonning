@@ -9,7 +9,6 @@
   import { OPTIONAL_COLUMNS, readHiddenColumns, toggleColumn } from "./lib/listColumns.js";
   import { readPersisted, writePersisted } from "./lib/viewState.js";
   import Select from "./Select.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
   import DueBadge from "./DueBadge.svelte";
   import Avatar from "./Avatar.svelte";
   import Chip from "./Chip.svelte";
@@ -21,8 +20,8 @@
 
   let {
     items = [],
-    listScope = "all",
-    onscopechange = null,
+    emptyTitle = "",
+    onclear = undefined,
     moreColumns = [],
     colBusy = new Set(),
     onloadmore = () => {},
@@ -110,16 +109,15 @@
   function onRowClick(e, ref) {
     // Een statuskeuze opent niet tegelijkertijd de drawer.
     if (e.target.closest("button, input, [role=combobox]")) return;
-    selectMode ? ontoggle(ref, e) : onopen(ref);
+    if (selectMode) ontoggle(ref, e);
+    else {
+      e.currentTarget.querySelector(".title-open")?.focus({ preventScroll: true });
+      onopen(ref);
+    }
   }
 </script>
 
 <div class="list-toolbar">
-  {#if onscopechange}
-    <SegmentedControl ariaLabel={$t("list.scope")} variant="soft"
-      options={[{value:"open", label:$t("list.open")}, {value:"all", label:$t("list.all")}]}
-      value={listScope} onchange={onscopechange} />
-  {/if}
   <details class="column-picker">
     <summary>{$t("list.columns")}</summary>
     <div class="column-options">
@@ -269,7 +267,7 @@
           {/if}
           {#if !hiddenColumns.includes("milestone")}
           <td class="mono">
-            {#if item.milestone}<span class="ms-chip" title="Milestone {item.milestone}"><Flag size={10} />{item.milestone}</span>{/if}
+            {#if item.milestone}<span class="ms-chip" title={`${$t("ticket.milestone")} · ${item.milestone}`}><Flag size={10} />{item.milestone}</span>{/if}
           </td>
           {/if}
           {#if !hiddenColumns.includes("last_activity_at")}
@@ -282,7 +280,7 @@
       {:else}
         <tr>
           <td colspan={visibleColumns.length + (selectMode ? 1 : 0)} class="empty-cell">
-            <EmptyState icon={List} title={$t("list.noItems")} />
+            <EmptyState icon={List} title={emptyTitle || $t("list.noItems")} actionLabel={$t("filter.clear")} onAction={onclear} />
           </td>
         </tr>
       {/each}
@@ -314,7 +312,7 @@
 </div>
 
 <style>
-  .list-toolbar { display: flex; gap: var(--space-3); justify-content: space-between; margin: var(--space-3) clamp(12px, 3vw, 28px) 0; }
+  .list-toolbar { display: flex; gap: var(--space-3); justify-content: flex-end; margin: var(--space-3) clamp(12px, 3vw, 28px) 0; }
   .column-picker { position: relative; font-size: var(--text-sm); }
   .column-picker summary { cursor: pointer; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
   .column-options { position: absolute; right: 0; z-index: var(--z-overlay); min-width: 200px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-lg); }
@@ -370,6 +368,7 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
   }
+  .head-btn:focus-visible { outline-offset: -2px; }
   .head-btn:hover {
     color: var(--text-primary);
   }
@@ -394,7 +393,7 @@
     opacity: 0.55;
   }
   td {
-    padding: 8px 12px;
+    padding: 6px 10px;
     vertical-align: middle;
   }
   .ref-cell {
@@ -445,7 +444,7 @@
     align-items: center;
     gap: 6px;
     max-width: 30ch;
-    min-width: 20ch;
+    min-width: 0;
     font-size: var(--text-sm);
     color: var(--text-secondary);
   }

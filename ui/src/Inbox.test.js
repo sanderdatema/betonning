@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { markUpTo } from "./Inbox.svelte";
+import { translate } from "./lib/i18n.js";
 
 // BETON-125: klikken op een inbox-entry moet 'm als gelezen markeren.
 // De read-marker is één watermark op event_id (repo/inbox.py:mark_seen) —
@@ -40,5 +41,17 @@ describe("markUpTo", () => {
   it("gaat netjes om met een ontbrekende/lege lijst", () => {
     expect(markUpTo(undefined, 5)).toEqual([]);
     expect(markUpTo([], 5)).toEqual([]);
+  });
+});
+
+describe("Inbox evaluation reviews", () => {
+  it.each([
+    ["en", "Ticket status · done", "1 open finding", "6 open findings", "Review findings"],
+    ["nl", "Ticketstatus · done", "1 open bevinding", "6 open bevindingen", "Beoordeel bevindingen"],
+  ])("labels ticket status and pending findings in %s", (language, state, one, many, review) => {
+    expect(translate(language, "inbox.evaluation.ticketState", { state: "done" })).toBe(state);
+    expect(translate(language, "inbox.evaluation.openOne")).toBe(one);
+    expect(translate(language, "inbox.evaluation.openMany", { count: 6 })).toBe(many);
+    expect(translate(language, "inbox.evaluation.review")).toBe(review);
   });
 });

@@ -121,6 +121,72 @@ def test_inbox_requires_auth(client):
     assert client.get("/api/v1/inbox").status_code == 401
 
 
+def _record_finding(client, headers, ref, number):
+    response = client.post(
+        f"/api/v1/items/{ref}/evaluations", headers=headers,
+        json={"category": "bug", "title": f"Observation {number}"},
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def _evaluation_reviews(client, headers):
+    response = client.get("/api/v1/inbox", headers=headers)
+    assert response.status_code == 200
+    return response.json()["evaluation_reviews"]
+
+
+def test_inbox_evaluation_review_count_follows_decisions(client, auth, claude_auth, project):
+    ref = _create(client, auth, project, title="Navigation investigation").json()["ref"]
+    target = _create(client, auth, project, title="Navigation follow-up").json()["ref"]
+    findings = [_record_finding(client, claude_auth, ref, number) for number in range(6)]
+    assert _evaluation_reviews(client, auth) == []
+    ticket_url = f"/api/v1/items/{ref}"
+    assert client.patch(ticket_url, headers=auth, json={"state": "done"}).status_code == 200
+
+    review = {"ref": ref, "title": "Navigation investigation", "state": "done", "open_count": 6}
+    assert _evaluation_reviews(client, auth) == [review]
+    assert client.post(f"{ticket_url}/read", headers=auth).status_code == 200
+    assert _evaluation_reviews(client, auth) == [review]
+
+    def decide(finding, decision, **details):
+        response = client.post(
+            f"{ticket_url}/evaluations/{finding}/decision", headers=auth,
+            json={"decision": decision, "reason": "Reviewed the evidence.", **details},
+        )
+        assert response.status_code == 200
+
+    decide(findings[0], "open")
+    assert _evaluation_reviews(client, auth) == [review]
+    decide(findings[1], "linked", followup_ref=target)
+    assert _evaluation_reviews(client, auth) == [review | {"open_count": 5}]
+    for finding in findings[2:]:
+        decide(finding, "rejected")
+    assert _evaluation_reviews(client, auth) == [review | {"open_count": 1}]
+    decide(findings[0], "rejected")
+    assert _evaluation_reviews(client, auth) == []
+    assert client.get(ticket_url, headers=auth).json()["state"] == "done"
+
+
+def test_inbox_evaluation_review_requires_reviewer_access(client, conn, auth, claude_auth, project):
+    ref = _create(client, auth, project, title="Completed investigation", state="done").json()["ref"]
+    _record_finding(client, claude_auth, ref, 1)
+    reviewer, key = users_repo.create(conn, handle="reviewer", display_name="Reviewer", kind="human")
+    review_auth = {"Authorization": f"Bearer {key}"}
+
+    assert _evaluation_reviews(client, review_auth)[0]["ref"] == ref
+    assert _evaluation_reviews(client, claude_auth) == []
+    users_repo.admin_update(conn, reviewer["id"], {"api_key_scopes": ["read"]})
+    assert _evaluation_reviews(client, review_auth) == []
+    assert client.get(f"/api/v1/items/{ref}/evaluations", headers=review_auth).status_code == 200
+    users_repo.admin_update(conn, reviewer["id"], {"api_key_scopes": None, "api_key_projects": [project]})
+    assert client.get("/api/v1/inbox", headers=review_auth).status_code == 403
+    assert client.get(f"/api/v1/items/{ref}/evaluations", headers=review_auth).status_code == 200
+
+    assert client.delete(f"/api/v1/items/{ref}", headers=auth).status_code == 204
+    assert _evaluation_reviews(client, auth) == []
+
+
 # --- Per-item read-state (BETON-286, bovenop BETON-294) -------------------
 
 

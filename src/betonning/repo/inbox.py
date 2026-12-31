@@ -62,6 +62,7 @@ from ..config import env
 import json
 import sqlite3
 
+from .. import credential_policy
 from .. import mentions as mentions_mod
 from ..db import today as db_today
 from .. import webhooks as webhooks_mod
@@ -401,6 +402,32 @@ def delivery_health_entries(conn: sqlite3.Connection, user: sqlite3.Row) -> list
     return entries
 
 
+def _evaluation_reviews(conn: sqlite3.Connection, user: sqlite3.Row, *, limit: int) -> list[dict]:
+    """Open review decisions are actionable independently of the read markers."""
+    if user["kind"] != "human" or not {"read", "write"} <= credential_policy.scopes(user):
+        return []
+    # The cross-project Inbox requires unrestricted project access.
+    if credential_policy.projects(user) is not None:
+        return []
+    return [
+        dict(row)
+        for row in conn.execute(
+            f"""SELECT p.key || '-' || i.seq AS ref, i.title, s.name AS state,
+                       COUNT(*) AS open_count
+                FROM evaluation_findings f
+                JOIN items i ON i.id = f.item_id
+                JOIN projects p ON p.id = i.project_id
+                JOIN states s ON s.id = i.state_id
+                WHERE f.status = 'open' AND s.grp = 'completed'
+                  AND i.archived_at IS NULL AND {LIVE_PROJECT} AND {task_sql("i")}
+                GROUP BY i.id
+                ORDER BY MAX(f.created_at) DESC, i.id DESC
+                LIMIT ?""",
+            (limit,),
+        )
+    ]
+
+
 def list_for_user(
     conn: sqlite3.Connection,
     user: sqlite3.Row,
@@ -511,6 +538,7 @@ def list_for_user(
 
     return {
         "items": unreachable + due + concepts + items,
+        "evaluation_reviews": _evaluation_reviews(conn, user, limit=limit),
         "unread_count": unread,
         "last_seen_event_id": last_seen,
     }

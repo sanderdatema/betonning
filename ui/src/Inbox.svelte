@@ -39,6 +39,7 @@
     knowledgeScopes = [],
     avatarMap = new Map(),
     onopen = () => {},
+    onreview = () => {},
     onseen = () => {},
     onknowledge = () => {},
     ondeliveries = () => {},
@@ -46,6 +47,7 @@
   } = $props();
 
   let entries = $state([]);
+  let evaluationReviews = $state([]);
   // Open (onbeantwoorde) vragen aan mij (BETON-219) — server levert al gericht.
   let questions = $state([]);
   let loading = $state(false);
@@ -108,7 +110,10 @@
     error = "";
     try {
       const data = await api.inbox(INBOX_FETCH_LIMIT);
-      if (request === notificationRequest) entries = data.items;
+      if (request === notificationRequest) {
+        entries = data.items;
+        evaluationReviews = data.evaluation_reviews ?? [];
+      }
     } catch (e) {
       if (request === notificationRequest) error = $t("inbox.loadFailed");
     } finally {
@@ -305,9 +310,9 @@
 
     <div class="inbox-error-wrap"><ErrorNote message={error} onRetry={loadNotifications} /></div>
 
-    {#if loading && !entries.length}
+    {#if loading && !entries.length && !evaluationReviews.length}
       <div class="inbox-loading"><Skeleton preset="rows" count={5} /></div>
-    {:else if !error && !filteredGroups.length}
+    {:else if !error && !filteredGroups.length && !evaluationReviews.length}
       <div class="inbox-fill">
         <EmptyState
           icon={Bell}
@@ -316,6 +321,25 @@
       </div>
     {:else}
       <ul class="inbox-list">
+        {#each evaluationReviews as review (review.ref)}
+          <li class="group">
+            <div class="group-row evaluation-review">
+              <button class="group-main" onclick={() => onreview(review.ref)}>
+                <span class="row-body">
+                  <span class="row-line">
+                    <span class="row-ref">{review.ref}</span>
+                    <span class="oq-state">{$t("inbox.evaluation.ticketState", { state: review.state })}</span>
+                  </span>
+                  <span class="row-title">{review.title}</span>
+                  <span class="row-summary">
+                    {$t(review.open_count === 1 ? "inbox.evaluation.openOne" : "inbox.evaluation.openMany", { count: review.open_count })}
+                    · <span class="count">{$t("inbox.evaluation.review")}</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </li>
+        {/each}
         {#each visibleGroups as g (g.ref)}
           {@const isOpen = expanded.has(g.ref)}
           <li class="group" class:unread={g.unread > 0}>
@@ -698,6 +722,9 @@
     align-items: stretch;
     gap: var(--space-2);
     padding-right: var(--space-4);
+  }
+  .evaluation-review {
+    padding-left: var(--space-5);
   }
   .group-row:hover {
     background: color-mix(in srgb, var(--accent) 6%, transparent);

@@ -1,3 +1,8 @@
+<script module>
+  // Keep unsent files in this tab only. Store no file bytes or object URLs on disk.
+  const pendingDrafts = new Map();
+</script>
+
 <script>
   import { quickAssignmentPreferences, quickAssignmentSelection } from "./lib/quickAssignment.js";
   import { t, locale } from "./lib/i18n.js";
@@ -60,6 +65,31 @@
   const workloadOpts = $derived(workloadOptions({ locale: $locale }));
   const stateOpts = $derived(stateOptions(states));
 
+  const draftKey = untrack(() => {
+    if (!me?.handle || !projectKey) return null;
+    const context = initial.originRef || initial.guardrail ? "guardrail" : "ticket";
+    const source = initial.originRef || (initial.relatesTo ? `copy-${initial.relatesTo}` : initial.parent || "");
+    return ["betonning", "new-item", me.handle, projectKey, context, source].map(encodeURIComponent).join(":");
+  });
+  let draft = {};
+  try { if (draftKey) draft = JSON.parse(localStorage.getItem(draftKey) || "{}") || {}; } catch { /* Storage may be unavailable. */ }
+  const pendingDraft = draftKey && pendingDrafts.get(draftKey);
+  if (pendingDraft) draft.description = pendingDraft.description;
+  let draftEnabled = true;
+  function clearDraft() {
+    draftEnabled = false;
+    pendingDrafts.delete(draftKey);
+    try { if (draftKey) localStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ }
+  }
+  function saveDraft(value) {
+    if (!draftKey || !draftEnabled) return;
+    if (pendingImages.length) {
+      pendingDrafts.set(draftKey, { description, images: pendingImages.map(({ file, id }) => ({ file, id })) });
+    } else {
+      pendingDrafts.delete(draftKey);
+    }
+    try { localStorage.setItem(draftKey, JSON.stringify(value)); } catch { /* Storage may be unavailable. */ }
+  }
   let open = $state(true);
   // "Meer opties" staat bij elke opening dicht — niet onthouden tussen
   // dialogen (BETON-229, BETON-495). Het component wordt door App.svelte sowieso
@@ -67,21 +97,21 @@
   const defaults = newItemDefaults(project);
   let moreOpen = $state(defaults.moreOpen);
   const isGuardrail = initial.originRef || initial.guardrail;
-  let itemType = $state(untrack(() => initial.itemType === "plan" ? "plan" : "task"));
-  let scopeKind = $state("project");
-  let reviewBy = $state("");
-  let title = $state(initial.title ?? "");
-  let description = $state(initial.description ?? "");
-  let stateName = $state(defaultState);
-  let workload = $state(initial.workload ?? "");
-  let assignee = $state("");
-  let humanTestRequired = $state(false);
+  let itemType = $state(untrack(() => (draft.itemType ?? initial.itemType) === "plan" ? "plan" : "task"));
+  let scopeKind = $state(draft.scopeKind ?? "project");
+  let reviewBy = $state(draft.reviewBy ?? "");
+  let title = $state(draft.title ?? initial.title ?? "");
+  let description = $state(draft.description ?? initial.description ?? "");
+  let stateName = $state(draft.stateName ?? defaultState);
+  let workload = $state(draft.workload ?? initial.workload ?? "");
+  let assignee = $state(draft.assignee ?? "");
+  let humanTestRequired = $state(draft.humanTestRequired ?? false);
   let assignShortcuts = $derived(handoffTargets({ assignee }, me, users, quickAssignmentSelection(me?.handle, $quickAssignmentPreferences)));
   const selectedAssignee = $derived(users.find(user => user.handle === assignee));
-  let dueDate = $state("");
-  let deferUntil = $state("");
-  let selectedLabels = $state([...(initial.labels ?? [])]);
-  let milestone = $state(initial.milestone ?? "");
+  let dueDate = $state(draft.dueDate ?? "");
+  let deferUntil = $state(draft.deferUntil ?? "");
+  let selectedLabels = $state([...(draft.selectedLabels ?? initial.labels ?? [])]);
+  let milestone = $state(draft.milestone ?? initial.milestone ?? "");
   let error = $state("");
   let busy = $state(false);
   let createdPending = $state(null);
@@ -124,7 +154,7 @@
   // relTarget-patroon hieronder (api.search + pijltjes/Enter). `initial.parent`
   // vult voor (Dupliceer/"Subtaak toevoegen"); de gebruiker kan het wissen of
   // wijzigen vóórdat hij aanmaakt.
-  let parentRef = $state(initial.parent ?? "");
+  let parentRef = $state(draft.parentRef ?? initial.parent ?? "");
   let parentMatches = $state([]);
   let parentActive = $state(0);
   let parentSearchTimer = null;
@@ -147,8 +177,14 @@
   // relatie hieronder — de gebruiker kan hem vóór aanmaken weer intrekken.
   let nextRelId = 0;
   let pendingRelations = $state(
-    initial.relatesTo ? [{ id: nextRelId++, type: "relates_to", target: initial.relatesTo }] : [],
+    draft.pendingRelations ?? (initial.relatesTo ? [{ id: nextRelId++, type: "relates_to", target: initial.relatesTo }] : []),
   ); // {id, type, target}
+
+  nextRelId = Math.max(nextRelId, ...pendingRelations.map((r) => r.id + 1));
+  function draftValue() {
+    return { itemType, scopeKind, reviewBy, title, description: stripPlaceholders(description, pendingImages.map((p) => p.placeholder)), stateName, workload, assignee, humanTestRequired, dueDate, deferUntil, selectedLabels, milestone, parentRef, pendingRelations };
+  }
+  $effect(() => { saveDraft(draftValue()); });
 
   function onRelInput(e) { return relPicker.input(e); }
 
@@ -246,9 +282,9 @@
   // gebruikt voor de `<img>` in de pending-lijst) en moet worden gerevoked
   // zodra hij niet meer nodig is (verwijderen, of ná aanmaken/resetState) om
   // geen geheugen te lekken.
-  let pendingImages = $state([]); // { id, file, placeholder, url }
+  let pendingImages = $state(pendingDraft?.images.map(({ file, id }) => buildPendingImage(file, id)) ?? []); // { id, file, placeholder, url }
   let fileInput = $state();
-  let nextImgId = 0;
+  let nextImgId = (pendingDraft?.images.at(-1)?.id ?? -1) + 1;
 
   async function addImagesAt(fileList, pos) {
     const files = imageFilesFromFileList(fileList);
@@ -379,6 +415,8 @@
   // resetten en parent laten unmounten.
   function onOpenChange(v) {
     if (!v) {
+      saveDraft(draftValue());
+      draftEnabled = false;
       resetState();
       onclose?.();
     }
@@ -416,6 +454,7 @@
       const created = isGuardrail
         ? await api.createGuardrail(projectKey, { title: title.trim(), guardrail_md: description.trim(), review_by: reviewBy || null, scope_kind: scopeKind, scope_labels: scopeKind === "labels" ? selectedLabels : [], origin_ref: initial.originRef || null })
         : await api.createItem(projectKey, body);
+      clearDraft();
       if (isGuardrail) { oncreated?.(created); return; }
       // Item bestaat nu — de gedeferreerde afbeeldingen alsnog uploaden en de
       // placeholders in de omschrijving vervangen door de echte inline
@@ -523,6 +562,7 @@
       </div>
       {#if error}<p class="error">{error}</p>{/if}
       <form onsubmit={submit}>
+        <p class="hint muted">{$t("ticket.project")}: {project?.name || projectKey}</p>
         <label class="field">
           <span>{$t("ticket.title")}</span>
           <!-- svelte-ignore a11y_autofocus -->
@@ -622,32 +662,23 @@
           {/if}
         {/if}
         {#if !isGuardrail}
-        {#if assignShortcuts.length}
-          <div class="quick-assign" aria-label={$t("ticket.quickAssign")}>
-            {#each assignShortcuts as target (target.handle)}
-              <button type="button" class="sm" disabled={busy} onclick={() => (assignee = target.handle)}>
-                {$t(users.find(user => user.handle === target.handle)?.is_virtual ? "ticket.chooseQueue" : "ticket.chooseAssignee", {handle:target.handle})}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if assignee}
+        <div class="assignment-group">
+          <Field label={$t("ticket.assignee")}>
+            <AssigneeSelect value={assignee} {users} {me} onchange={(v) => (assignee = v)} />
+          </Field>
+          {#if assignShortcuts.length}
+            <div class="quick-assign" aria-label={$t("ticket.quickAssign")}>
+              {#each assignShortcuts as target (target.handle)}
+                <button type="button" class="sm" disabled={busy} onclick={() => (assignee = target.handle)}>
+                  {$t(users.find(user => user.handle === target.handle)?.is_virtual ? "ticket.chooseQueue" : "ticket.chooseAssignee", {handle:target.handle})}
+                </button>
+              {/each}
+            </div>
+          {/if}
           <p class="hint assignment-choice" role="status">
-            {$t(selectedAssignee?.is_virtual ? "ticket.selectedQueue" : "ticket.selectedAssignee", {handle:assignee})}
+            {assignee ? $t(selectedAssignee?.is_virtual ? "ticket.selectedQueue" : "ticket.selectedAssignee", {handle:assignee}) : $t("assignee.none")}
           </p>
-        {/if}
-        <p class="hint muted">
-          {$t(defaults.showTriageHint ? (assignee ? "ticket.triageKeepsChoice" : "ticket.triageAfterCreate") : "ticket.manualAfterCreate")}
-        </p>
-        {/if}
-        <div class="modal-foot">
-          <Dialog.Close type="button" class="ghost">{$t("common.cancel")}</Dialog.Close>
-          <button class="primary" type="submit" disabled={busy || !title.trim() || (uploadConflict && uploadConflict.choice !== "merge") || (isGuardrail && !description.trim())}>
-            {createdPending ? $t("ui.save") : $t("ticket.create")}
-          </button>
         </div>
-
-        {#if !isGuardrail}
         <Collapsible.Root bind:open={moreOpen} class="more-options">
           <Collapsible.Trigger type="button" class="more-toggle">
             {#if moreOpen}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
@@ -658,15 +689,6 @@
               <label><input type="checkbox" bind:checked={humanTestRequired} /> {$t("ticket.humanTest")}</label>
             {/if}
             <div class="field-row">
-              <Field label={$t("ticket.assignee")}>
-                <AssigneeSelect
-                  value={assignee}
-                  {users}
-                  {me}
-                  allowNone="—"
-                  onchange={(v) => (assignee = v)}
-                />
-              </Field>
               <Field label={$t("ticket.due")}>
                 <input type="date" bind:value={dueDate} />
               </Field>
@@ -826,12 +848,27 @@
           </Collapsible.Content>
         </Collapsible.Root>
         {/if}
+        <div class="modal-foot new-item-foot">
+          <div class="foot-explanation">
+            {#if !isGuardrail}<p class="hint muted">{$t(defaults.showTriageHint ? (assignee ? "ticket.triageKeepsChoice" : "ticket.triageAfterCreate") : "ticket.manualAfterCreate")}</p>{/if}
+            {#if !title.trim()}<p class="hint">{$t("ticket.titleRequired")}</p>{:else if isGuardrail && !description.trim()}<p class="hint">{$t("ticket.descriptionRequired")}</p>{:else if uploadConflict && uploadConflict.choice !== "merge"}<p class="hint">{$t("detail.conflictChoice")}</p>{/if}
+          </div>
+          <Dialog.Close type="button" class="ghost">{$t("common.cancel")}</Dialog.Close>
+          <button class="primary" type="submit" disabled={busy || !title.trim() || (uploadConflict && uploadConflict.choice !== "merge") || (isGuardrail && !description.trim())}>
+            {createdPending ? $t("ui.save") : $t("ticket.create")}
+          </button>
+        </div>
       </form>
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
 
 <style>
+  .new-item-foot { position: sticky; bottom: -24px; background: var(--surface); padding: 12px 0 24px; align-items: center; flex-wrap: wrap; z-index: 1; }
+  .foot-explanation { flex: 1 1 100%; }
+  .assignment-group { margin: 16px 0; }
+  .assignment-choice { margin-top: 8px; }
+
   .quick-assign {
     display: flex;
     flex-wrap: wrap;

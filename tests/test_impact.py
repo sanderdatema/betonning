@@ -132,3 +132,32 @@ def test_preview_only_reads_allowed_project_and_scoped_guardrails(client, auth, 
     )
     assert forbidden.status_code == 403
     assert _create(client, restricted, project, title="Write attempt").status_code == 403
+
+
+def test_preview_prefers_specific_behavior_over_generic_language(client, auth, project):
+    tour = _create(client, auth, project, title="Rondleiding voor bordnavigatie",
+                   description_md="Toon navigatie op het bord tijdens de rondleiding.").json()["ref"]
+    install = _create(client, auth, project, title="Docker installatie",
+                      description_md="Zorg dat de applicatie beschikbaar is voor gebruikers.").json()["ref"]
+    rule = client.post(f"/api/v1/projects/{project}/guardrails", headers=auth, json={
+        "title": "Check navigation", "guardrail_md": "Verify keyboard navigation", "scope_labels": [],
+    }).json()["ref"]
+    draft = {"title": "Bordnavigatie verbeteren", "description_md":
+             "Toon navigatie op het bord. Zorg dat de applicatie beschikbaar is voor gebruikers."}
+    result, = _preview(client, auth, project, draft)
+    recommendations = result["recommendations"]
+    assert recommendations[0]["ref"] == tour
+    assert "navigatie" in recommendations[0]["reason"]
+    assert all(rec.get("ref") != install for rec in recommendations)
+    assert rule in {guardrail["ref"] for guardrail in result["applicable_guardrails"]}
+
+    install_draft = {"title": "Docker installatie controleren",
+                     "description_md": "Controleer de Docker installatie."}
+    installation, = _preview(client, auth, project, install_draft)
+    assert installation["recommendations"][0]["ref"] == install
+    assert "docker" in installation["recommendations"][0]["reason"]
+    installation, = _preview(client, auth, project, {**install_draft, "blocked_by": [install]})
+    assert installation["recommendations"][0]["ref"] == install
+    assert installation["recommendations"][0]["kind"] == "blocked_by"
+    assert installation["recommendations"][0]["reason"]
+    assert not any(client.get(f"/api/v1/items/{install}", headers=auth).json()["relations"].values())

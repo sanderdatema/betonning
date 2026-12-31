@@ -23,8 +23,10 @@ async def get_work_context(
 async def start_work(
     ref: str, expected_revision: str, state: str | None = None, ctx: Context | None = None,
 ) -> dict:
-    """Start authorized work using the reviewed get_work_context revision. On a stop follow the
-    supplied next_step where available. Recheck context before retrying."""
+    """Recheck the reviewed get_work_context revision and stop conditions before starting.
+    The response confirms the saved state and includes the post-start work_context delta.
+    Apply that delta as for get_work_context. On conflict, reread before retrying.
+    On a stop, follow the supplied next_step where available."""
     from .mcp_server import _call, _client, _resolve_key
 
     async with _client(_resolve_key(ctx)) as client:

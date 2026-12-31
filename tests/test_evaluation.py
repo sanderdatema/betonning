@@ -2,7 +2,7 @@
 
 import pytest
 
-from betonning.repo import evaluation, items, relations, users
+from betonning.repo import attachments, evaluation, items, relations, users
 from conftest import _create
 
 
@@ -145,3 +145,109 @@ def test_conversion_rolls_back_if_link_cannot_be_saved(client, conn, auth, ticke
     retry = _decide(client, auth, ticket, finding, "converted", reason="Follow up.")
     assert retry.status_code == 200
     assert retry.json()["status"] == "converted"
+
+
+def test_existing_proposal_is_only_linked_after_review(client, conn, auth, worker, project, ticket):
+    _, agent = worker
+    target_ref = _create(client, auth, project, title="Existing follow-up", state="todo").json()["ref"]
+    proposal = {"kind": "existing", "ref": target_ref.lower()}
+    finding = _record(client, agent, ticket, "bug", followup_proposal=proposal, request_id="existing")
+    assert finding["followup_proposal"] == {
+        "kind": "existing", "ref": target_ref, "title": "Existing follow-up", "state": "todo",
+    }
+    assert _record(client, agent, ticket, "bug", followup_proposal=proposal, request_id="existing") == finding
+    assert client.get(ticket, headers=auth).json()["relations"]["relates_to"] == []
+    assert _decide(client, agent, ticket, finding, "linked", reason="Covered.").status_code == 403
+    assert _decide(client, auth, ticket, finding, "converted", reason="Covered.").status_code == 422
+    assert _decide(client, auth, ticket, finding, "open", reason="Confirm next week.").status_code == 200
+    assert client.get(ticket, headers=auth).json()["relations"]["relates_to"] == []
+    linked = _decide(client, auth, ticket, finding, "linked", reason="Covered.")
+    assert linked.status_code == 200
+    assert linked.json()["followup_ref"] == target_ref
+    assert linked.json()["followup_title"] == "Existing follow-up"
+    assert linked.json()["followup_state"] == "todo"
+    assert _decide(client, auth, ticket, finding, "linked", reason="Covered.").json() == linked.json()
+    assert client.get(ticket, headers=auth).json()["relations"]["relates_to"] == [target_ref]
+    assert items.get_by_ref(conn, f"{project}-{int(target_ref.rsplit('-', 1)[1]) + 1}") is None
+
+
+def test_draft_proposal_creates_one_backlog_ticket_with_the_saved_plan(client, auth, worker, ticket):
+    _, agent = worker
+    draft = {
+        "kind": "draft", "title": "Rework the tab order",
+        "description_md": "Check keyboard navigation.", "plan_md": "1. Align focus with the visual order.",
+    }
+    abandoned = _record(client, agent, ticket, "preference", followup_proposal=draft)
+    assert _decide(client, auth, ticket, abandoned, "rejected", reason="Retain existing behavior.").status_code == 200
+    assert client.get(ticket, headers=auth).json()["relations"]["relates_to"] == []
+    finding = _record(client, agent, ticket, "bug", followup_proposal=draft)
+    before = client.get(f"{ticket}/evaluations", headers=agent).json()["items"][0]
+    assert before["followup_proposal"] == draft
+    assert before["followup_ref"] is None
+    approved = _decide(client, auth, ticket, finding, "converted", reason="Implement separately.")
+    assert approved.status_code == 200
+    retry = _decide(client, auth, ticket, finding, "converted", reason="Implement separately.")
+    assert retry.json() == approved.json()
+    followup_ref = approved.json()["followup_ref"]
+    assert client.get(ticket, headers=auth).json()["relations"]["relates_to"] == [followup_ref]
+    followup = client.get(f"/api/v1/items/{followup_ref}", headers=auth).json()
+    assert (followup["title"], followup["description_md"], followup["state"]) == (
+        draft["title"], draft["description_md"], "backlog",
+    )
+    assert client.get(f"/api/v1/items/{followup_ref}/plan", headers=auth).json()["plan_md"] == draft["plan_md"]
+
+
+def test_existing_proposal_enforces_target_scope_and_validity(client, conn, auth, worker, project, ticket):
+    actor, agent = worker
+    users.admin_update(conn, actor["id"], {"api_key_projects": [project]})
+    assert client.post("/api/v1/projects", headers=auth, json={"key": "OTHER", "name": "Other"}).status_code == 201
+    target_ref = _create(client, auth, "OTHER", title="Restricted task").json()["ref"]
+
+    def proposal(ref):
+        return {"category": "bug", "title": "Finding", "followup_proposal": {"kind": "existing", "ref": ref}}
+
+    endpoint = f"{ticket}/evaluations"
+    assert client.post(endpoint, headers=agent, json=proposal(target_ref)).status_code == 403
+    assert client.post(endpoint, headers=agent, json=proposal(f"{project}-9999")).status_code == 422
+    assert client.post(endpoint, headers=agent, json=proposal(ticket.rsplit("/", 1)[-1])).status_code == 422
+    finding = client.post(endpoint, headers=auth, json=proposal(target_ref)).json()
+    assert client.get(endpoint, headers=agent).json()["items"][0]["followup_proposal"] == {
+        "kind": "existing", "ref": None, "title": None, "state": None,
+    }
+    reviewer, key = users.create(conn, handle="scoped", display_name="Scoped reviewer", kind="human")
+    users.admin_update(conn, reviewer["id"], {"api_key_projects": [project]})
+    assert _decide(client, {"Authorization": f"Bearer {key}"}, ticket, finding, "linked", reason="Link.").status_code == 403
+
+
+def test_evidence_keeps_attachment_identity_and_order(client, conn, auth, worker, project, ticket):
+    _, agent = worker
+    item = items.get_by_ref(conn, ticket.rsplit("/", 1)[-1])
+    other_ref = _create(client, auth, project, title="Different ticket").json()["ref"]
+    other_item = items.get_by_ref(conn, other_ref)
+
+    def attachment(owner, sha):
+        return attachments.create(
+            conn, project_id=owner["project_id"], item_id=owner["id"],
+            filename="navigation.png", content_type="image/png", size=10, sha256=sha * 64, created_by=None,
+        )
+
+    first = attachment(item, "a")
+    second = attachment(item, "b")
+    evidence_ids = [second["id"], first["id"]]
+    remote = attachment(other_item, "c")
+    details = {"evidence_attachment_ids": evidence_ids, "request_id": "with-images"}
+    finding = _record(client, agent, ticket, "bug", **details)
+    assert finding["evidence_attachment_ids"] == evidence_ids
+    assert [row["id"] for row in finding["evidence_attachments"]] == evidence_ids
+    assert [row["sha256"] for row in finding["evidence_attachments"]] == [second["sha256"], first["sha256"]]
+    for invalid in ([remote["id"]], [first["id"], first["id"]], [True]):
+        response = client.post(f"{ticket}/evaluations", headers=agent, json={
+            "category": "bug", "title": "With invalid evidence", "evidence_attachment_ids": invalid,
+        })
+        assert response.status_code == 422
+    conn.execute("DELETE FROM attachments WHERE id IN (?, ?)", (remote["id"], second["id"]))
+    assert attachment(item, "d")["id"] == second["id"]
+    reread = client.get(f"{ticket}/evaluations", headers=auth).json()["items"][0]
+    assert reread["evidence_attachment_ids"] == evidence_ids
+    assert [row["sha256"] for row in reread["evidence_attachments"]] == [first["sha256"]]
+    assert _record(client, agent, ticket, "bug", **details) == reread

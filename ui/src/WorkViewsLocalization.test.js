@@ -37,7 +37,9 @@ import {countsText} from './lib/overview.js';
 
 it('vertaalt werkviews en behoudt ticketwaarden en actoridentiteit', () => {
   setLocale('en');
-  expect(render(Activity,{props:{project:'TEAM',projectName:'Eigen project'}}).body).toContain('Activity — Eigen project');
+  const activity = render(Activity,{props:{project:'TEAM',projectName:'Eigen project'}}).body;
+  expect(activity).toContain('Project activity');
+  expect(activity).toContain('Eigen project');
   expect(render(Overview).body).toContain('All projects');
   const list = render(ListView,{props:{items:[{ref:'TEAM-1',title:'Eigen titel',state:'Eigen status',labels:[]}]}}).body;
   expect(list).toContain('Assigned to');
@@ -50,7 +52,7 @@ it('vertaalt werkviews en behoudt ticketwaarden en actoridentiteit', () => {
   expect(describeEvent({type:'item.guardrail_proposed',payload:{guardrail:{proposal:'lift'}}},'en')).toBe('proposed lifting the guardrail');
   expect(describeEvent({type:'unknown.event'},'en')).toBe('unknown.event');
   setLocale('nl');
-  expect(render(Activity,{props:{project:'TEAM'}}).body).toContain('Activiteit');
+  expect(render(Activity,{props:{project:'TEAM'}}).body).toContain('Projectactiviteit');
 });
 
 it('houdt commandopalet en eventwaarden taalagnostisch', () => {

@@ -1,7 +1,7 @@
 <script>
   import GuardrailTasks from "./GuardrailTasks.svelte";
   import { t as uiText } from "./lib/i18n.js";
-  import { tick, onMount } from "svelte";
+  import { tick, onMount, untrack } from "svelte";
   import { api, subscribe, getKey, setKey, clearKey } from "./api.js";
   import {
     buildColumns,
@@ -67,6 +67,7 @@
   import DrawerDialog from "./DrawerDialog.svelte";
   import ListView from "./ListView.svelte";
   import ItemAction from "./ItemAction.svelte";
+  import EmptyState from "./EmptyState.svelte";
   import Inbox from "./Inbox.svelte";
   import Knowledge from "./Knowledge.svelte";
   import CommandPalette from "./CommandPalette.svelte";
@@ -134,11 +135,10 @@
     Bot,
     Info,
     Webhook,
-    MoreHorizontal,
+    Menu,
     Lock,
     ShieldAlert,
     ShieldQuestionMark,
-    MessageCircleQuestion,
     MessageSquareDot,
     History,
     Cpu,
@@ -187,15 +187,24 @@
   // welke de gebruiker heeft uitgeklapt (BETON-10). Set → nieuwe ref bij wijziging.
   let expandedCols = $state(new Set());
   let collapsedCols = $state(new Set());
+  let filteredCollapsedCols = $state(new Set());
+  $effect(() => { if (!activeFilterCount) filteredCollapsedCols = new Set(); });
   // BETON-230: tijdens een actieve zoek/filter mag geen treffer verborgen
   // blijven achter een standaard-ingeklapte kolom (done/cancelled/archief) —
   // isColumnCollapsed forceert dan uitklappen voor kolommen mét resultaten.
   function isCollapsed(col) {
+    if (activeFilterCount && col.items.length) return filteredCollapsedCols.has(col.name);
     return isColumnCollapsed(col, expandedCols, activeFilterCount > 0, collapsedCols);
   }
   function toggleCollapse(name) {
     const col = columns.find((col) => col.name === name);
     if (!col) return;
+    if (activeFilterCount && col.items.length) {
+      const next = new Set(filteredCollapsedCols);
+      next.has(name) ? next.delete(name) : next.add(name);
+      filteredCollapsedCols = next;
+      return;
+    }
     const s = new Set(col.closed ? expandedCols : collapsedCols);
     s.has(name) ? s.delete(name) : s.add(name);
     if (col.closed) expandedCols = s;
@@ -210,6 +219,9 @@
       const collapsed = new Set(collapsedCols);
       collapsed.delete(name);
       collapsedCols = collapsed;
+      const filtered = new Set(filteredCollapsedCols);
+      filtered.delete(name);
+      filteredCollapsedCols = filtered;
     }
   }
 
@@ -235,6 +247,8 @@
   let projectsLoaded = $state(false);
   let users = $state([]);
   let showRules = $state(false);
+  let guardrailReturn = $state(null);
+  let returnRule = $derived(guardrailReturn?.ticket === selectedRef ? guardrailReturn?.rule : null);
   let rules = $state([]);
   let rulesProjectKey = $state(null);
   let rulesStatus = $state("all");
@@ -322,12 +336,23 @@
   let activeView = $state(
     isView(initialQuery.view) ? initialQuery.view : readView(readPersisted(VIEW_KEY, (view) => isView(view) || view === 'wiki', DEFAULT_VIEW))
   );
+  let ticketView = $state(untrack(() => activeView === "list" ? "list" : "board"));
+  let navigationOpen = $state(false);
+  let showTickets = $derived(!showRules && !hidesProjectFilters(activeView));
+
+  function openRules() {
+    navigationOpen = false;
+    const open = () => { exitSelectMode(); showRules = true; };
+    if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open);
+    else open();
+  }
+
   const LIST_SCOPE_KEY = "betonning-list-scope";
   let listScope = $state(initialQuery.listScope === "all" || initialQuery.listScope === "open"
     ? initialQuery.listScope : readPersisted(LIST_SCOPE_KEY, v => v === "all" || v === "open", "all"));
   function setListScope(value) {
     listScope = value;
-    filters.state = "";
+    if (value === "open" && hiddenClosedStates.has(filters.state)) filters.state = "";
     writePersisted(LIST_SCOPE_KEY, value);
   }
   let knowledgeGuard = $state(null);
@@ -336,14 +361,14 @@
   let knowledgeReview = $state(false);
   let knowledgeEntry = $state(0);
   function setActiveView(v, confirmed = false) {
+    navigationOpen = false;
     if (!confirmed && activeView === "knowledge" && v !== "knowledge" && knowledgeGuard) { knowledgeGuard(() => setActiveView(v, true)); return; }
     if (!isView(v)) return;
     showRules = false;
     activeView = v;
     writePersisted(VIEW_KEY, v);
-    // BETON-357: het statusfilter is alleen zichtbaar/bedienbaar in de lijst —
-    // laat 'm niet onzichtbaar het bord blijven filteren na een view-wissel.
-    if (v !== "list" && filters.state) filters.state = "";
+    if (v === "board" || v === "list") ticketView = v;
+    else exitSelectMode();
   }
   // Overlay-stack: modals/dialoog-panelen + de mobiele filter-sheet + hints.
   let overlays = $state([]);
@@ -413,6 +438,38 @@
   // BETON-273: comment-id waar de drawer na openen naartoe scrollt (bv. de vraag
   // van een open-vraag-notificatie). De drawer wist 'm via onscrolled.
   let selectedCommentTarget = $state(initialRoute.commentId ?? null);
+  let targetFindings = $state(false);
+  let ticketOrigin = $state(null);
+
+  function openPanelTicket(ref, commentTarget = null, findings = false) {
+    ticketOrigin ??= {
+      opener: document.activeElement,
+      project: current,
+      filters: { ...filters },
+      searchScope,
+      searchResults,
+      recentAcrossProjects,
+    };
+    navigateRef(ref, commentTarget);
+    targetFindings = findings;
+  }
+
+  async function closeTicket() {
+    selectedRef = null;
+    targetFindings = false;
+    if (!ticketOrigin) return;
+    const origin = ticketOrigin;
+    const projectChanged = current !== origin.project;
+    ticketOrigin = null;
+    current = origin.project;
+    filters = origin.filters;
+    searchScope = origin.searchScope;
+    searchResults = origin.searchResults;
+    recentAcrossProjects = origin.recentAcrossProjects;
+    if (projectChanged) loadBoard();
+    await tick();
+    if (origin.opener?.isConnected) origin.opener.focus({ preventScroll: true });
+  }
   let newColumn = $state("");
   // Voorinvulling voor NewItem (BETON-373: "Dupliceer" vanuit de Drawer).
   let newItemInitial = $state({});
@@ -503,14 +560,25 @@
   // de client-side snelfilters (mine/unread/question/due/unassigned/state,
   // BETON-357) — hun velden staan al in de compacte item-rij, geen extra fetch.
   let filteredItems = $derived(filterItems(items, filters, { me: me?.handle }));
-  let listItems = $derived(listScope === "open"
-    ? filteredItems.filter(item => !states.some(state => state.name === item.state && ["completed", "cancelled"].includes(state.group)))
+  let hiddenClosedStates = $derived(new Set(states
+    .filter((state) => state.group === "completed" || state.group === "cancelled")
+    .map((state) => state.name)));
+  let ticketItems = $derived(listScope === "open"
+    ? filteredItems.filter((item) => !hiddenClosedStates.has(item.state))
     : filteredItems);
+  let scopedStates = $derived(states.filter((state) =>
+    (!filters.state || state.name === filters.state)
+    && (listScope !== "open" || !hiddenClosedStates.has(state.name))
+  ));
   // BETON-224: vaste horizontale state-volgorde — werk-kolommen eerst, dan de
   // rust-rail (done/cancelled/deferred), Archief altijd absoluut laatste.
   let columns = $derived(
-    orderColumns(buildColumns(states, sortItems(filteredItems, sortBy), stateCounts, items))
+    orderColumns(buildColumns(scopedStates, sortItems(ticketItems, sortBy), stateCounts, items))
   );
+  let moreColumns = $derived(columns.filter((col) => col.hasMore));
+  let ticketFiltersActive = $derived(activeFilterCount > 0 || showArchived || listScope === "open");
+  let ticketEmptyMessage = $derived(error ? "board.loadFailed" : !ticketFiltersActive ? "board.noTickets"
+    : moreColumns.length ? "board.noLoadedMatches" : "board.noMatches");
 
   // BETON-362: vorige/volgende in de drawer volgt de volgorde die de
   // gebruiker daadwerkelijk ZIET, niet de ruwe items-array — op het bord dus
@@ -672,12 +740,9 @@
       mineBusy = false;
     }
   }
-  // Vanuit het Account-menu (bits-ui) geopend → uitstellen (zie openOverlaySoon).
   function openMine() {
-    setTimeout(async () => {
-      openOverlay("mine");
-      await loadMine();
-    }, 0);
+    openOverlay("mine");
+    loadMine();
   }
 
   // Inbox (BETON-55 / groepering BETON-228): badge = aantal ongelezen GROEPEN,
@@ -802,7 +867,7 @@
     sideTimer = setTimeout(() => {
       sideTimer = null;
       refreshInbox();
-      if (hasOverlay(overlays, "mine")) loadMine();
+      if (hasOverlay(overlays, "mine") && !ticketOrigin) loadMine();
     }, 250);
   }
   function sideEffectRelevant(type) {
@@ -886,7 +951,8 @@
   // Projectkiezer (BETON-453): Overzicht is de bovenste optie; een project
   // kiezen vanuit het overzicht verlaat het overzicht.
   function pickProject(choice) {
-    const a = projectPickerAction(choice, activeView);
+    navigationOpen = false;
+    const a = projectPickerAction(choice, activeView, ticketView);
     if (a.view) setActiveView(a.view);
     if (a.project) switchProject(a.project);
   }
@@ -895,11 +961,14 @@
       return new Promise(resolve => { if (!knowledgeGuard(() => resolve(switchProject(k, true)))) resolve(); });
     }
     invalidateSearch();
+    exitSelectMode();
     current = k;
     knowledgePage = null;
     rulesQuery = "";
     rulesStatus = "all";
     selectedRef = null;
+    ticketOrigin = null;
+    targetFindings = false;
     filters = { ...DEFAULT_FILTERS };
     searchScope = "project";
     searchResults = [];
@@ -916,9 +985,14 @@
   // echt bevat (toegewezen-aan/label/werklast/milestone + archief-toggle) —
   // niet q (zoekbalk) en niet de snelfilters (chiprij), anders staat er
   // "Filter 1" met een leeg paneel.
-  let panelFilterCount = $derived(countPanelFilters(filters, { archived: showArchived }));
+  let panelFilterCount = $derived(countPanelFilters(filters, { archived: showArchived }) + Number(!!filters.state));
+  function clearTicketFilters() {
+    setListScope("all");
+    clearFilters();
+  }
   async function clearFilters() {
     filters = { ...DEFAULT_FILTERS };
+    showArchived = false;
     if (searchScope === "all") invalidateSearch();
     await loadBoard();
   }
@@ -1023,6 +1097,7 @@
     if (s === searchScope) return;
     invalidateSearch();
     searchScope = s;
+    if (s === "all") exitSelectMode();
     if (s === "all") {
       focusSearch();
       loadRecentAcrossProjects();
@@ -1062,7 +1137,7 @@
   // resetten we de project-specifieke filters/zoek (zoals switchProject). Wordt
   // gebruikt door de drawer (subtaken/relaties/ticketrefs) en
   // de cross-project-panelen (Mijn tickets, Inbox, palette).
-  async function navigateRef(refStr, commentTarget = null) {
+  async function navigateRef(refStr, commentTarget = null, fromRule = null) {
     const key = projectKeyOf(refStr);
     const proj = key && projects.find((p) => p.key.toUpperCase() === key);
     // BETON-411: de drawer gaat OPEN vóór een eventuele board-herlaad. Stond
@@ -1074,7 +1149,9 @@
     // moment waarop hij de states van het oude project toont.
     // BETON-273: optioneel doorscrollen naar een specifieke comment in de drawer
     // (bv. de vraag bij een open-vraag-notificatie).
+    guardrailReturn = fromRule ? { rule: fromRule, ticket: refStr } : null;
     selectedCommentTarget = commentTarget;
+    targetFindings = false;
     selectedRef = refStr;
     if (proj && proj.key !== current) {
       current = proj.key;
@@ -1110,7 +1187,7 @@
   function currentQuery() {
     const q = { ...filters };
     if (activeView !== DEFAULT_VIEW) q.view = activeView;
-    if (activeView === "list") q.listScope = listScope;
+    if (listScope === "open" || activeView === "list") q.listScope = listScope;
     if (activeView === "knowledge") {
       q.wikiScope = knowledgeScope;
       if (knowledgePage) q.wikiPage = knowledgePage;
@@ -1157,10 +1234,14 @@
     }
     invalidateSearch();
     const r = readRoute();
+    guardrailReturn = null;
+    targetFindings = false;
     selectedCommentTarget = r.commentId ?? null;
     const next = resolveProject(projects, r.project);
     filters = { ...DEFAULT_FILTERS, ...filtersFromQuery(r.query) };
     activeView = isView(r.query.view) ? r.query.view : DEFAULT_VIEW;
+    if (activeView === "board" || activeView === "list") ticketView = activeView;
+    exitSelectMode();
     listScope = r.query.listScope === "open" ? "open" : "all";
     knowledgePage = r.query.wikiPage || null;
     knowledgeScope = r.query.wikiScope === "global" ? "global" : "project";
@@ -1177,17 +1258,8 @@
 
   // --- Globale sneltoetsen (BETON-56/64/361) -------------------------------
   let searchEl = $state(null);
-  // BETON-453: onder ~900px is het zoekveld een icoon dat uitklapt. Op
-  // desktop-breedte is het veld altijd zichtbaar (CSS negeert `searchOpen`).
-  let searchOpen = $state(false);
-  async function focusSearch() {
-    searchOpen = true;
-    await tick();
+  function focusSearch() {
     searchEl?.focus();
-  }
-  function onSearchFocusOut(e) {
-    if (e.currentTarget.contains(e.relatedTarget)) return;
-    if (!filters.q && searchScope === "project") searchOpen = false;
   }
   // Kaart-acties (x/a/s/l/e/m) werken op de kaart/rij die net toetsenbordfocus
   // heeft — dezelfde `data-ref`-elementen als navigateCards hieronder.
@@ -1197,8 +1269,7 @@
   let autoEditRef = $state(null);
 
   function focusedCard() {
-    const el = document.activeElement;
-    return el && el.dataset?.ref ? el : null;
+    return document.activeElement?.closest(".card[data-ref], .list-row[data-ref]") ?? null;
   }
 
   function openQuickPicker(items, anchorEl, onselect) {
@@ -1219,16 +1290,18 @@
   // Verplaats de toetsenbordfocus tussen kaarten/rijen (board én lijst). Hergebruikt
   // de bestaande Enter-afhandeling op de kaart zelf (BETON-64 = één implementatie).
   function navigateCards(delta) {
-    const els = [...document.querySelectorAll(".card[data-ref], .list-row[data-ref]")];
+    const els = [...document.querySelectorAll(".workspace-main .card[data-ref], .workspace-main .list-row[data-ref]")];
     if (!els.length) return;
-    let idx = els.indexOf(document.activeElement);
+    let idx = els.indexOf(focusedCard());
     if (idx === -1) idx = delta > 0 ? -1 : 0;
     const next = (idx + delta + els.length) % els.length;
-    els[next]?.focus();
-    els[next]?.scrollIntoView({ block: "nearest" });
+    const row = els[next];
+    const focusTarget = row.querySelector(".title-open, input.selection-checkbox") || row;
+    focusTarget.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
   }
   function onGlobalKey(e) {
-    if (hasOverlay(overlays, "palette")) return; // palette handelt zijn eigen toetsen af
+    if (hasOverlay(overlays, "palette") || hasOverlay(overlays, "mine") || hasOverlay(overlays, "inbox")) return;
     if (isTypingTarget(e.target)) return; // niet kapen tijdens typen
     const action = shortcutAction(e, { chord: gChord ? "g" : null });
     if (!action) return;
@@ -1435,8 +1508,12 @@
       : Array.from(new Set([...selectedRefs, ...refs]));
   }
   function onCardClick(ref, e) {
+    if (e.target.closest("button, input, details")) return;
     if (selectMode) selectWithRange(ref, e);
-    else selectedRef = ref;
+    else {
+      e.currentTarget.focus({ preventScroll: true });
+      selectedRef = ref;
+    }
   }
 
   async function bulkMove(stateName) {
@@ -1578,6 +1655,7 @@
     if (showRules && current) await loadRules(current);
     closeOverlayNamed("new");
     if (created?.item_type === "guardrail" && !showRules) await navigateRef(created.ref);
+    if (ticketOrigin && !selectedRef) closeTicket();
     // Bewust géén drawer openen: de nieuwe kaart verschijnt via loadBoard() (BETON-3).
     await loadBoard();
   }
@@ -1647,212 +1725,39 @@
         </span>
         <span class="wordmark-text">Betonning</span>
       </div>
-      <Select
-        class="tb-project"
-        searchable
-        searchLabel={$t("project.search")}
-        ariaLabel={$t("nav.project")}
-        value={projectPickerValue(activeView, current)}
-        options={projectPickerOptions(projects, current, undefined, $locale)}
-        groups={projectPickerGroups(projects, current, undefined, $locale)}
-        onopen={refreshProjects}
-        onchange={pickProject}
-      />
     </div>
-
-    <!-- MIDDEN: zoeken + scope + één filter-knop (BETON-222). Verborgen in de
-         views die niet over één project gaan: kennis (eigen scope),
-         activiteitenfeed (BETON-372, eigen actor/type-filters) en overzicht
-         (BETON-371, cross-project) — zie hidesProjectFilters. -->
-    <div class="tb-cluster tb-center" class:tb-hidden={showRules || hidesProjectFilters(activeView)}>
-      <button
-        class="icon-btn search-toggle"
-        class:open={searchOpen}
-        onclick={focusSearch}
-        title={$t("nav.search")}
-        aria-label={$t("nav.search")}
-        aria-expanded={searchOpen}
-      >
-        <Search size={16} />
-      </button>
-      <div class="search" class:open={searchOpen} onfocusout={onSearchFocusOut}>
-        <Search size={16} class="search-icon" />
-        <input
-          class="search-input"
-          class:has-clear={!!activeFilterCount}
-          bind:this={searchEl}
-          placeholder={$t(searchScope === "all" ? "search.all" : "search.hint")}
-          aria-label={$t("nav.search")}
-          value={filters.q}
-          oninput={onSearchInput}
-          onchange={onSearchChange}
-        />
-        {#if activeFilterCount}
-          <button
-            class="search-clear"
-            onmousedown={(e) => e.preventDefault()}
-            onclick={clearFilters}
-            title={$uiText("ui.clearFilters")}
-            aria-label={$uiText("ui.clearFilters")}
-          >
-            <X size={14} />
-          </button>
-        {/if}
-        <!-- Zoek-scope ín het veld (BETON-453): een schakelaartje, geen losse
-             segmented control naast het veld. -->
-        <button
-          class="search-scope"
-          class:all={searchScope === "all"}
-          onmousedown={(e) => e.preventDefault()}
-          onclick={() => setScope(searchScope === "all" ? "project" : "all")}
-          aria-pressed={searchScope === "all"}
-          aria-label={$t("search.scope")}
-          title={$t(searchScope === "all" ? "search.toProject" : "search.toAll")}
-        >
-          {#if searchScope === "all"}<Globe size={14} />{:else}<FolderOpen size={14} />{/if}
-          <span class="search-scope-label">{$t(searchScope === "all" ? "search.allProjects" : "search.thisProject")}</span>
-        </button>
-      </div>
-      {#if filterControlsVisible(searchScope)}
-        {#if isMobile}
-          <!-- Telefoon: bestaande filter-bottomsheet hergebruiken. -->
-          <button class="tb-filter-btn" onclick={() => openOverlay("filters")} aria-label={$t("filter.title")}>
-            <SlidersHorizontal size={15} /> <span class="tb-filter-label">Filter</span>{#if panelFilterCount}<span class="filter-count">{panelFilterCount}</span>{/if}
-          </button>
-        {:else}
-          <!-- Desktop: filter-popover onder de knop. -->
-          <Popover.Root bind:open={filterPopoverOpen}>
-            <Popover.Trigger class="tb-filter-btn" aria-label={$t("filter.title")}>
-              <SlidersHorizontal size={15} /> <span class="tb-filter-label">Filter</span>{#if panelFilterCount}<span class="filter-count">{panelFilterCount}</span>{/if}
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content class="tb-filter-pop" align="start" sideOffset={8}>
-                <div class="sheet-head">
-                  <span class="sheet-title">{$t("filter.title")}</span>
-                  {#if activeFilterCount}
-                    <button class="link" onclick={clearFilters}>{$t("filter.clear")}</button>
-                  {/if}
-                </div>
-                {@render filterFields()}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
-        {/if}
-      {/if}
-    </div>
-
-    <!-- RECHTS: primaire nav + Meer-overflow + Nieuw ticket + avatar-menu. -->
     <div class="tb-cluster tb-right">
-      <nav class="tb-nav" aria-label={$t("nav.view")}>
-        <button
-          class="nav-tab"
-          class:tour-target={showTour && tourStep === 0}
-          class:active={!showRules && activeView === "board"}
-          aria-pressed={!showRules && activeView === "board"}
-          title={$t("nav.board")}
-          aria-label={$t("nav.board")}
-          onclick={() => setActiveView("board")}
-        >
-          <LayoutGrid size={16} /> <span class="nav-label">{$t("nav.board")}</span>
-        </button>
-        <button
-          class="nav-tab"
-          class:active={!showRules && activeView === "list"}
-          aria-pressed={!showRules && activeView === "list"}
-          title={$t("nav.list")}
-          aria-label={$t("nav.list")}
-          onclick={() => setActiveView("list")}
-        >
-          <List size={16} /> <span class="nav-label">{$t("nav.list")}</span>
-        </button>
-        {#if me?.kind === "human"}
-          <button class="nav-tab" class:active={!showRules && activeView === "knowledge"} aria-pressed={!showRules && activeView === "knowledge"} title={$t("knowledge.title")} aria-label={$t("knowledge.title")} onclick={() => setActiveView("knowledge")}><BookOpen size={16} /><span class="nav-label">{$t("knowledge.title")}</span></button>
-        {/if}
-        <button class="nav-tab" class:active={showRules} aria-pressed={showRules} aria-label={$t("rules.title")} title={$t("rules.title")} onclick={() => { const open = () => { exitSelectMode(); showRules = true; }; if (activeView === "knowledge" && knowledgeGuard) knowledgeGuard(open); else open(); }}><ShieldAlert size={16} /><span class="nav-label">{$t("rules.title")}</span></button>
-        <button
-          class="nav-tab"
-          class:active={!showRules && activeView === "activity"}
-          aria-pressed={!showRules && activeView === "activity"}
-          title={$t("nav.activity")}
-          aria-label={$t("nav.activity")}
-          onclick={() => setActiveView("activity")}
-        >
-          <History size={16} /> <span class="nav-label">{$t("nav.activity")}</span>
-        </button>
-      </nav>
-
-      <!-- Inbox is een paneel en geen view: bel-icoon met badge (BETON-453). -->
-      <button
-        class="icon-btn tb-inbox"
-        class:tour-target={showTour && tourStep === 2}
-        class:active={hasOverlay(overlays, "inbox")}
-        aria-pressed={hasOverlay(overlays, "inbox")}
-        title="Inbox"
-        aria-label={"Inbox" + (inboxUnread ? " — " + $t("inbox.unread", {count: inboxUnread}) : "") + (knowledgeScopes.length ? " — " + $t("wiki.review") : "")}
-        onclick={() => { refreshInbox(); openOverlay("inbox"); }}
-      >
-        <Bell size={18} />
-        {#if inboxUnread}<span class="inbox-badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
-        {#if knowledgeScopes.length}<span class="inbox-knowledge-badge" title={$t("wiki.review")} aria-hidden="true"></span>{/if}
-      </button>
-
-      <!-- "Meer": laagfrequente project- en (mens-only) beheer-acties. -->
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="icon-btn tb-more" title={$t("nav.more")} aria-label={$t("nav.more")}>
-          <MoreHorizontal size={18} />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content class="tb-menu" align="end" sideOffset={6}>
-            <DropdownMenu.Group>
-              <DropdownMenu.GroupHeading class="tb-menu-head">{$t("nav.projectActions")}</DropdownMenu.GroupHeading>
-              <DropdownMenu.Item class="tb-menu-item" onSelect={toggleSelectMode}>
-                <ListChecks size={15} /> {$t(selectMode ? "nav.endSelection" : "nav.selectMany")}
-              </DropdownMenu.Item>
-              {#if current}
-                <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("settings")}>
-                  <Settings size={15} /> {$t("nav.projectSettings")}
-                </DropdownMenu.Item>
+      {#if canManageInstallation(me) || me?.kind === "human"}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger class="icon-btn" title={$t("settings.administration")} aria-label={$t("settings.administration")}>
+            <Settings size={18} />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content class="tb-menu" align="end" sideOffset={6}>
+              <DropdownMenu.Group>
+                <DropdownMenu.GroupHeading class="tb-menu-head">{$t("settings.administration")}</DropdownMenu.GroupHeading>
+                {#if canManageInstallation(me)}
+                  <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("installation")}>
+                    <Settings size={15} /> {$t("installation.title")}
+                  </DropdownMenu.Item>
+                {/if}
                 {#if me?.kind === "human"}
-                  <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("chat")}>
-                    <MessageSquare size={15} /> {$t("nav.triage")}
+                  <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("agents")}>
+                    <Bot size={15} /> {$t("nav.agents")}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("deliveries")}>
+                    <Webhook size={15} /> {$t("nav.deliveries")}
                   </DropdownMenu.Item>
                 {/if}
-              {/if}
-            </DropdownMenu.Group>
-            <div class="tb-menu-sep" role="separator"></div>
-            <DropdownMenu.Group>
-              <DropdownMenu.GroupHeading class="tb-menu-head">{$t("nav.siteActions")}</DropdownMenu.GroupHeading>
-              <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("projects")}>
-                <FolderCog size={15} /> {$t("nav.projects")}
-              </DropdownMenu.Item>
-              {#if canManageInstallation(me)}
-                <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("installation")}>
-                  <Settings size={15} /> {$t("installation.title")}
-                </DropdownMenu.Item>
-              {/if}
-              {#if me?.kind === "human"}
-                <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("agents")}>
-                  <Bot size={15} /> {$t("nav.agents")}
-                </DropdownMenu.Item>
-                {#if !current}
-                  <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("chat")}>
-                    <MessageSquare size={15} /> {$t("nav.triage")}
-                  </DropdownMenu.Item>
-                {/if}
-                <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("deliveries")}>
-                  <Webhook size={15} /> {$t("nav.deliveries")}
-                </DropdownMenu.Item>
-              {/if}
-            </DropdownMenu.Group>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
-
+              </DropdownMenu.Group>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      {/if}
       <button disabled={projectReadOnly} class="primary tb-new" class:tour-target={showTour && tourStep === 1 && !projectReadOnly} onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
         <Plus size={16} /> <span class="tb-label">{$t("nav.newTicket")}</span>
       </button>
 
-      <!-- Avatar-menu: eigen instellingen, mijn tickets, thema, live, uitloggen. -->
       {#if me}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger class="user-chip" title="Account (@{me.handle}) — {updateStatus}" aria-label="Account (@{me.handle}) — {updateStatus}">
@@ -1870,9 +1775,6 @@
               </DropdownMenu.Item>
               <DropdownMenu.Item class="tb-menu-item" onSelect={() => openOverlaySoon("userSettings")}>
                 <Settings size={15} /> {$t("nav.mySettings")}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item class="tb-menu-item" onSelect={openMine}>
-                <UserCheck size={15} /> {$t("nav.myTickets")}
               </DropdownMenu.Item>
               <div class="tb-menu-sep" role="separator"></div>
               <DropdownMenu.Item class="tb-menu-item" closeOnSelect={false} onSelect={cycleTheme}>
@@ -1893,6 +1795,75 @@
     </div>
   </header>
 
+  <div class="workspace">
+    <div class="workspace-navigation">
+      <button class="navigation-toggle" class:tour-target={showTour && !navigationOpen && (tourStep === 2 || (tourStep === 0 && !showTickets))} aria-expanded={navigationOpen} aria-controls="workspace-nav" onclick={() => (navigationOpen = !navigationOpen)}>
+        <Menu size={18} />
+        <span>{activeView === "overview" ? $t("project.overview") : currentName || $t("nav.navigation")}</span>
+        {#if inboxUnread && !navigationOpen}<span class="inbox-badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
+        <ChevronDown size={16} />
+      </button>
+      <nav id="workspace-nav" class="workspace-nav" class:expanded={navigationOpen} aria-label={$t("nav.navigation")}>
+        <button class="destination tb-inbox" class:tour-target={showTour && tourStep === 2}
+          aria-pressed={hasOverlay(overlays, "inbox")}
+          aria-label={$t("nav.inbox") + (inboxUnread ? " · " + $t("inbox.unread", {count: inboxUnread}) : "") + (knowledgeScopes.length ? " · " + $t("wiki.review") : "")}
+          onclick={(event) => { event.currentTarget.focus({ preventScroll: true }); refreshInbox(); openOverlay("inbox"); }}>
+          <Bell size={16} /> {$t("nav.inbox")}
+          {#if inboxUnread}<span class="inbox-badge" aria-hidden="true">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
+          {#if knowledgeScopes.length}<span class="inbox-knowledge-badge" title={$t("wiki.review")} aria-hidden="true"></span>{/if}
+        </button>
+        <button class="destination" aria-pressed={hasOverlay(overlays, "mine")}
+          onclick={(event) => { event.currentTarget.focus({ preventScroll: true }); openMine(); }}>
+          <UserCheck size={16} /> {$t("nav.myTickets")}
+        </button>
+        <div class="nav-group">
+          <div class="nav-project-heading">
+            <span>{$t("nav.projectPicker")}</span>
+            <button class="icon-btn" title={$t("nav.projects")} aria-label={$t("nav.projects")} onclick={() => openOverlay("projects")}>
+              <FolderCog size={16} />
+            </button>
+          </div>
+          <Select
+            class="tb-project"
+            searchable
+            searchLabel={$t("project.search")}
+            ariaLabel={$t("nav.project")}
+            value={projectPickerValue(activeView, current)}
+            options={projectPickerOptions(projects, current, undefined, $locale)}
+            groups={projectPickerGroups(projects, current, undefined, $locale)}
+            onopen={refreshProjects}
+            onchange={pickProject}
+          />
+          {#if current && activeView !== "overview"}
+            <button class="destination" aria-current={showTickets ? "page" : undefined}
+              class:tour-target={showTour && tourStep === 0 && !showTickets}
+              onclick={() => setActiveView(ticketView)}><List size={16} /> {$t("nav.tickets")}</button>
+            {#if me?.kind === "human"}
+              <button class="destination" aria-current={!showRules && activeView === "knowledge" ? "page" : undefined}
+                onclick={() => setActiveView("knowledge")}><BookOpen size={16} /> {$t("knowledge.title")}</button>
+            {/if}
+            <button class="destination" aria-current={showRules ? "page" : undefined}
+              onclick={openRules}><ShieldAlert size={16} /> {$t("rules.title")}</button>
+            <button class="destination" aria-current={!showRules && activeView === "activity" ? "page" : undefined}
+              onclick={() => setActiveView("activity")}><History size={16} /> {$t("nav.activity")}</button>
+            {#if me?.kind === "human"}
+              <button class="destination" aria-pressed={hasOverlay(overlays, "chat")} title={currentName}
+                onclick={() => openOverlay("chat")}>
+                <MessageSquare size={16} /> {$t("nav.triage")}
+              </button>
+            {/if}
+            <button class="destination" onclick={() => openOverlay("settings")}>
+              <Settings size={16} /> {$t("nav.projectSettings")}
+            </button>
+          {:else if me?.kind === "human"}
+            <button class="destination" aria-pressed={hasOverlay(overlays, "chat")} onclick={() => openOverlay("chat")}>
+              <MessageSquare size={16} /> {$t("nav.triage")} · {$t("triage.global")}
+            </button>
+          {/if}
+        </div>
+      </nav>
+    </div>
+    <main class="workspace-main">
   {#if showTour}
     <OnboardingTour
       bind:step={tourStep}
@@ -1905,10 +1876,96 @@
     />
   {/if}
 
+      {#if showTickets && current}
+        <section class="ticket-header" aria-label={$t("nav.tickets")}>
+          <div class="ticket-heading">
+            <h1>{$t("nav.tickets")}</h1>
+            <div class="ticket-view" role="group" aria-label={$t("nav.view")}>
+              <button aria-pressed={activeView === "board"} class:tour-target={showTour && tourStep === 0}
+                onclick={() => setActiveView("board")}><LayoutGrid size={15} /> {$t("nav.board")}</button>
+              <button aria-pressed={activeView === "list"}
+                onclick={() => setActiveView("list")}><List size={15} /> {$t("nav.list")}</button>
+            </div>
+          </div>
+          <div class="ticket-controls">
+            <div class="search">
+              <Search size={16} class="search-icon" />
+              <input
+                class="search-input"
+                class:has-clear={!!activeFilterCount}
+                bind:this={searchEl}
+                placeholder={$t(searchScope === "all" ? "search.all" : "search.hint")}
+                aria-label={$t("nav.search")}
+                value={filters.q}
+                oninput={onSearchInput}
+                onchange={onSearchChange}
+              />
+              {#if activeFilterCount}
+                <button
+                  class="search-clear"
+                  onmousedown={(e) => e.preventDefault()}
+                  onclick={clearFilters}
+                  title={$uiText("ui.clearFilters")}
+                  aria-label={$uiText("ui.clearFilters")}
+                >
+                  <X size={14} />
+                </button>
+              {/if}
+              <!-- Zoek-scope ín het veld (BETON-453): een schakelaartje, geen losse
+                   segmented control naast het veld. -->
+              <button
+                class="search-scope"
+                class:all={searchScope === "all"}
+                onmousedown={(e) => e.preventDefault()}
+                onclick={() => setScope(searchScope === "all" ? "project" : "all")}
+                aria-pressed={searchScope === "all"}
+                aria-label={$t("search.scope")}
+                title={$t(searchScope === "all" ? "search.toProject" : "search.toAll")}
+              >
+                {#if searchScope === "all"}<Globe size={14} />{:else}<FolderOpen size={14} />{/if}
+                <span class="search-scope-label">{$t(searchScope === "all" ? "search.allProjects" : "search.thisProject")}</span>
+              </button>
+            </div>
+            {#if filterControlsVisible(searchScope)}
+              {#if isMobile}
+                <!-- Telefoon: bestaande filter-bottomsheet hergebruiken. -->
+                <button class="tb-filter-btn" onclick={() => openOverlay("filters")} aria-label={$t("filter.title")}>
+                  <SlidersHorizontal size={15} /> <span>{$t("filter.title")}</span>{#if panelFilterCount}<span class="filter-count">{panelFilterCount}</span>{/if}
+                </button>
+              {:else}
+                <!-- Desktop: filter-popover onder de knop. -->
+                <Popover.Root bind:open={filterPopoverOpen}>
+                  <Popover.Trigger class="tb-filter-btn" aria-label={$t("filter.title")}>
+                    <SlidersHorizontal size={15} /> <span>{$t("filter.title")}</span>{#if panelFilterCount}<span class="filter-count">{panelFilterCount}</span>{/if}
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content class="tb-filter-pop" align="start" sideOffset={8}>
+                      <div class="sheet-head">
+                        <span class="sheet-title">{$t("filter.title")}</span>
+                        {#if activeFilterCount || showArchived}
+                          <button class="link" onclick={clearFilters}>{$t("filter.clear")}</button>
+                        {/if}
+                      </div>
+                      {@render filterFields()}
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
+              {/if}
+              <SegmentedControl ariaLabel={$t("list.scope")} variant="soft" itemAria="pressed"
+                options={[{value:"open", label:$t("list.open")}, {value:"all", label:$t("list.all")}]}
+                value={listScope} onchange={setListScope} />
+              {#if !projectReadOnly}
+                <button aria-pressed={selectMode} onclick={toggleSelectMode}><ListChecks size={15} /> {$t("nav.selectMany")}</button>
+              {/if}
+            {/if}
+          </div>
+        </section>
+      {/if}
+
   <!-- Eén cross-project resultaatregel, gedeeld door de zoekresultaten en de
        "Recent gewijzigd"-lijst in de "Alle projecten"-scope (BETON-225/BETON-7). -->
   {#snippet resultRow(r)}
-    <button class="result-row" onclick={() => openResult(r.ref, r.comment_id ?? null)}>
+    <button class="result-row" onclick={(e) => { e.currentTarget.focus({ preventScroll: true }); openResult(r.ref, r.comment_id ?? null); }}>
       <span class="result-proj" title={r.projectName}>{r.project}</span>
       <span class="ref">{r.ref}</span>
       <span class="result-title">{r.title}</span>
@@ -1932,7 +1989,7 @@
       />
     </label>
     <label class="field">
-      <span>Label</span>
+      <span>{$t("ticket.labels")}</span>
       <Select
         value={filters.label}
         options={[{ value: "", label: $t("filter.allLabels") }, ...projectLabels.map((l) => ({ value: l.name, label: l.name }))]}
@@ -1941,7 +1998,7 @@
     </label>
     {#if milestones.length}
       <label class="field">
-        <span>Milestone</span>
+        <span>{$t("ticket.milestone")}</span>
         <Select
           value={filters.milestone}
           options={[{ value: "", label: $t("filter.allMilestones") }, ...milestones.map((m) => ({ value: m.name, label: m.name }))]}
@@ -1949,18 +2006,17 @@
         />
       </label>
     {/if}
-    {#if activeView === "list"}
-      <!-- BETON-357: statusfilter alleen in de lijst — het bord toont de state
-           al via de kolommen, dus daar zou dit filter alleen kolommen wegvegen. -->
-      <label class="field">
-        <span>{$t("ticket.state")}</span>
-        <Select
-          value={filters.state}
-          options={[{ value: "", label: $t("filter.allStates") }, ...states.map((s) => ({ value: s.name, label: s.name }))]}
-          onchange={(v) => { filters.state = v; if (v) { listScope = "all"; writePersisted(LIST_SCOPE_KEY, "all"); } }}
-        />
-      </label>
-    {/if}
+    <label class="field">
+      <span>{$t("ticket.state")}</span>
+      <Select
+        value={filters.state}
+        options={[{ value: "", label: $t("filter.allStates") }, ...states.map((s) => ({ value: s.name, label: s.name }))]}
+        onchange={(v) => {
+          if (hiddenClosedStates.has(v)) setListScope("all");
+          filters.state = v;
+        }}
+      />
+    </label>
     <label class="field">
       <span>{$t("ticket.workload")}</span>
       <Select
@@ -1984,7 +2040,7 @@
   {/snippet}
 
   <!-- Snelfilters (BETON-357): één klik, client-side, geen popover nodig. -->
-  {#if !showRules && !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
+  {#if showTickets && filterControlsVisible(searchScope)}
     <div class="quick-filters" role="region" aria-label={$t("filter.quick")}>
       <Chip tone="label" hue={220} selected={filters.mine} onclick={() => toggleQuickFilter("mine")}>
         {$t("filter.mine")}
@@ -2008,7 +2064,7 @@
   {/if}
 
   <!-- Actieve filters als verwijderbare chips onder de bar (BETON-222). -->
-  {#if activeFilterCount && !showRules && !hidesProjectFilters(activeView) && filterControlsVisible(searchScope)}
+  {#if activeFilterCount && showTickets && filterControlsVisible(searchScope)}
     <div class="filter-chips" role="region" aria-label={$t("filter.active")}>
       {#each filterChips as chip (chip.key)}
         <Chip removable onremove={() => clearOneFilter(chip.key)}>
@@ -2025,7 +2081,7 @@
     </div>
   {/if}
 
-  {#if selectMode}
+  {#if showTickets && selectMode}
     <div class="bulk-bar" role="region" aria-label={$uiText("bulk.actions")}>
       <span class="bulk-count">{$uiText("bulk.selected", {count: selectedRefs.length})}</span>
       <label class="bulk-move">
@@ -2051,7 +2107,7 @@
         />
       </label>
       <label class="bulk-move">
-        <span>Label</span>
+        <span>{$t("ticket.labels")}</span>
         <SegmentedControl
           variant="pill"
           ariaLabel={$uiText("ui.changeLabel")}
@@ -2073,7 +2129,7 @@
       </label>
       {#if milestones.length}
         <label class="bulk-move">
-          <span>Milestone</span>
+          <span>{$t("ticket.milestone")}</span>
           <Select
             action
             value=""
@@ -2101,7 +2157,7 @@
       >
         <Archive size={15} /> {$t("drawer.archive")}
       </button>
-      <button class="ghost sm bulk-done" onclick={exitSelectMode}>{$uiText("bulk.done")}</button>
+      <button class="ghost sm bulk-done" onclick={exitSelectMode}>{$t("common.cancel")}</button>
     </div>
   {/if}
 
@@ -2111,7 +2167,7 @@
         <span class="sheet-grip"></span>
         <div class="sheet-head">
           <span class="sheet-title">{$t("filter.title")}</span>
-          {#if activeFilterCount}
+          {#if activeFilterCount || showArchived}
             <button class="link" onclick={clearFilters}>{$t("filter.clear")}</button>
           {/if}
         </div>
@@ -2165,17 +2221,18 @@
                 {#if rule.guardrail_proposal && status !== "concept"}<span>{$t("rules.concept")}</span>{/if}
               </div>
               <h2><button class="rule-title" onclick={() => navigateRef(rule.ref)}>{rule.title}</button></h2>
-              <p class="rule-body">{rule.guardrail_md || rule.guardrail_proposal?.guardrail_md || ""}</p>
               <div class="rule-meta">
                 {#if scopeKind}
                   <span>{$t("rules.scope")} · {scopeKind === "project" ? $t("rules.project") : scope?.join(", ") || $t("rules.emptyLabels")}</span>
                 {/if}
+                <span>{$t("rules.taskCount", { count: rule.matching_tasks?.count ?? 0 })}</span>
                 {#if rule.guardrail_review_by}<span>{$uiText("guardrail.reviewOn", {date: rule.guardrail_review_by})}</span>{/if}
               </div>
+              <p class="rule-body">{rule.guardrail_md || rule.guardrail_proposal?.guardrail_md || ""}</p>
               <button class="link rule-open" onclick={() => navigateRef(rule.ref)}>{$t("rules.open")} <ChevronRight size={15} /></button>
             </div>
             {#if status === "active"}
-              <aside><GuardrailTasks {rule} onopen={navigateRef} preview /></aside>
+              <aside><GuardrailTasks {rule} onopen={(ref) => navigateRef(ref, null, ref === rule.ref ? null : rule.ref)} preview /></aside>
             {/if}
           </article>
         {:else}
@@ -2202,7 +2259,7 @@
     <Overview
       {liveTick}
       onopen={(key) => {
-        setActiveView("board");
+        setActiveView(ticketView);
         switchProject(key);
       }}
     />
@@ -2277,10 +2334,10 @@
     </section>
   {:else if activeView === "list"}
     <ListView
-      items={listItems}
-      {listScope}
-      onscopechange={setListScope}
-      moreColumns={listScope === "all" ? columns.filter((col) => col.hasMore && (!filters.state || filters.state === col.name)) : []}
+      items={ticketItems}
+      {moreColumns}
+      emptyTitle={$t(ticketEmptyMessage)}
+      onclear={!error && ticketFiltersActive ? clearTicketFilters : undefined}
       {colBusy}
       onloadmore={loadMoreColumn}
       preferenceKey={`betonning-list-columns:${me?.handle ?? ""}`}
@@ -2297,7 +2354,12 @@
       onorder={(refs) => (listOrderRefs = refs)}
     />
   {:else}
-    <nav class="col-nav" aria-label="Kolommen">
+    {#if !ticketItems.length}
+      <EmptyState icon={List} title={$t(ticketEmptyMessage)}
+        actionLabel={$t("filter.clear")} onAction={!error && ticketFiltersActive ? clearTicketFilters : undefined} />
+    {/if}
+    {#if ticketItems.length || !ticketFiltersActive || moreColumns.length}
+    <nav class="col-nav" aria-label={$t("list.columns")}>
       {#each columns as col (col.name)}
         <button class="col-nav-chip" class:closed={col.closed} onclick={() => scrollToCol(col.name)}>
           <span class="col-dot" style:background={dotColor(col)}></span>
@@ -2379,6 +2441,8 @@
           </div>
           {#if !isCollapsed(col)}
           {#each col.items as item (item.ref)}
+            {@const labelGroups = splitModelLabels(item.labels)}
+            {@const relations = cardRelationPills(item)}
             <div
               class="card"
               class:dragging={dragRef === item.ref}
@@ -2406,13 +2470,6 @@
                   />
                 {/if}
                 <span class="ref">{item.ref}</span>
-                {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
-                {#if item.archived_at}
-                  <span class="card-arch-badge" title={$uiText("ui.archived")}>
-                    <Archive size={11} /> {$t("drawer.archived")}
-                  </span>
-                {/if}
-                <WorkloadBadge workload={item.workload} />
                 {#if item.locked}
                   <!-- BETON-302: noodstop — agents zwijgen op dit ticket. Op de
                        kaart zichtbaar, anders is "waarom reageert er niemand?"
@@ -2445,12 +2502,6 @@
                     <ShieldQuestionMark size={15} strokeWidth={2.5} />
                   </span>
                 {/if}
-                {#if item.has_open_question}
-                  <!-- BETON-275: markering dat er een open vraag op dit item staat. -->
-                  <span class="card-question" title={$uiText("board.openQuestion")}>
-                    <MessageCircleQuestion size={15} strokeWidth={2.5} />
-                  </span>
-                {/if}
                 {#if item.has_unread}
                   <!-- BETON-281: markering dat er ongelezen comments op dit item
                        staan (naast een eventuele open vraag hierboven). -->
@@ -2461,89 +2512,97 @@
               </div>
               <div class="card-title">{item.title}</div>
               <ItemAction {item} />
-              {#if item.children_total}
-                <div
-                  class="card-progress"
-                  class:done={item.children_done === item.children_total}
-                  title={$uiText("board.childrenProgress", {done: item.children_done, total: item.children_total})}
-                >
-                  {$uiText("board.childrenCount", {done: item.children_done, total: item.children_total})}
+              {#if item.assignee}
+                <div class="card-owner">
+                  <Avatar handle={item.assignee} avatarUrl={avatarMap.get(item.assignee)} size={20} />
+                  <span>@{item.assignee}</span>
                 </div>
               {/if}
-              {#if item.deferred_until}
-                <div class="card-deferred" title={$uiText("board.deferred", {date: item.deferred_until})}>
-                  {$uiText("board.waitUntil", {date: item.deferred_until})}
-                </div>
-              {/if}
-              <DueBadge due={item.due_date} card />
-              {#if item.milestone}
-                <div class="card-milestone" title="Milestone {item.milestone}">
-                  <Flag size={11} />{item.milestone}
-                </div>
-              {/if}
-              {#if cardRelationPills(item).length}
-                  {@const otherRelations = cardRelationPills(item).filter(rel => !(rel.type === "blocked_by" && item.work_signals?.blocked_by?.includes(rel.ref)))}
-                <!-- BETON-344: relaties (+ "subtaak van") onderaan de kaart als
-                     gekleurde icoon+nummer-pill — géén projectslug (ruis binnen
-                     hetzelfde board; het type staat in de tooltip), en bewust
-                     géén Chip: behoud exact de hoogte van de label-tags
-                     (Chip.svelte's interactieve tone-label-variant is hoger/
-                     omlijnd — deze pill kopieert i.p.v. daarvan de STATISCHE
-                     tone-label-opmaak, zie .card-rel hieronder). Elke pill
-                     opent het gerelateerde ticket zonder de eigen kaart te
-                     openen (stopPropagation). -->
-                <div class="card-relations">
-                  {#each cardRelationPills(item).filter(rel => otherRelations.length <= 3 || (rel.type === "blocked_by" && item.work_signals?.blocked_by?.includes(rel.ref))) as rel (rel.type + rel.ref)}
-                    {@const meta = relationMeta(rel.type, $locale)}
-                    {#if meta}
-                      {@const Icon = meta.icon}
-                      <button
-                        type="button"
-                        class="card-rel"
-                        style:--label-h={relationHue(rel.type)}
-                        title="{meta.label}: {rel.ref}"
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          navigateRef(rel.ref);
-                        }}
-                      >
-                        <Icon size={11} strokeWidth={2.25} />
-                        {meta.label}: {rel.ref}
-                      </button>
+              <details class="card-details">
+                <summary>{$t("board.cardDetails")}</summary>
+                <div class="card-details-body">
+                  <div class="card-detail-markers">
+                    {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
+                    {#if item.archived_at}
+                      <span class="card-arch-badge" title={$uiText("ui.archived")}>
+                        <Archive size={11} /> {$t("drawer.archived")}
+                      </span>
                     {/if}
-                  {/each}
-                  {#if otherRelations.length > 3}
-                    <button class="card-rel" style:--label-h={210}
-                      title={otherRelations.map(rel => `${relationMeta(rel.type, $locale)?.label || rel.type}: ${rel.ref}`).join("; ")}
-                      onclick={(e) => { e.stopPropagation(); selectedRef = item.ref; }}>
-                      {$t("action.relations", {count:otherRelations.length})}
-                    </button>
-                  {/if}
-                </div>
-              {/if}
-              {#if (item.labels && item.labels.length) || item.assignee || item.last_activity_at || item.created_at}
-                <div class="card-foot">
-                  <span class="card-labels">
-                    {#each splitModelLabels(item.labels).plain as l}
-                      <Chip tone="label" hue={labelHueOf(l, projectKeyOfRef(item.ref))}>{l}</Chip>
-                    {/each}
-                    {#each splitModelLabels(item.labels).models as m}
-                      <span class="model-label" title={$t("list.workClass")}><Cpu size={11} />{m}</span>
-                    {/each}
-                  </span>
-                  {#if item.last_activity_at || item.created_at}
-                    <span
-                      class="card-date"
-                      title={$uiText("board.changedAt", {time: absoluteTime(item.last_activity_at || item.created_at, $locale)})}
+                    <WorkloadBadge workload={item.workload} />
+                  </div>
+                  {#if item.children_total}
+                    <div
+                      class="card-progress"
+                      class:done={item.children_done === item.children_total}
+                      title={$uiText("board.childrenProgress", {done: item.children_done, total: item.children_total})}
                     >
-                      {formatTimestamp(item.last_activity_at || item.created_at, undefined, $locale)}
+                      {$uiText("board.childrenCount", {done: item.children_done, total: item.children_total})}
+                    </div>
+                  {/if}
+                  {#if item.deferred_until}
+                    <div class="card-deferred" title={$uiText("board.deferred", {date: item.deferred_until})}>
+                      {$uiText("board.waitUntil", {date: item.deferred_until})}
+                    </div>
+                  {/if}
+                  <DueBadge due={item.due_date} card />
+                  {#if item.milestone}
+                    <div class="card-milestone" title={`${$t("ticket.milestone")} · ${item.milestone}`}>
+                      <Flag size={11} />{item.milestone}
+                    </div>
+                  {/if}
+                  {#if relations.length}
+                    <!-- BETON-344: relaties (+ "subtaak van") onderaan de kaart als
+                         gekleurde icoon+nummer-pill — géén projectslug (ruis binnen
+                         hetzelfde board; het type staat in de tooltip), en bewust
+                         géén Chip: behoud exact de hoogte van de label-tags
+                         (Chip.svelte's interactieve tone-label-variant is hoger/
+                         omlijnd — deze pill kopieert i.p.v. daarvan de STATISCHE
+                         tone-label-opmaak, zie .card-rel hieronder). Elke pill
+                         opent het gerelateerde ticket zonder de eigen kaart te
+                         openen (stopPropagation). -->
+                    <div class="card-relations">
+                      {#each relations as rel (rel.type + rel.ref)}
+                        {@const meta = relationMeta(rel.type, $locale)}
+                        {#if meta}
+                          {@const Icon = meta.icon}
+                          <button
+                            type="button"
+                            class="card-rel"
+                            style:--label-h={relationHue(rel.type)}
+                            title="{meta.label}: {rel.ref}"
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              e.currentTarget.focus({ preventScroll: true });
+                              navigateRef(rel.ref);
+                            }}
+                          >
+                            <Icon size={11} strokeWidth={2.25} />
+                            {meta.label}: {rel.ref}
+                          </button>
+                        {/if}
+                      {/each}
+                    </div>
+                  {/if}
+                  <div class="card-foot">
+                    <span class="card-labels">
+                      {#each labelGroups.plain as l}
+                        <Chip tone="label" hue={labelHueOf(l, projectKeyOfRef(item.ref))}>{l}</Chip>
+                      {/each}
+                      {#each labelGroups.models as m}
+                        <span class="model-label" title={$t("list.workClass")}><Cpu size={11} />{m}</span>
+                      {/each}
                     </span>
-                  {/if}
-                  {#if item.assignee}
-                    <Avatar handle={item.assignee} avatarUrl={avatarMap.get(item.assignee)} size={22} />
-                  {/if}
+                    {#if item.last_activity_at || item.created_at}
+                      <span
+                        class="card-date"
+                        title={$uiText("board.changedAt", {time: absoluteTime(item.last_activity_at || item.created_at, $locale)})}
+                      >
+                        {formatTimestamp(item.last_activity_at || item.created_at, undefined, $locale)}
+                      </span>
+                    {/if}
+                  </div>
                 </div>
-              {/if}
+              </details>
               {#if item.progress_percent != null}
                 <div class="card-estimate-track" role="progressbar" aria-label={$t("board.estimatedProgress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress_percent}><div class="card-estimate-fill" style:width="{item.progress_percent}%"></div></div>
               {/if}
@@ -2570,7 +2629,11 @@
         </div>
       {/each}
     </div>
+    {/if}
   {/if}
+
+    </main>
+  </div>
 
   {#if hasOverlay(overlays, "new")}
     <NewItem
@@ -2583,7 +2646,7 @@
       {milestones}
       defaultState={newColumn}
       initial={newItemInitial}
-      onclose={() => closeOverlayNamed("new")}
+      onclose={() => { closeOverlayNamed("new"); if (ticketOrigin && !selectedRef) closeTicket(); }}
       oncreated={onCreated}
       onerror={(msg) => (error = msg)}
     />
@@ -2611,7 +2674,7 @@
   {#if hasOverlay(overlays, "chat") && me?.kind === "human"}
     <TriageChat
       {me}
-      project={current}
+      project={activeView === "overview" ? null : current}
       projectName={currentName}
       onclose={() => closeOverlayNamed("chat")}
       onopenref={(r) => { closeOverlayNamed("chat"); navigateRef(r); }}
@@ -2679,11 +2742,11 @@
           <div class="mine-controls">
             <SegmentedControl
               variant="joined"
-              ariaLabel="Groeperen"
+              ariaLabel={$t("nav.groupTickets")}
               value={mineGroup}
               onchange={(v) => (mineGroup = v)}
               options={[
-                { value: "project", label: "Project" },
+                { value: "project", label: $t("nav.project") },
                 { value: "state", label: $t("ticket.state") },
               ]}
             />
@@ -2700,7 +2763,7 @@
           <div class="mine-body">
             {#each mineGroups as g (g.label)}
               <h3 class="mine-group-head">{g.label} <span class="mine-count">{g.items.length}</span></h3>
-              <ListView preferenceKey={`betonning-list-columns:${me?.handle ?? ""}`} items={g.items} {stateColors} {avatarMap} {virtualHandles} onopen={(r) => { closeOverlayNamed("mine"); navigateRef(r); }} />
+              <ListView preferenceKey={`betonning-list-columns:${me?.handle ?? ""}`} items={g.items} {stateColors} {avatarMap} {virtualHandles} onopen={openPanelTicket} />
             {/each}
           </div>
         {/if}
@@ -2713,7 +2776,8 @@
       {liveTick}
       {knowledgeScopes}
       {avatarMap}
-      onopen={(r, cmtId) => { closeOverlayNamed("inbox"); navigateRef(r, cmtId); }}
+      onopen={openPanelTicket}
+      onreview={(r) => openPanelTicket(r, null, true)}
       onseen={refreshInbox}
       onknowledge={(project) => {
         const open = async () => { closeOverlayNamed("inbox"); if (project && project !== current) await switchProject(project, true); knowledgeScope = project ? "project" : "global"; knowledgePage = null; knowledgeReview = true; knowledgeEntry++; setActiveView("knowledge", true); };
@@ -2779,11 +2843,18 @@
       {milestones}
       {me}
       {liveTick}
-      siblings={visibleRefs}
+      siblings={ticketOrigin ? [] : visibleRefs}
       targetCommentId={selectedCommentTarget}
-      onclose={() => (selectedRef = null)}
+      {targetFindings}
+      onscrolledtofindings={() => (targetFindings = false)}
+      {returnRule}
+      onclose={() => {
+        if (returnRule) navigateRef(returnRule);
+        else closeTicket();
+      }}
       onchanged={() => { loadBoard(); if (showRules && current) loadRules(current); }}
       onopen={(r) => navigateRef(r)}
+      onmatchingtask={(r) => navigateRef(r, null, selectedRef)}
       onscrolledtocomment={() => (selectedCommentTarget = null)}
       onduplicate={onDuplicate}
       onnew={onNewSubtask}
@@ -2794,8 +2865,73 @@
 {/if}
 
 <style>
+  .workspace {
+    display: grid;
+    grid-template-columns: clamp(204px, 16vw, 256px) minmax(0, 1fr);
+    min-height: calc(100dvh - 56px);
+  }
+  .workspace-main { min-width: 0; }
+  .workspace-navigation { min-width: 0; background: var(--surface); border-right: 1px solid var(--border); }
+  .navigation-toggle { display: none; }
+  .workspace-nav, .nav-group { display: flex; flex-direction: column; gap: 4px; }
+  .workspace-nav {
+    position: sticky; top: 60px; padding: 14px 12px;
+    max-height: calc(100dvh - 60px); overflow-y: auto;
+  }
+  .nav-group { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+  .nav-project-heading {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-left: 10px; color: var(--text-secondary);
+    font-size: var(--text-sm); font-weight: 600;
+  }
+  .nav-group :global(.tb-project) { max-width: 100%; width: 100%; margin-bottom: 8px; }
+  .workspace-nav .destination {
+    justify-content: flex-start; text-align: left; min-height: 38px; gap: 10px;
+    padding: 6px 10px; border: 0; background: transparent; box-shadow: none;
+    white-space: normal; color: var(--text-secondary); font-weight: 500;
+  }
+  .destination :global(svg) { flex-shrink: 0; }
+  .workspace-nav .destination:hover { background: var(--surface-2); color: var(--text); }
+  .workspace-nav .destination[aria-current], .workspace-nav .destination[aria-pressed="true"] {
+    background: var(--accent-soft); color: var(--accent); font-weight: 650;
+  }
+  .ticket-header, .ticket-heading, .ticket-controls, .ticket-view {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .ticket-header {
+    padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+    gap: 12px 22px; justify-content: space-between;
+  }
+  .ticket-heading { gap: 16px; }
+  .ticket-controls { flex: 1 1 570px; min-width: 0; justify-content: flex-end; }
+  .ticket-controls .search { display: flex; flex: 1 1 210px; }
+  .ticket-view { border-radius: var(--radius-full); background: var(--surface-2); padding: 3px; gap: 2px; }
+  .ticket-view button { border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-secondary); box-shadow: none; }
+  .ticket-view button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--sh-sm); font-weight: 600; }
+  .ticket-controls > button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  @media (max-width: 900px) {
+    .workspace { display: block; }
+    .workspace-navigation { border: 0; border-bottom: 1px solid var(--border); padding: 6px 12px; }
+    .navigation-toggle { display: flex; width: 100%; justify-content: flex-start; gap: 10px; background: transparent; border: 0; }
+    .navigation-toggle span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .navigation-toggle :global(svg:last-child) { margin-left: auto; }
+    .workspace-nav { position: static; max-height: 65dvh; padding: 6px; }
+    .workspace-nav:not(.expanded) { display: none; }
+    .workspace-nav .destination { min-height: 44px; }
+    .ticket-header { padding: 12px; }
+    .ticket-heading { width: 100%; justify-content: space-between; }
+    .ticket-controls { justify-content: flex-start; }
+    .ticket-controls .search { max-width: none; }
+  }
+  @media (max-width: 640px) {
+    .ticket-controls .search { flex-basis: 100%; }
+    .ticket-controls .search-scope-label { display: inline; }
+    .ticket-controls { gap: 6px; }
+    .ticket-controls > button { font-size: var(--text-base); padding-inline: 8px; }
+  }
   .tour-target {
-    outline: 2px solid var(--accent);
+    outline: 3px dashed var(--accent);
+    box-shadow: 0 0 0 3px var(--surface);
     outline-offset: 3px;
   }
   .tour-target:focus-visible { outline-offset: 5px; }
@@ -2827,7 +2963,7 @@
   }
   button.rule-title:hover { color: var(--accent); }
   .rule-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; max-width: 76ch; }
-  .rule-meta { color: var(--text-secondary); margin-top: 20px; font-size: 13px; gap: 6px 20px; overflow-wrap: anywhere; }
+  .rule-meta { color: var(--text-secondary); margin-bottom: 12px; font-size: 13px; gap: 6px 20px; overflow-wrap: anywhere; }
   .rule-open { margin-top: 20px; font-weight: 600; }
   @media (max-width: 880px) {
     .rule-sheet.active-rule { grid-template-columns: minmax(0, 1fr); }
@@ -2835,11 +2971,6 @@
     .rule-filters { width: 100%; }
     .rule-filters input { min-width: 0; flex: 1; }
   }
-  /* Verberg bordfilters buiten projectweergaven. */
-  .tb-hidden {
-    display: none;
-  }
-
   /* Kruisje in het zoekveld om filters te wissen (BETON-264) — intuïtiever
      dan alleen de losse "wis filters"-chip onder de topbar. */
   .search :global(input.search-input.has-clear:not([type="checkbox"]):not([type="radio"]):not([type="color"])) {
@@ -2924,12 +3055,22 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
   }
-  /* Open-vraag-markering op de kaart (BETON-275). */
-  .card-question {
-    display: inline-flex;
+  .card-owner, .card-detail-markers {
+    display: flex;
     align-items: center;
-    color: var(--accent);
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
+  .card-owner > span { min-width: 0; overflow-wrap: anywhere; }
+  .card-details {
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .card-details summary { width: fit-content; padding: 2px 4px; cursor: pointer; border-radius: 4px; }
+  .card-details-body { margin-top: var(--space-1); border-top: 1px solid var(--border); }
   /* Noodstop-markering (BETON-302) — danger, want dit is een stop en geen
      gewone signalering zoals .card-question/.card-unread. */
   .card-locked {
@@ -3009,37 +3150,25 @@
     }
   }
 
-  /* Inbox-nav-tab + ongelezen-badge (BETON-55/222). */
-  .tb-inbox {
-    position: relative;
-  }
   .inbox-knowledge-badge {
-    position: absolute;
-    left: -3px;
-    top: -3px;
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
     border-radius: 50%;
     background: var(--accent);
   }
   .inbox-badge {
-    position: absolute;
-    top: -6px;
-    right: -8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    margin-inline-start: auto;
+    flex-shrink: 0;
     min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 999px;
+    padding: 2px 5px;
+    border-radius: var(--radius-full);
     background: var(--accent);
     color: var(--accent-text);
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1;
+    font-size: var(--text-xs);
+    font-weight: 650;
+    line-height: 1.2;
     text-align: center;
-    box-sizing: border-box;
   }
 
   /* My Issues-paneel (BETON-55). Breedte staat nu op de DrawerDialog-content;

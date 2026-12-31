@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
@@ -19,6 +19,30 @@ StateGroup = Literal["backlog", "unstarted", "started", "completed", "cancelled"
 # triage_commands.py).
 PRIORITIES: tuple[str, ...] = get_args(Priority)
 WORKLOADS: tuple[str, ...] = get_args(Workload)
+
+
+TicketRef = Annotated[str, Field(pattern=r"^[a-zA-Z0-9]{1,20}-[0-9]{1,18}$")]
+AttachmentId = Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+EvidenceAttachmentIds = Annotated[list[AttachmentId], Field(max_length=25)]
+
+
+class ExistingFollowupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["existing"]
+    ref: TicketRef
+
+
+class DraftFollowupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["draft"]
+    title: str = Field(min_length=1, max_length=300)
+    description_md: str = Field(min_length=1, max_length=60000)
+    plan_md: str = Field(min_length=1, max_length=60000)
+
+
+FollowupProposalIn = Annotated[ExistingFollowupIn | DraftFollowupIn, Field(discriminator="kind")]
 
 
 # --- Guardrails (BETON-420) ------------------------------------------------

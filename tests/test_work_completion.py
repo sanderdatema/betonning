@@ -39,9 +39,10 @@ def test_completion_is_visible_and_retry_does_not_repeat_writes(client, auth, pr
     assert first.status_code == 200
     assert first.json()["item"]["state"] == "done"
     assert first.json()["completion"]["effective_state"] == "done"
+    assert first.json()["replayed"] is False
     retry = client.post(f"{path}/complete-work", headers=agent, json=payload)
     assert retry.status_code == 200
-    assert retry.json()["completion"] == first.json()["completion"]
+    assert retry.json() == {**first.json(), "replayed": True}
     automatic_retry = client.post(f"{path}/complete-work", headers=agent, json=evidence)
     assert automatic_retry.json()["completion"] == first.json()["completion"]
     conflicting = client.post(f"{path}/complete-work", headers=agent, json={**payload, "result_md": "Different"})
@@ -64,7 +65,11 @@ def test_agent_completion_rolls_back_until_human_test_steps_are_provided(
     assert detail["comments"] == []
     assert "completion" not in detail
 
-    payload = {**evidence, "handover_md": "Tab to the new control and press Enter."}
+    reviewed = client.get(f"{path}/work-context", headers=agent).json()
+    payload = {
+        **evidence, "handover_md": "Tab to the new control and press Enter.",
+        "expected_revision": reviewed["revision"], "idempotency_key": "test-handoff",
+    }
     response = client.post(f"{path}/complete-work", headers=agent, json=payload)
     assert response.status_code == 200
     waiting = response.json()
@@ -72,14 +77,27 @@ def test_agent_completion_rolls_back_until_human_test_steps_are_provided(
     assert waiting["completion"]["effective_state"] == "todo"
     assert waiting["completion"]["human_test_pending"] is True
     assert waiting["completion"]["handover_md"] == payload["handover_md"]
+    assert waiting["human_test_handoff"] == {
+        "id": waiting["item"]["human_test_handoff_id"],
+        "tester": "person",
+        "handover_md": payload["handover_md"],
+    }
+    assert waiting["item"]["last_event_id"] == client.get(path, headers=auth).json()["last_event_id"]
     retry = client.post(f"{path}/complete-work", headers=agent, json=payload)
     assert retry.json()["completion"] == waiting["completion"]
-    reclose = client.post(f"{path}/complete-work", headers=agent, json={**payload, "result_md": "Checked again."})
+    reclose = client.post(f"{path}/complete-work", headers=agent,
+                          json={**payload, "result_md": "Checked again.", "idempotency_key": "different-result"})
     assert reclose.status_code == 409
     assert len(client.get(path, headers=auth).json()["comments"]) == 2
     approval = client.patch(path, headers=auth, json={"state": "done"})
     assert approval.json()["state"] == "done"
     assert approval.json()["human_test_pending"] is False
+    confirmed = client.post(f"{path}/complete-work", headers=agent, json=payload).json()
+    assert confirmed["replayed"] is True
+    assert confirmed["human_test_handoff"] is None
+    assert confirmed["completion"] == waiting["completion"]
+    assert confirmed["item"]["state"] == "done"
+    assert confirmed["item"]["human_test_pending"] is False
 
 
 @pytest.mark.parametrize("policies", [
@@ -122,3 +140,30 @@ def test_completion_applies_comment_limit_after_creating_the_test_handoff(
     assert response.json()["item"]["locked_at"] is not None
     activity = client.get(f"{path}/activity", headers=auth).json()
     assert [event["type"] for event in activity].count("item.locked") == 1
+
+
+def test_reviewed_completion_rejects_stale_context_and_project_pause(client, auth, project, worker, evidence):
+    _, agent = worker
+    label = client.post(f"/api/v1/projects/{project}/labels", headers=auth, json={"name": "topic"})
+    assert label.status_code == 201
+    path = create_ticket(client, auth, project, labels=["topic"])
+    reviewed = client.get(f"{path}/work-context", headers=agent).json()
+    pause = client.post(f"/api/v1/projects/{project}/decisions", headers=auth, json={
+        "kind": "pause", "scope": {"kind": "label", "label": "topic"}, "source": "Fixture review",
+        "reason": "Wait for examples.", "resume_condition": "Fixtures are ready.",
+    })
+    assert pause.status_code == 201
+
+    response = client.post(f"{path}/complete-work", headers=agent,
+                           json={**evidence, "expected_revision": reviewed["revision"]})
+    assert response.status_code == 409
+    current = client.get(f"{path}/work-context", headers=agent).json()
+    assert current["revision"] != reviewed["revision"]
+    response = client.post(f"{path}/complete-work", headers=agent,
+                           json={**evidence, "expected_revision": current["revision"]})
+    assert response.status_code == 409
+    assert response.json()["detail"]["stop_conditions"][0]["code"] == "project_pause"
+    detail = client.get(path, headers=auth).json()
+    assert detail["state"] == "in-progress"
+    assert detail["comments"] == []
+    assert "completion" not in detail

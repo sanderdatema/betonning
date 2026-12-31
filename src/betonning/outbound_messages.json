@@ -111,6 +111,14 @@
     "en": "Choose an existing, unarchived task other than the evaluation ticket.",
     "nl": "Kies een bestaande, niet-gearchiveerde taak die verschilt van het evaluatieticket."
   },
+  "evaluation.invalid_evidence": {
+    "en": "Select distinct evidence attachments from this ticket.",
+    "nl": "Selecteer verschillende bewijsbijlagen bij dit ticket."
+  },
+  "evaluation.proposal_requires_link": {
+    "en": "Link the finding to an existing ticket to accept this proposal.",
+    "nl": "Koppel de bevinding aan een bestaand ticket om dit voorstel te accepteren."
+  },
   "evaluation.followup_origin": {
     "en": "Follow-up to evaluation finding {ref}.",
     "nl": "Opvolging van evaluatiebevinding {ref}."

@@ -7,7 +7,7 @@
 </script>
 
 <section class="rule-tasks" aria-label={$t("rules.tasks")}>
-  <h3>{$t("rules.tasks")} <span>{matches.count}</span></h3>
+  <h3>{$t("rules.tasks")}</h3>
   {#each matches.tasks as task (task.ref)}
     <button class="task-link" onclick={() => onopen(task.ref)}>
       <span>{task.ref}</span>
@@ -27,7 +27,6 @@
 <style>
   .rule-tasks { min-width: 0; }
   h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin-bottom: 8px; }
-  h3 span { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
   button.task-link {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px;
     align-items: baseline; text-align: left; width: 100%; padding: 10px 0;

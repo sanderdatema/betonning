@@ -103,8 +103,14 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
         assert paused["state"] == "todo"
         resumed = await call("get_work_context", ref=ref)
         await call("start_work", ref=ref, expected_revision=resumed["revision"])
+        evidence = await call("upload_attachment", ref=ref, filename="example.txt", content_base64="RXhhbXBsZQ==")
+        proposal = {"kind": "draft", "title": "Review the layout", "description_md": "Adjust spacing.",
+                    "plan_md": "Compare narrow and wide layouts."}
         finding = await call("record_finding", ref=ref, category="improvement",
-                             title="Review input styling", request_id="style")
+                             title="Review input styling", request_id="style",
+                             followup_proposal=proposal, evidence_attachment_ids=[evidence["id"]])
+        assert finding["followup_proposal"] == proposal
+        assert finding["evidence_attachment_ids"] == [evidence["id"]]
         pending = await call("list_evaluations", ref=ref, status="open")
         assert pending["items"] == [finding]
         check = {"name": "Validation", "outcome": "passed"}
@@ -136,6 +142,68 @@ def test_workflow_tools_share_the_ticket_and_saved_evidence(mcp_env):
         assert await call("correct_delivery_link", **correction) == {"replayed": True}
         assert [r["id"] for r in (await call("list_deliveries", ref=ref))["rollouts"]] == [rollout["id"]]
         assert (await call("list_deliveries", ref=destination["ref"]))["rollouts"][0]["id"] == local["id"]
+
+    _run(scenario())
+
+
+@pytest.mark.parametrize(("combined", "expected_calls"), [(False, 7), (True, 3)])
+def test_standard_ticket_workflow_call_count(mcp_env, combined, expected_calls):
+    server = mcp_server.build_server()
+
+    async def scenario():
+        async def invoke(name, **arguments):
+            return (await server.call_tool(name, arguments))[0].text
+
+        item = json.loads(await invoke(
+            "create_item", project="SOS", title="Review validation", state="todo",
+            plan_md="Check the form.", assignee="person",
+        ))
+        ref = item["ref"]
+        result = "Checked the form."
+        files = ["form.py"]
+        checks = [{"name": "Validation", "outcome": "passed"}]
+        calls = []
+
+        async def call(name, **arguments):
+            calls.append(name)
+            return json.loads(await invoke(name, ref=ref, **arguments))
+
+        if combined:
+            context = await call("get_work_context")
+            assert context["context"]["plan"]["plan_md"] == "Check the form."
+            assert context["context"]["stop_conditions"] == []
+            started = await call("start_work", expected_revision=context["revision"])
+            assert started["state"] == "in-progress"
+            assert started["content_revision"] == item["content_revision"]
+            delta = started["work_context"]
+            assert delta["context"]["item"]["state"] == started["state"]
+            assert delta["revision"] != context["revision"]
+            saved = await call(
+                "complete_work", result_md=result, files=files, checks=checks,
+                idempotency_key="form", expected_revision=delta["revision"],
+            )
+            assert saved["item"]["state"] == "done"
+            assert saved["item"]["content_revision"] == item["content_revision"]
+            assert saved["comment"]["body_md"] == result
+            assert saved["completion"]["comment_id"] == saved["comment"]["id"]
+            assert saved["completion"]["files"] == files
+            assert saved["completion"]["checks"][0]["outcome"] == "passed"
+        else:
+            calls.append("load_memory")
+            await server.call_tool("load_memory", {"project": "SOS", "ticket_ref": ref})
+            details = await call("get_item")
+            plan = await call("get_plan")
+            assert plan["plan_md"] == "Check the form."
+            assert details["plan_content_revision"] == plan["content_revision"]
+            assert (await call("set_state", state="in-progress"))["state"] == "in-progress"
+            evidence = f"{result} Checked form.py. Validation passed."
+            await call("comment_item", body_md=evidence)
+            await call("set_state", state="done")
+            saved = await call("get_item")
+            assert saved["state"] == "done"
+            assert saved["content_revision"] == item["content_revision"]
+            assert saved["comments"][-1]["body_md"] == evidence
+        assert len(calls) == expected_calls, calls
 
     _run(scenario())
 

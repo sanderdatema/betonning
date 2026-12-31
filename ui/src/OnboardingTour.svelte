@@ -22,6 +22,7 @@
 
 <section class="tour" aria-label={$t("tour.title")}>
   <div class="tour-copy" aria-live="polite">
+    <div class="tour-label">{$t("tour.title")} <span aria-hidden="true">{step + 1} / {steps.length}</span></div>
     <h2>{$t(`tour.${current}.title`)}</h2>
     <p>{$t(`tour.${current}.body`)}</p>
   </div>
@@ -49,11 +50,13 @@
     align-items: center;
     gap: .65rem 1.25rem;
     padding: .8rem 1.25rem;
-    border-block-end: 1px solid var(--border);
+    border-block: 1px solid var(--accent);
     border-inline-start: 4px solid var(--accent);
-    background: var(--surface);
+    background: var(--accent-soft);
   }
   .tour-copy { flex: 1 1 20rem; }
+  .tour-label { display: flex; align-items: center; gap: .5rem; margin-bottom: .3rem; color: var(--text); font-size: var(--text-sm); font-weight: 700; }
+  .tour-label span { padding: .1rem .4rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--surface); }
   h2 { margin: 0 0 .25rem; font-size: var(--text-md); }
   p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
   .tour-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
