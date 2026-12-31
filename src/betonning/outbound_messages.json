@@ -59,6 +59,10 @@
     "en": "Proceed within the reviewed scope and follow the active guardrails.",
     "nl": "Ga verder binnen de beoordeelde scope en volg de actieve guardrails."
   },
+  "work.await_assignment": {
+    "en": "Wait until the ticket is assigned to you before starting work.",
+    "nl": "Wacht met starten totdat het ticket aan jou is toegewezen."
+  },
   "completion.key_reuse": {
     "en": "This idempotency key already belongs to a different work completion.",
     "nl": "Deze idempotentiesleutel hoort al bij een andere werkafronding."
@@ -508,12 +512,36 @@
     "en": "**[Subtaken]** All subtasks are complete; can this item be closed?"
   },
   "test.wait": {
-    "en": "Stop this sequence. Wait for human approval before continuing.",
-    "nl": "Stop deze reeks. Ga pas verder na menselijke goedkeuring."
+    "en": "Stop this sequence and wait for the assigned tester. Read the ticket again after the decision. Resume only if the tester explicitly returns it with feedback and the current work context allows you to start.",
+    "nl": "Stop deze reeks en wacht op de toegewezen tester. Lees het ticket opnieuw na de beslissing. Hervat pas als de tester het expliciet met feedback terugstuurt en de actuele werkcontext toestaat dat je start."
+  },
+  "test.review": {
+    "en": "Run the handover test steps. If they pass, move the ticket to a completed status. If changes are needed, choose Reject and return in the ticket and add feedback.",
+    "nl": "Voer de teststappen uit de overdracht uit. Slagen ze, zet het ticket dan op een afgeronde status. Zijn er aanpassingen nodig, kies dan Afkeuren en terugsturen in het ticket en voeg feedback toe."
+  },
+  "test.review_changed": {
+    "en": "This test handover is no longer current. Reload the ticket and review the current handover before acting.",
+    "nl": "Deze testoverdracht is niet meer actueel. Herlaad het ticket en bekijk de huidige overdracht voordat je handelt."
+  },
+  "test.only_assigned_tester": {
+    "en": "Only the assigned human tester can reject and return this ticket.",
+    "nl": "Alleen de toegewezen menselijke tester kan dit ticket afkeuren en terugsturen."
+  },
+  "test.implementer_unavailable": {
+    "en": "The original implementer is no longer available for assignment in this project. The test handover is still pending.",
+    "nl": "De oorspronkelijke uitvoerder kan geen tickets meer toegewezen krijgen in dit project. De testoverdracht staat nog open."
+  },
+  "test.return_queue_unavailable": {
+    "en": "This project has no workable status for returning the ticket. The test handover is still pending.",
+    "nl": "Dit project heeft geen werkstatus voor het terugsturen van het ticket. De testoverdracht staat nog open."
+  },
+  "test.rejection_note": {
+    "en": "**Human test rejected. Returned for changes.**\n\n{body}",
+    "nl": "**Menselijke test afgekeurd. Teruggestuurd voor aanpassingen.**\n\n{body}"
   },
   "test.steps": {
-    "en": "When ready, use update_item with state=done and concrete test steps in handover_md. The ticket goes to the tester. Stop this sequence until approval.",
-    "nl": "Gebruik bij afronding update_item met state=done en concrete teststappen in handover_md. Het ticket gaat naar de tester. Stop deze reeks tot goedkeuring."
+    "en": "When ready, use update_item with state=done and concrete test steps in handover_md. The ticket goes to the tester. Stop this sequence and wait for their decision.",
+    "nl": "Gebruik bij afronding update_item met state=done en concrete teststappen in handover_md. Het ticket gaat naar de tester. Stop deze reeks en wacht op diens beslissing."
   },
   "handover.note": {
     "nl": "**Nodig van @{handle}:** {body}",

@@ -314,12 +314,16 @@ def get_item(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     _reactivate_due(conn)
-    item = _require_item(conn, ref)
-    observed_event_id = item_reads_repo.last_event_id(conn, item["id"])
+    with db_module.transaction(conn, immediate=False):
+        item = _require_item(conn, ref)
+        observed_event_id = item_reads_repo.last_event_id(conn, item["id"])
+        handoff = events_repo.latest_test_handoff(conn, item["id"]) if item["human_test_pending"] else None
     # BETON-294: has_unread is per user — serialiseer t.o.v. de aanroeper. Het
     # ophalen markeert bewust niets als gelezen; dat doet POST /items/{ref}/read.
     data = items_repo.serialize(conn, item, user["id"])
     data["last_event_id"] = observed_event_id
+    if handoff is not None:
+        data["human_test_handoff_id"] = handoff["id"]
     if items_repo.is_task(item):
         data["open_findings"] = evaluation_repo.outstanding(conn, item["id"])
         data["freshness"] = freshness_repo.for_item(conn, item)
@@ -1320,7 +1324,7 @@ def add_comment(
 
 def apply_comment(
     conn: sqlite3.Connection, ref: str, body: CommentCreate, user: sqlite3.Row,
-    *, within_transaction: bool = False,
+    *, within_transaction: bool = False, deduplicate: bool = True,
 ) -> dict:
     """Apply comment guards and events inside a larger write when needed."""
     item = _require_item(conn, ref)
@@ -1373,11 +1377,12 @@ def apply_comment(
         if body.kind == "comment":
             if user["kind"] == "human":
                 item = _require_item(conn, ref)
-            dup = comments_repo.recent_duplicate(
-                conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
-            )
-            if dup is not None:
-                return comments_repo.serialize(conn, dup)
+            if deduplicate:
+                dup = comments_repo.recent_duplicate(
+                    conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
+                )
+                if dup is not None:
+                    return comments_repo.serialize(conn, dup)
             if user["kind"] == "human":
                 _reopen_for_human_comment(conn, item, user["id"])
         if body.kind == "comment" and user["kind"] == "agent":

@@ -73,6 +73,16 @@ def list_for_item(conn: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def latest_test_handoff(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+    """Find the agent and test steps recorded when the ticket entered the human gate."""
+    return conn.execute(
+        """SELECT id, actor_id, json_extract(payload, '$.handover_md') AS handover_md
+           FROM events WHERE item_id=? AND type='item.updated'
+             AND json_extract(payload, '$.human_test_pending.to')=1
+           ORDER BY id DESC LIMIT 1""", (item_id,),
+    ).fetchone()
+
+
 def list_for_project(
     conn: sqlite3.Connection,
     project_id: int,

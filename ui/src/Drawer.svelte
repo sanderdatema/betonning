@@ -137,6 +137,7 @@
   let projectReadOnly = $derived(Boolean(item?.project_archived_at));
   let activity = $state([]);
   let deliveryCorrection = $state(null);
+  let testRejection = $state(null);
 
   async function correctDeliveryLink() {
     const correction = deliveryCorrection;
@@ -303,6 +304,7 @@
     relAddOpen = false;
     confirmRelation = null;
     deliveryCorrection = null;
+    testRejection = null;
     movePickerOpen = false;
     pendingOption = null;
     answerDrafts = {};
@@ -396,6 +398,28 @@
       busy = false;
     }
     return false;
+  }
+
+  async function rejectHumanTest(event) {
+    event.preventDefault();
+    const rejection = testRejection;
+    if (busy || projectReadOnly || !item?.human_test_pending || !rejection ||
+        rejection.handoffId !== item.human_test_handoff_id || !rejection.feedback.trim()) return;
+    const source = ref;
+    busy = true;
+    rejection.error = "";
+    try {
+      await api.rejectHumanTest(source, rejection.handoffId, rejection.feedback.trim());
+      if (ref === source) {
+        testRejection = null;
+        await load();
+      }
+      onchanged?.();
+    } catch (e) {
+      rejection.error = e.displayDetail || e.message;
+    } finally {
+      busy = false;
+    }
   }
 
   function startTitle() {
@@ -2083,6 +2107,32 @@
                   onapprove={(state) => patch({ state })}
                 />
               {/key}
+            {/if}
+            {#if me?.kind === "human" && item.human_test_by === me.handle && item.assignee === me.handle
+              && item.human_test_pending && item.human_test_handoff_id && !projectReadOnly && !item.archived_at}
+              {#if testRejection?.handoffId === item.human_test_handoff_id}
+                <form class="rail-seg" onsubmit={rejectHumanTest}>
+                  <label>
+                    {$t("ticket.humanTestFeedback")}
+                    <textarea bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy}></textarea>
+                  </label>
+                  {#if testRejection.error}<p role="alert">{testRejection.error}</p>{/if}
+                  <div class="btn-row">
+                    <button class="sm" type="button" disabled={busy} onclick={() => { testRejection = null; }}>
+                      {$t("drawer.cancel")}
+                    </button>
+                    <button class="sm primary" type="submit" disabled={busy || !testRejection.feedback.trim()}>
+                      {$t("ticket.humanTestReject")}
+                    </button>
+                  </div>
+                </form>
+              {:else}
+                <button class="sm" disabled={busy} onclick={() => {
+                  testRejection = { handoffId: item.human_test_handoff_id, feedback: "", error: "" };
+                }}>
+                  {$t("ticket.humanTestReject")}
+                </button>
+              {/if}
             {/if}
             <div class="rail-seg">
               <span class="rail-head">{$t("drawer.status")}</span>

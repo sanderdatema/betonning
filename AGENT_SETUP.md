@@ -128,8 +128,9 @@ routine fixes and changes the agent can verify. Read it again on resuming work.
 For a marked ticket, call `update_item` with `state="done"` and concrete steps
 and the expected result in `handover_md`. The server assigns the open ticket
 to the tester. When `human_test_pending` is true, stop the current sequence.
-Resume after a human marks the ticket done. If it is assigned back for changes,
-address the feedback and submit it for testing again.
+Continue the sequence after the tester approves completion. If the tester
+chooses **Reject and return**, read the feedback and current work context before
+restarting the ticket. Submit it for testing again after making the changes.
 
 After a non-triage comment, agents editing the description or plan must send
 `expected_content_revision` from the version they read (`content_revision` on

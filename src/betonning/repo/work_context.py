@@ -7,7 +7,8 @@ import json
 import sqlite3
 
 from .. import credential_policy
-from . import access, comments, decisions, execution, freshness, guardrails, item_reads, items, model_classes, model_usage, relations, states, users
+from ..outbound import outbound
+from . import access, comments, decisions, events, execution, freshness, guardrails, item_reads, items, model_classes, model_usage, relations, states, users
 
 
 def _digest(value) -> str:
@@ -86,17 +87,28 @@ def _stop_conditions(
     state: sqlite3.Row | None, allowed: frozenset[str] | None, parent_plan: dict | None,
 ) -> list[dict]:
     causes: list[dict] = []
-    for field in ("project_archived_at", "archived_at", "locked_at", "human_test_pending",
-                  "deferred_until", "has_open_question"):
+    for field in ("project_archived_at", "archived_at", "locked_at", "deferred_until", "has_open_question"):
         if detail[field]:
             causes.append({"code": field})
+    if detail["human_test_pending"]:
+        handoff = events.latest_test_handoff(conn, item["id"])
+        assigned_tester = user["kind"] == "human" and user["id"] == item["human_test_by_id"] == item["assignee_id"]
+        causes.append({
+            "code": "human_test_pending",
+            "owner": detail["human_test_by"],
+            "handover_md": handoff["handover_md"] if handoff else None,
+            "next_step": outbound("test.review" if assigned_tester else "test.wait"),
+        })
     if state is None or state["grp"] not in ("started", "unstarted") or state["blocks_work"]:
         causes.append({"code": "state_unavailable"})
     if "write" not in credential_policy.scopes(user) or access.effective_level(conn, item["project_id"], user) != "assign":
         causes.append({"code": "work_permission"})
     assignee_id = item["assignee_id"]
     if assignee_id is not None and assignee_id not in users.visible_queue_ids(conn, user):
-        causes.append({"code": "different_assignee"})
+        causes.append({
+            "code": "different_assignee", "owner": detail["assignee"],
+            "next_step": outbound("test.wait" if detail["human_test_pending"] else "work.await_assignment"),
+        })
     signals = detail["work_signals"]
     blockers = signals["blocked_by"]
     if blockers:

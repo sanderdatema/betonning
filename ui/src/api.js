@@ -281,6 +281,8 @@ export const api = {
   assessment: (ref) => req("GET", `/items/${ref}/assessment`),
   submitAssessment: (ref, optionId) =>
     req("POST", `/items/${ref}/assessment/submit`, { option_id: optionId }),
+  rejectHumanTest: (ref, handoffId, feedback) =>
+    req("POST", `/items/${ref}/human-test/reject`, { handoff_id: handoffId, feedback_md: feedback }),
   archiveItem: (ref) => req("DELETE", `/items/${ref}`),
   restoreItem: (ref) => req("POST", `/items/${ref}/restore`),
   deleteItem: (ref) => req("DELETE", `/items/${ref}?hard=true`),

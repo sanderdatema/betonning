@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from betonning import mcp_server, mcp_work
 from betonning.api import work
+from betonning.outbound import outbound
 from betonning.repo import users
 
 from conftest import _create
@@ -117,7 +118,7 @@ def test_start_stop_conditions(client, conn, auth, project, payload, expected_st
     _, key = users.create(conn, handle="worker", display_name="Worker", kind="agent", agent_type="coding")
     agent = {"Authorization": f"Bearer {key}"}
     reviewed = _context(client, agent, ref)
-    assert {"code": expected_stop} in reviewed["context"]["stop_conditions"]
+    assert expected_stop in [stop["code"] for stop in reviewed["context"]["stop_conditions"]]
     result = client.post(f"/api/v1/items/{ref}/start-work", headers=agent,
                          json={"expected_revision": reviewed["revision"]})
     assert result.status_code == 409
@@ -183,10 +184,90 @@ def test_human_test_pending_remains_a_stop_for_both_actions(client, conn, auth, 
     assert handover.status_code == 200 and handover.json()["human_test_pending"]
 
     reviewed = _context(client, auth, ref)
-    assert {"code": "human_test_pending"} in reviewed["context"]["stop_conditions"]
+    assert {
+        "code": "human_test_pending", "owner": "person", "handover_md": "Read the example.",
+        "next_step": outbound("test.review"),
+    } in reviewed["context"]["stop_conditions"]
     rev = {"expected_revision": reviewed["revision"]}
     assert client.post(f"{item_path}/start-work", headers=auth, json=rev).status_code == 409
     assert client.post(f"{item_path}/pause-work", headers=auth, json={
         **rev, "owner": "Reviewer", "reason": "Wait", "next_step": "Read the example."
     }).status_code == 409
     assert _context(client, auth, ref) == reviewed
+
+    agent_context = _context(client, agent, ref)
+    blocked = client.post(f"{item_path}/start-work", headers=agent, json={
+        "expected_revision": agent_context["revision"],
+    })
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["stop_conditions"] == [
+        {"code": "human_test_pending", "owner": "person", "handover_md": "Read the example.",
+         "next_step": outbound("test.wait")},
+        {"code": "different_assignee", "owner": "person", "next_step": outbound("test.wait")},
+    ]
+
+
+def test_assigned_tester_can_return_work_with_feedback_for_a_specific_handoff(client, conn, auth, project):
+    _, key = users.create(conn, handle="worker", display_name="Worker", kind="agent", agent_type="coding")
+    _, other_key = users.create(conn, handle="visitor", display_name="Visitor", kind="human")
+    agent = {"Authorization": f"Bearer {key}"}
+    visitor = {"Authorization": f"Bearer {other_key}"}
+    ref = _create(client, auth, project, state="in-progress", assignee="worker", human_test_by="person").json()["ref"]
+    path = f"/api/v1/items/{ref}"
+    endpoint = f"{path}/human-test/reject"
+    delivery = {"state": "done", "handover_md": "Check the labels."}
+    assert client.patch(path, headers=agent, json=delivery).status_code == 200
+    pending = client.get(path, headers=auth).json()
+    payload = {"handoff_id": pending["human_test_handoff_id"], "feedback_md": "The save label is missing."}
+
+    for unauthorized in (agent, visitor):
+        assert client.post(endpoint, headers=unauthorized, json=payload).status_code == 403
+    assert client.post(endpoint, headers=auth, json={**payload, "feedback_md": "  "}).status_code == 422
+    assert client.get(path, headers=auth).json() == pending
+
+    response = client.post(endpoint, headers=auth, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["assignee"] == "worker"
+    assert response.json()["state"] == "todo"
+    assert not response.json()["human_test_pending"]
+    detail = client.get(path, headers=agent).json()
+    assert detail["human_test_by"] == "person"
+    assert detail["comments"][-1]["id"] == response.json()["comment_id"]
+    assert detail["comments"][-1]["body_md"] == outbound("test.rejection_note", body=payload["feedback_md"])
+    assert client.post(endpoint, headers=auth, json=payload).status_code == 409
+
+    context = _context(client, agent, ref)
+    assert context["context"]["stop_conditions"] == []
+    assert client.post(f"{path}/start-work", headers=agent, json={
+        "expected_revision": context["revision"],
+    }).status_code == 200
+    assert client.patch(path, headers=agent, json=delivery).status_code == 200
+    retest = client.get(path, headers=auth).json()
+    assert retest["human_test_handoff_id"] != payload["handoff_id"]
+    assert client.post(endpoint, headers=auth, json=payload).status_code == 409
+    assert client.get(path, headers=auth).json() == retest
+
+    response = client.post(endpoint, headers=auth, json={**payload, "handoff_id": retest["human_test_handoff_id"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["comment_id"] != detail["comments"][-1]["id"]
+
+
+def test_rejected_feedback_failure_rolls_back_return(client, conn, auth, project, monkeypatch):
+    _, key = users.create(conn, handle="worker", display_name="Worker", kind="agent", agent_type="coding")
+    agent = {"Authorization": f"Bearer {key}"}
+    ref = _create(client, auth, project, state="in-progress", assignee="worker", human_test_by="person").json()["ref"]
+    path = f"/api/v1/items/{ref}"
+    handoff = client.patch(path, headers=agent, json={"state": "done", "handover_md": "Check the labels."})
+    assert handoff.status_code == 200
+    pending = client.get(path, headers=auth).json()
+
+    def reject_comment(*args, **kwargs):
+        raise HTTPException(409, "Feedback could not be saved.")
+
+    monkeypatch.setattr(work, "apply_comment", reject_comment)
+    response = client.post(f"{path}/human-test/reject", headers=auth, json={
+        "handoff_id": pending["human_test_handoff_id"], "feedback_md": "The save label is missing.",
+    })
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Feedback could not be saved."
+    assert client.get(path, headers=auth).json() == pending
