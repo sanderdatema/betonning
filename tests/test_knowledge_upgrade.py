@@ -127,7 +127,7 @@ def test_coordination_schema84_copy_keeps_historical_flag_after_transfer(tmp_pat
             "INSERT INTO wiki_recovery VALUES(1,?,?,?,'local','[]')", ("demo", "fixture", "a" * 64)
         )
     with closing(db.init_db(path)) as upgraded:
-        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 88
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == max(scripts)
         assert upgraded.execute("SELECT coordination_only FROM items").fetchone()[0] == 1
         assert wiki.get_by_slug(upgraded, 7, "sample")["body_md"] == BODY
         assert not upgraded.execute("PRAGMA foreign_key_check").fetchall()
