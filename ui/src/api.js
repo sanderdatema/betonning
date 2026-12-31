@@ -104,6 +104,7 @@ export const api = {
   onboarding: () => req("GET", "/onboarding"),
   onboardingProject: (body) => req("POST", "/onboarding/project", body),
   onboardingComplete: () => req("POST", "/onboarding/complete"),
+  onboardingTourComplete: () => req("POST", "/onboarding/tour/complete"),
   setupStatus: () => req("GET", "/setup"),
   setup: async (body, token) => {
     const response = await fetch("/api/v1/setup", {
