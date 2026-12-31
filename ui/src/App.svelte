@@ -2330,6 +2330,7 @@
                   />
                 {/if}
                 <span class="ref">{item.ref}</span>
+                {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
                 {#if item.archived_at}
                   <span class="card-arch-badge" title={$uiText("ui.archived")}>
                     <Archive size={11} /> {$t("drawer.archived")}

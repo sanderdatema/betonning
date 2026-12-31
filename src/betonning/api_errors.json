@@ -1,4 +1,8 @@
 {
+  "execution_link_tickets": {
+    "en": "Execution links connect a Plan to a Task",
+    "nl": "Koppel met een uitvoeringsrelatie een Plan aan een Taak"
+  },
   "delivery_same_ticket": {
     "en": "Choose a different ticket for this commit.",
     "nl": "Kies een ander ticket voor deze commit."

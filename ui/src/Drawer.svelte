@@ -301,6 +301,7 @@
     labelPickerOpen = false;
     labelQuery = "";
     relAddOpen = false;
+    relType = "relates_to";
     confirmRelation = null;
     deliveryCorrection = null;
     movePickerOpen = false;
@@ -909,6 +910,7 @@
   // BETON-414: de relatie-invoer opent op verzoek i.p.v. permanent open te
   // staan, dus de focus moet mee — zelfde tick/focus-patroon als pickRelTarget.
   async function openRelAdd() {
+    if (item?.item_type === "plan") relType = "implemented_by";
     relAddOpen = true;
     await tick();
     relInput?.focus();
@@ -1447,7 +1449,16 @@
     activateTicketLink(ticket);
   }
 
-  let relationList = $derived(relationGroups(item, (type) => relationLabel(type, $locale)));
+  function localizedRelationLabel(type) {
+    if (type === "implemented_by") return $t("ticket.execution.implementedBy");
+    if (type === "implements") return $t("ticket.execution.implements");
+    return relationLabel(type, $locale);
+  }
+  let relationList = $derived(relationGroups(item, localizedRelationLabel));
+  let relationOptions = $derived([
+    ...(item?.item_type === "plan" ? ["implemented_by"] : ["implements"]),
+    ...RELATION_TYPES,
+  ].map(type => ({ value: type, label: localizedRelationLabel(type) })));
   let subtaskList = $derived(subtaskGroups(item));
   // Volgers-chips (BETON-245): ontdubbeld + gesorteerd (actief vóór gemute).
   let followerRow = $derived(followerAvatars(subscribers));
@@ -1851,6 +1862,7 @@
           <span class="col-dot" style:background={stateColor(states, item.state)}></span>
           {item.state}
         </Chip>{/if}
+        {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
         {#if item.archived_at}<span class="arch-badge">{$t("drawer.archived")}</span>{/if}
         {#if copyMdMsg}<span class="copy-md-msg" role="status">{copyMdMsg}</span>{/if}
         <div class="dw-actions">
@@ -2380,6 +2392,15 @@
               {/if}
             </div>
 
+            {#if item.item_type === "plan" && item.execution_status}
+              <div class="prop-row">
+                <div class="prop-line static">
+                  <span class="prop-label">{$t("ticket.executionStatus")}</span>
+                  <span class="prop-val">{$t(`ticket.execution.${item.execution_status}`)}</span>
+                </div>
+              </div>
+            {/if}
+
             <!-- BETON-248: relaties in de rail; de add-UI stapelt verticaal. -->
             <div class="prop-row">
               <div class="prop-line static">
@@ -2423,7 +2444,7 @@
                 <Select disabled={projectReadOnly}
                   ariaLabel={$uiText("ui.relationType")}
                   bind:value={relType}
-                  options={RELATION_TYPES.map((t) => ({ value: t, label: relationLabel(t, $locale) }))}
+                  options={relationOptions}
                 />
                 <div class="rel-box">
                   <input disabled={projectReadOnly}

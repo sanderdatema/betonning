@@ -426,12 +426,16 @@ async def create_item(
     plan_md: str | None = None,
     human_test_by: str | None = None,
     ctx: Context | None = None,
+    *,
+    item_type: Literal["task", "plan"] = "task",
 ) -> dict:
-    """Maak een ticket met plan_md. Kies voor agentwerk één werkklasse als label (routine, standaard,
+    """Maak een Task of Plan met plan_md. Kies voor agentwerk één werkklasse als label (routine, standaard,
     complex of zeer-complex) en workload (light, medium, heavy) voor tokenkosten. Gebruik
     human_test_by alleen voor expliciete menselijke tests of noodzakelijk oordeel. Voor meerdere
     tickets zie create_items."""
     body: dict = {"title": title, "description_md": description_md}
+    if item_type != "task":
+        body["item_type"] = item_type
     if human_test_by is not None:
         body["human_test_by"] = human_test_by
     if state is not None:
@@ -598,7 +602,8 @@ async def relate_items(
 ) -> dict:
     """Koppel ref aan target. Kies blocks of blocked_by voor harde eisen, prefer_before of
     prefer_after met reason voor volgorde, relates_to voor verwantschap en duplicate_of of
-    duplicated_by voor duplicaten."""
+    duplicated_by voor duplicaten. Koppel uitvoering met implemented_by vanaf een Plan, of
+    implements vanaf een Task."""
     async with _client(_resolve_key(ctx)) as client:
         return await _call(
             client,
@@ -1232,7 +1237,7 @@ async def create_items(
     *, independent_reason: str | None = None,
 ) -> list[dict]:
     """Maak maximaal 50 tickets met create_item-velden en tijdelijke key. Gebruik blocked_by en
-    relates_to als lijsten, parent als ref of key en prefer_after als lijst van target en reason.
+    relates_to en implemented_by als lijsten, parent als ref of key en prefer_after als lijst van target en reason.
     Bekijk vooraf preview_impact. Alleen expliciete relaties worden opgeslagen. Controleer next_step."""
     if len(items) > CREATE_ITEMS_MAX:
         raise RuntimeError(f"Maximaal {CREATE_ITEMS_MAX} items per call")
@@ -1240,7 +1245,7 @@ async def create_items(
     if not items:
         return []
     results = []
-    linked = any({"key", "blocked_by", "relates_to", "prefer_after"} & spec.keys() for spec in items)
+    linked = any({"key", "blocked_by", "relates_to", "prefer_after", "implemented_by"} & spec.keys() for spec in items)
     async with _client(_resolve_key(ctx)) as client:
         agent = not await _is_human(client)
         # A draft error must not suppress valid rows in a non-atomic legacy batch.
@@ -1256,7 +1261,7 @@ async def create_items(
                 if agent:
                     _creation_hints(item)
                 results.append({"index": index, "ok": True, **{
-                    k: item[k] for k in ("ref", "key", "parent", "relations", "next_step") if k in item
+                    k: item[k] for k in ("ref", "key", "parent", "relations", "next_step", "item_type") if k in item
                 }})
         else:
             for index, spec in enumerate(items):
@@ -1264,6 +1269,8 @@ async def create_items(
                     item = await create_item(project, ctx=ctx, **spec)
                     result = {"index": index, "ok": True, "ref": item["ref"],
                               "parent": item.get("parent"), "relations": {}}
+                    if item.get("item_type") == "plan":
+                        result["item_type"] = "plan"
                     if "next_step" in item:
                         result["next_step"] = item["next_step"]
                 except (RuntimeError, TypeError, KeyError) as exc:

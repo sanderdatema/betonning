@@ -1,10 +1,11 @@
 """Relations-repository: gericht opgeslagen, in beide richtingen opvraagbaar.
 
-Opslag is canoniek in vier types (kolom `type`):
+Opslag is canoniek in vijf types (kolom `type`):
   - 'blocks'        → item_id blokkeert related_item_id
   - 'duplicate_of'  → item_id is duplicaat van related_item_id
   - 'prefer_before' → vrijblijvend volgordeadvies met reden
   - 'relates_to'    → symmetrisch
+  - 'implemented_by' → uitvoeringsticket bij een plan
 
 De API accepteert de user-gerichte verba en normaliseert die naar opslag; bij het opvragen
 worden beide richtingen weer uit elkaar getrokken naar dezelfde verba.
@@ -25,6 +26,8 @@ NORMALIZE = {
     "prefer_before": ("prefer_before", False),
     "prefer_after": ("prefer_before", True),
     "relates_to": ("relates_to", False),
+    "implemented_by": ("implemented_by", False),
+    "implements": ("implemented_by", True),
 }
 
 
@@ -101,7 +104,8 @@ def create(
     ).fetchone()
 
 
-_GROUPS = tuple(NORMALIZE)
+EXECUTION_VERBS = ("implemented_by", "implements")
+_GROUPS = tuple(verb for verb in NORMALIZE if verb not in EXECUTION_VERBS)
 
 # Eén query voor alle relaties van een item, mét ref/titel/state van de andere
 # kant (BETON-471): geen lookup per rij. `outgoing` = dit item is de bron.
@@ -130,6 +134,8 @@ def _group_of(outgoing: int, type_: str) -> str:
         return "duplicate_of" if outgoing else "duplicated_by"
     if type_ == "prefer_before":
         return "prefer_before" if outgoing else "prefer_after"
+    if type_ == "implemented_by":
+        return "implemented_by" if outgoing else "implements"
     return "relates_to"
 
 
@@ -151,12 +157,12 @@ def for_item_detail(
     for row in conn.execute(_DETAIL_SQL, (item_id, item_id)).fetchall():
         ref = f"{row['key']}-{row['seq']}"
         group = _group_of(row["outgoing"], row["type"])
-        detail = result[group].setdefault(
+        detail = result.setdefault(group, {}).setdefault(
             ref, {"ref": ref, "title": row["title"], "state": row["state"], "state_group": row["state_group"]}
         )
         if row["reason"] is not None:
             detail["reason"] = row["reason"]
-    return {g: [result[g][r] for r in sorted(result[g])] for g in _GROUPS}
+    return {g: [details[r] for r in sorted(details)] for g, details in result.items()}
 
 
 def for_item(conn: sqlite3.Connection, item_id: int) -> dict[str, list[str]]:
@@ -166,4 +172,4 @@ def for_item(conn: sqlite3.Connection, item_id: int) -> dict[str, list[str]]:
     relaties. Dedupe (legacy-data vóór migratie 009 kan een symmetrisch paar in
     beide richtingen bevatten) en stabiele sortering zitten in `for_item_detail`."""
     detail = for_item_detail(conn, item_id)
-    return {g: [d["ref"] for d in detail[g]] for g in _GROUPS}
+    return {g: [d["ref"] for d in rows] for g, rows in detail.items()}
