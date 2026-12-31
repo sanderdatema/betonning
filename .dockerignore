@@ -310,6 +310,7 @@
 !ui/src/SettingsHeader.svelte
 !ui/src/Setup.svelte
 !ui/src/Skeleton.svelte
+!ui/src/TourPractice.svelte
 !ui/src/TriageChat.svelte
 !ui/src/UserSettings.svelte
 !ui/src/WebhookTest.svelte
@@ -376,6 +377,7 @@
 !ui/src/lib/segmentedOptions.js
 !ui/src/lib/skeleton.js
 !ui/src/lib/sse.js
+!ui/src/lib/tourPracticeMessages.js
 !ui/src/lib/triageChat.js
 !ui/src/lib/uiMessages.js
 !ui/src/lib/userSettings.js

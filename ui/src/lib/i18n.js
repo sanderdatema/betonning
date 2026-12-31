@@ -1,5 +1,6 @@
 import apiErrors from '../../../src/betonning/api_errors.json' with { type: 'json' };
 // Gedeelde catalogus: Engelse fallback, geen credentials in taalvoorkeuren.
+import { tourPracticeMessages } from './tourPracticeMessages.js';
 import { uiMessages } from './uiMessages.js';
 import { wikiMessages } from './wikiMessages.js';
 import { projectMessages } from './projectMessages.js';
@@ -16,6 +17,7 @@ export const catalogs = {
     ...projectMessages.en,
     ...wikiMessages.en,
     ...uiMessages.en,
+    ...tourPracticeMessages.en,
     'login.intro': 'Enter your API key. Your browser keeps only a secure session.',
     'login.signIn': 'Sign in', 'login.key': 'API key',
     'rules.tasks': 'Applies to tickets',
@@ -78,6 +80,7 @@ export const catalogs = {
     ...projectMessages.nl,
     ...wikiMessages.nl,
     ...uiMessages.nl,
+    ...tourPracticeMessages.nl,
     'login.intro': 'Voer je API-key in. Je browser bewaart alleen een beveiligde sessie.',
     'login.signIn': 'Inloggen', 'login.key': 'API-key',
     'rules.tasks': 'Geldt voor tickets',

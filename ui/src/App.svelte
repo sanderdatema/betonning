@@ -229,8 +229,8 @@
   let me = $state(null);
   let setupStatus = $state(null);
   let onboarding = $state(null);
-  let tourStep = $state(0);
-  const showTour = $derived(me?.kind === "human" && !onboarding?.required && onboarding?.tour_completed === false);
+  let replayTour = $state(false);
+  const showTour = $derived(me?.kind === "human" && !onboarding?.required && (replayTour || onboarding?.tour_completed === false));
 
   async function finishTour() {
     const result = await api.onboardingTourComplete();
@@ -610,7 +610,7 @@
         /* media-afscherming faalt → afbeeldingen leeg, rest werkt door */
       }
       onboarding = null;
-      tourStep = 0;
+      replayTour = false;
       me = await api.me();
       onboarding = me.kind === "human" ? await api.onboarding().catch(() => null) : null;
       if (onboarding?.required) setLocale(onboarding.locale);
@@ -1714,6 +1714,9 @@
     {#if error}<p class="error">{error}</p>{/if}
   </div>
 {:else}
+  {#if showTour}
+    <OnboardingTour replay={replayTour} onexit={() => (replayTour = false)} onfinish={finishTour} />
+  {/if}
   <header class="topbar">
     <div class="tb-cluster tb-left">
       <div class="wordmark">
@@ -1755,7 +1758,7 @@
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       {/if}
-      <button disabled={projectReadOnly} class="primary tb-new" class:tour-target={showTour && tourStep === 1 && !projectReadOnly} onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
+      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
         <Plus size={16} /> <span class="tb-label">{$t("nav.newTicket")}</span>
       </button>
 
@@ -1778,6 +1781,11 @@
                 <Settings size={15} /> {$t("nav.mySettings")}
               </DropdownMenu.Item>
               <div class="tb-menu-sep" role="separator"></div>
+              {#if me.kind === "human" && onboarding?.tour_completed}
+                <DropdownMenu.Item class="tb-menu-item" onSelect={() => (replayTour = true)}>
+                  <BookOpen size={15} /> {$t("tour.replay")}
+                </DropdownMenu.Item>
+              {/if}
               <DropdownMenu.Item class="tb-menu-item" closeOnSelect={false} onSelect={cycleTheme}>
                 <ThemeIcon size={15} /> {$t("nav.theme")}: {$t("theme." + theme)}
               </DropdownMenu.Item>
@@ -1804,8 +1812,8 @@
         {#if inboxUnread && !navigationOpen}<span class="inbox-badge">{inboxUnread > 99 ? "99+" : inboxUnread}</span>{/if}
         <ChevronDown size={16} />
       </button>
-      <nav id="workspace-nav" class="workspace-nav" class:expanded={navigationOpen || (showTour && (tourStep === 2 || (tourStep === 0 && !showTickets)))} aria-label={$t("nav.navigation")}>
-        <button class="destination tb-inbox" class:tour-target={showTour && tourStep === 2}
+      <nav id="workspace-nav" class="workspace-nav" class:expanded={navigationOpen} aria-label={$t("nav.navigation")}>
+        <button class="destination tb-inbox"
           aria-haspopup="dialog" aria-expanded={hasOverlay(overlays, "inbox")}
           aria-label={$t("nav.inbox") + (inboxUnread ? " · " + $t("inbox.unread", {count: inboxUnread}) : "") + (knowledgeScopes.length ? " · " + $t("wiki.review") : "")}
           onclick={(event) => { event.currentTarget.focus({ preventScroll: true }); refreshInbox(); openOverlay("inbox"); }}>
@@ -1837,7 +1845,6 @@
           />
           {#if current && activeView !== "overview"}
             <button class="destination" aria-current={showTickets ? "page" : undefined}
-              class:tour-target={showTour && tourStep === 0 && !showTickets}
               onclick={() => setActiveView(ticketView)}><List size={16} /> {$t("nav.tickets")}</button>
             {#if me?.kind === "human"}
               <button class="destination" aria-current={!showRules && activeView === "knowledge" ? "page" : undefined}
@@ -1866,16 +1873,12 @@
       </nav>
     </div>
     <main class="workspace-main">
-      {#if showTour}
-        <OnboardingTour bind:step={tourStep} onfinish={finishTour} />
-      {/if}
-
       {#if showTickets && current}
         <section class="ticket-header" aria-label={$t("nav.tickets")}>
           <div class="ticket-heading">
             <h1>{$t("nav.tickets")}</h1>
             <div class="ticket-view" role="group" aria-label={$t("nav.view")}>
-              <button aria-pressed={activeView === "board"} class:tour-target={showTour && tourStep === 0}
+              <button aria-pressed={activeView === "board"}
                 onclick={() => setActiveView("board")}><LayoutGrid size={15} /> {$t("nav.board")}</button>
               <button aria-pressed={activeView === "list"}
                 onclick={() => setActiveView("list")}><List size={15} /> {$t("nav.list")}</button>
