@@ -295,7 +295,7 @@ async def list_items(
     archived: bool = False,
 ) -> list[dict]:
     """Filter tickets; zonder limit alle matches. Pagineer met limit 1–500 en offset tot een
-    korte pagina. archived=true omvat archief. Gebruik get_item voor refs en get_plan zo nodig."""
+    korte pagina. archived=true omvat archief. Gebruik get_item voor refs en bij has_plan zo nodig get_plan."""
     params: dict = {}
     if state is not None:
         params["state"] = state
@@ -331,7 +331,7 @@ def _test_instructions(item: dict) -> dict:
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
     """Lees ticket, discussie en relaties; guardrail_md en applicable_guardrails zijn bindend.
     Gebruik plan_md bij plan_complete en gelijke plan_content_revision en content_revision;
-    anders get_plan. Herlees bij revisieverschil. Zie get_work_context voor model_for_you."""
+    anders bij has_plan get_plan. Herlees bij revisieverschil. Zie get_work_context voor model_for_you."""
     async with _client(_resolve_key(ctx)) as client:
         item = await _call(client, "GET", f"/api/v1/items/{ref}")
         if item.get("has_plan"):
@@ -506,7 +506,7 @@ async def update_item(
     *,
     coordination_only: bool | None = None,
 ) -> dict:
-    """Wijzig velden; labels vervangt de set. Lees plan via get_plan. Na discussie vereisen
+    """Wijzig velden; labels vervangt de set. Lees plan_md via get_plan. Na discussie vereisen
     plan of omschrijving expected_content_revision en change_reason; herlees bij conflict.
     Vraag toestemming voor scopewijziging. Menselijke overdracht of test vereist handover_md
     (één alinea, max 300 tekens); alleen mensen wijzigen een tester. Wacht bij human_test_pending.
