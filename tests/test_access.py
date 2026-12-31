@@ -23,6 +23,7 @@ def setup(conn, seed_cast):
 
 def test_default_is_assign(conn, setup):
     """Zonder enige rij: iedere agent (en mens) is volledig toewijsbaar."""
+    access.set_type_access(conn, setup["project_id"], "hermes", None)
     for who in ("claude", "smid", "human"):
         assert access.effective_level(conn, setup["project_id"], setup[who]) == "assign"
 

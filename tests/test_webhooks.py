@@ -263,6 +263,14 @@ def test_fanout_none_is_per_project(client, auth, conn, project):
     client.post(
         "/api/v1/items/OTH-1/comments", json={"body_md": "hoi @smid"}, headers=auth
     )
+    assert not _deliveries_for(conn, "smid")
+    response = client.put(
+        "/api/v1/projects/OTH/access/type/hermes", json={"level": "assign"}, headers=auth
+    )
+    assert response.status_code == 200
+    client.post(
+        "/api/v1/items/OTH-1/comments", json={"body_md": "welkom @smid"}, headers=auth
+    )
     assert len(_deliveries_for(conn, "smid")) == 1
 
 
@@ -767,6 +775,10 @@ def test_admin_set_webhook_url_enables_fanout(client, auth, conn, project):
     assert r.status_code == 200
     assert r.json()["has_webhook"] is True
 
+    response = client.put(
+        "/api/v1/projects/SOS/access/type/hermes", json={"level": "assign"}, headers=auth
+    )
+    assert response.status_code == 200
     client.patch("/api/v1/items/SOS-1", json={"assignee": "smid"}, headers=auth)
 
     deliveries = _deliveries_for(conn, "smid")
