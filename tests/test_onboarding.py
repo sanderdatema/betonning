@@ -16,6 +16,8 @@ def test_onboarding_hervat_en_voltooit(client, monkeypatch):
     headers = start(client, monkeypatch, 'nl')
     initial = client.get('/api/v1/onboarding').json()
     assert initial['step'] == 'project' and initial['locale'] == 'nl'
+    assert initial['tour_completed'] is False
+    assert client.post('/api/v1/onboarding/tour/complete', headers=headers).status_code == 409
     assert client.post('/api/v1/onboarding/complete', headers=headers).status_code == 409
     body = {'key': 'TEAM', 'name': 'Team'}
     for _ in range(2):
@@ -25,11 +27,17 @@ def test_onboarding_hervat_en_voltooit(client, monkeypatch):
     assert len(client.get('/api/v1/projects').json()) == 1
     assert client.get('/api/v1/onboarding').json()['project_key'] == 'TEAM'
     assert client.post('/api/v1/onboarding/complete', headers=headers).json()['required'] is False
-    assert client.get('/api/v1/onboarding').json()['step'] == 'complete'
+    status = client.get('/api/v1/onboarding').json()
+    assert status['step'] == 'complete' and status['tour_completed'] is False
+    assert client.post('/api/v1/onboarding/tour/complete', headers=headers).json() == {'tour_completed': True}
 
 
 def test_bestaande_gebruiker_geen_wizard(client, auth):
-    assert client.get('/api/v1/onboarding', headers=auth).json()['required'] is False
+    status = client.get('/api/v1/onboarding', headers=auth).json()
+    assert status['required'] is False and status['tour_completed'] is False
+    for _ in range(2):
+        assert client.post('/api/v1/onboarding/tour/complete', headers=auth).json() == {'tour_completed': True}
+    assert client.get('/api/v1/onboarding', headers=auth).json()['tour_completed'] is True
     assert client.post('/api/v1/onboarding/project', headers=auth, json={'key': 'NO', 'name': 'No'}).status_code == 409
 
 
@@ -38,6 +46,7 @@ def test_onboarding_auth_en_rol(client, conn):
     _, key = users.create(conn, handle='worker', display_name='Worker', kind='agent')
     headers = {'Authorization': 'Bearer ' + key}
     assert client.get('/api/v1/onboarding', headers=headers).status_code == 403
+    assert client.post('/api/v1/onboarding/tour/complete', headers=headers).status_code == 403
     assert client.post('/api/v1/onboarding/project', headers=headers, json={'key': 'NO', 'name': 'No'}).status_code == 403
 
 
