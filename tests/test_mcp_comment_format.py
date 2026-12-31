@@ -10,7 +10,8 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def test_comment_format_boundaries_and_existing_markdown(agent_env):
+@pytest.mark.usefixtures("agent_env")
+def test_comment_format_boundaries_and_existing_markdown():
     ref = run(mcp_server.create_item("SOS", "Report", plan_md="Review"))["ref"]
     short = "x" * 800
     assert run(mcp_server.comment_item(ref, short))["body_md"] == short
