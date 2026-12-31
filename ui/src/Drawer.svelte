@@ -100,6 +100,7 @@
     optionAnswer,
     textAnswer,
     questionState,
+    displayedAnswer,
     canDismissTriageQuestion,
     matchedOptionIndex,
   } from "./lib/question.js";
@@ -3219,7 +3220,7 @@
                               {:else if qs.answerText}
                                 <!-- Markdown zoals een comment, anders blijft een geplakte
                                      afbeelding ruwe tekst (BETON-434). -->
-                                <div class="q-answer-text md" use:lightboxClicks={openLightbox}>{@html renderMarkdown(qs.answerText, knownHandles, projectKeys)}</div>
+                                <div class="q-answer-text md" use:lightboxClicks={openLightbox}>{@html renderMarkdown(displayedAnswer(c.body_md, qs.answerText), knownHandles, projectKeys)}</div>
                               {/if}
                               <div class="q-answer-meta">
                                 <span class="q-answered-by">
