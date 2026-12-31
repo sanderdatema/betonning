@@ -3,7 +3,7 @@
   import { t, locale } from "./lib/i18n.js";
   import PickerSuggestions from "./PickerSuggestions.svelte";
   import { textPicker, relationPicker, toggleSelection } from "./lib/inputPickers.js";
-  import { tick, onDestroy } from "svelte";
+  import { tick, onDestroy, untrack } from "svelte";
   import { Dialog, Collapsible } from "bits-ui";
   import { X, ImagePlus, ChevronRight, ChevronDown } from "@lucide/svelte";
   import { api } from "./api.js";
@@ -66,7 +66,8 @@
   // volledig ge-unmount na sluiten, dus deze init-waarde volstaat.
   const defaults = newItemDefaults(project);
   let moreOpen = $state(defaults.moreOpen);
-  const itemType = initial.originRef || initial.guardrail ? "guardrail" : "task";
+  const isGuardrail = initial.originRef || initial.guardrail;
+  let itemType = $state(untrack(() => initial.itemType === "plan" ? "plan" : "task"));
   let scopeKind = $state("project");
   let reviewBy = $state("");
   let title = $state(initial.title ?? "");
@@ -322,7 +323,7 @@
     const files = imagesFromDataTransfer(e);
     if (!files.length) return;
     e.preventDefault();
-    if (itemType !== "guardrail") addImagesAt(files, e.currentTarget?.selectionStart ?? caret);
+    if (!isGuardrail) addImagesAt(files, e.currentTarget?.selectionStart ?? caret);
   }
 
   // --- Gedeelde @mention/#ref-autocomplete (BETON-485) --------------------
@@ -387,7 +388,7 @@
     e.preventDefault();
     if (createdPending) { await saveUploadedDescription(); return; }
     if (!title.trim() || busy) return;
-    if (itemType === "guardrail" && pendingImages.length) {
+    if (isGuardrail && pendingImages.length) {
       error = $t("rules.noImages");
       return;
     }
@@ -401,6 +402,7 @@
       pendingImages.map((p) => p.placeholder)
     );
     const body = { title: title.trim(), description_md: createdDescription };
+    if (itemType === "plan") body.item_type = itemType;
     if (stateName) body.state = stateName;
     if (workload) body.workload = workload;
     if (assignee) body.assignee = assignee;
@@ -411,10 +413,10 @@
     if (milestone) body.milestone = milestone;
     if (parentRef.trim()) body.parent = parentRef.trim();
     try {
-      const created = itemType === "guardrail"
+      const created = isGuardrail
         ? await api.createGuardrail(projectKey, { title: title.trim(), guardrail_md: description.trim(), review_by: reviewBy || null, scope_kind: scopeKind, scope_labels: scopeKind === "labels" ? selectedLabels : [], origin_ref: initial.originRef || null })
         : await api.createItem(projectKey, body);
-      if (itemType === "guardrail") { oncreated?.(created); return; }
+      if (isGuardrail) { oncreated?.(created); return; }
       // Item bestaat nu — de gedeferreerde afbeeldingen alsnog uploaden en de
       // placeholders in de omschrijving vervangen door de echte inline
       // `![filename](url)` (BETON-256, mirror van de Drawer-flow: `resolvePlaceholder`
@@ -514,7 +516,7 @@
     <Dialog.Overlay class="modal-overlay" />
     <Dialog.Content class="modal">
       <div class="modal-head">
-        <Dialog.Title class="modal-title">{$t(itemType === "guardrail" ? "rules.new" : "ticket.new")}</Dialog.Title>
+        <Dialog.Title class="modal-title">{$t(isGuardrail ? "rules.new" : "ticket.new")}</Dialog.Title>
         <Dialog.Close class="icon-btn" aria-label={$t("common.close")}>
           <X size={18} />
         </Dialog.Close>
@@ -534,6 +536,19 @@
             }}
           />
         </label>
+        {#if !isGuardrail}
+          <div class="field">
+            <span>{$t("ticket.type")}</span>
+            <Select
+              ariaLabel={$t("ticket.type")}
+              bind:value={itemType}
+              options={[
+                {value: "task", label: $t("ticket.typeTask")},
+                {value: "plan", label: $t("ticket.typePlan")},
+              ]}
+            />
+          </div>
+        {/if}
           {#if uploadConflict}
             <div role="alert">
               <p>{$t("detail.createdConflict", {ref: createdPending.ref})}</p>
@@ -553,7 +568,7 @@
             </div>
           {/if}
         <label class="field">
-          <span>{$t(itemType === "guardrail" ? "rules.text" : "ticket.description")}</span>
+          <span>{$t(isGuardrail ? "rules.text" : "ticket.description")}</span>
           <MarkdownEditor
             bind:textareaRef={descTextarea}
             value={description}
@@ -597,7 +612,7 @@
             </ul>
           {/if}
         </label>
-        {#if itemType === "guardrail"}
+        {#if isGuardrail}
           {#if initial.originRef}<p class="muted">{$t("rules.origin")} · {initial.originRef}</p>{/if}
           <label class="field"><span>{$t("ui.reviewDate")}</span><input type="date" bind:value={reviewBy} /></label>
           <label class="field"><span>{$t("rules.scope")}</span><select aria-label={$t("rules.scope")} bind:value={scopeKind}><option value="project">{$t("rules.project")}</option><option value="labels">{$t("rules.labels")}</option></select></label>
@@ -606,7 +621,7 @@
             {#if !selectedLabels.length}<p class="muted">{$t("rules.emptyLabels")}</p>{/if}
           {/if}
         {/if}
-        {#if itemType === "task"}
+        {#if !isGuardrail}
         {#if assignShortcuts.length}
           <div class="quick-assign" aria-label={$t("ticket.quickAssign")}>
             {#each assignShortcuts as target (target.handle)}
@@ -627,12 +642,12 @@
         {/if}
         <div class="modal-foot">
           <Dialog.Close type="button" class="ghost">{$t("common.cancel")}</Dialog.Close>
-          <button class="primary" type="submit" disabled={busy || !title.trim() || (uploadConflict && uploadConflict.choice !== "merge") || (itemType === "guardrail" && !description.trim())}>
+          <button class="primary" type="submit" disabled={busy || !title.trim() || (uploadConflict && uploadConflict.choice !== "merge") || (isGuardrail && !description.trim())}>
             {createdPending ? $t("ui.save") : $t("ticket.create")}
           </button>
         </div>
 
-        {#if itemType === "task"}
+        {#if !isGuardrail}
         <Collapsible.Root bind:open={moreOpen} class="more-options">
           <Collapsible.Trigger type="button" class="more-toggle">
             {#if moreOpen}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
