@@ -2201,7 +2201,7 @@
                     <form class="rail-seg" onsubmit={rejectHumanTest}>
                       <label>
                         {$t("ticket.humanTestFeedback")}
-                        <textarea bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy}></textarea>
+                        <AutoTextarea class="full" bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy} />
                       </label>
                       {#if testRejection.error}<p role="alert">{testRejection.error}</p>{/if}
                       <div class="btn-row">
