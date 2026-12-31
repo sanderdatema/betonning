@@ -90,6 +90,14 @@ def test_claim_start_and_completion_are_fenced_and_idempotent(client,auth,conn,c
     other={**work['headers'],'X-Execution-Owner':'another-synthetic-owner'}
     assert claim(client,work,headers=other,owner='runner-b').status_code==409
     assert context(client,work)['item']['state']=='todo'
+    other_ticket = client.post('/api/v1/projects/SOS/items', headers=auth, json={
+        'title': 'Unrelated synthetic task',
+    }).json()['ref']
+    wrong_ticket = client.post(path({**work, 'ref': other_ticket}, 'start'), headers=work['headers'], json={
+        'fence': first.json()['fence'], 'context_digest': context(client, work)['context_digest'],
+        'external_run_id': 'native-run-1',
+    })
+    assert wrong_ticket.status_code == 404
     started=start(client,work,first.json())
     assert started.status_code==200,started.text
     assert context(client,work)['item']['state']=='in-progress'
