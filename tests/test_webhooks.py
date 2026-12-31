@@ -708,9 +708,7 @@ def test_unblocking_still_skips_none_access_agents(client, auth, conn, project):
 
 
 def test_unblocking_does_not_double_deliver_to_assignee(client, auth, conn, project):
-    # smid is zowel assignee als assign-agent; hij mag maar één delivery krijgen
-    # voor het vrijgave-event (de recipients-set dedupliceert). Alleen webhook-
-    # kanaal (geen telegram), zodat het aantal ondubbelzinnig is.
+    # The assignee is also a prior participant through the description mention.
     users_repo.create(
         conn,
         handle="smid",
@@ -720,12 +718,22 @@ def test_unblocking_does_not_double_deliver_to_assignee(client, auth, conn, proj
         webhook_url="http://example.invalid/hook",
         webhook_secret="s",
     )
-    client.patch("/api/v1/items/SOS-1", json={"assignee": "smid"}, headers=auth)
+    access_response = client.put(
+        "/api/v1/projects/SOS/access/agent/smid", json={"level": "assign"}, headers=auth
+    )
+    assert access_response.status_code == 200
+    assigned = client.patch(
+        "/api/v1/items/SOS-1",
+        json={"assignee": "smid", "description_md": "@smid please review this ticket."},
+        headers=auth,
+    )
+    assert assigned.status_code == 200
     # De assignee-toewijzing zelf gaf al een delivery; wis die om enkel het
     # vrijgave-event te tellen.
     conn.execute("DELETE FROM webhook_deliveries")
     conn.commit()
-    client.patch("/api/v1/items/SOS-1", json={"state": "todo"}, headers=auth)
+    unblocked = client.patch("/api/v1/items/SOS-1", json={"state": "todo"}, headers=auth)
+    assert unblocked.status_code == 200
     assert len(_deliveries_for(conn, "smid")) == 1
 
 

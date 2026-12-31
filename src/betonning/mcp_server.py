@@ -160,11 +160,10 @@ async def submit_feedback(
     source_refs_consent: bool | None = None,
     additional_evidence: str | None = None,
 ) -> dict:
-    """Read the feedback guide and list_feedback first. Reuse existing_ref and put new examples in
-    additional_evidence. Resolve possible_duplicate with an existing_ref or distinct_reason. In
-    central mode send anonymized feedback directly without source fields. For local feedback never
-    submit automatically. Ask before linking source_refs and set source_refs_consent after
-    approval."""
+    """Read the feedback guide and list_feedback first. Reuse existing_ref and put examples in
+    additional_evidence. Resolve possible_duplicate with existing_ref or distinct_reason. Send central
+    feedback anonymously without source fields; never submit local feedback automatically. Ask before
+    linking source_refs and set source_refs_consent after approval."""
     from .mcp_session_updates import feedback_session_id
 
     body: dict[str, str | list[str] | bool] = {"category": category, "title": title, "description": description,
@@ -295,10 +294,8 @@ async def list_items(
     offset: int | None = None,
     archived: bool = False,
 ) -> list[dict]:
-    """Filter projecttickets. Zonder limit worden alle matches teruggegeven; archief is standaard uit.
-    Voor pagina's: kies limit 1–500 en verhoog offset met het aantal resultaten tot een pagina
-    korter dan limit is. archived=true neemt ook gearchiveerde tickets mee. Gebruik get_item
-    voor een exacte ref. Lees bij has_plan zo nodig get_plan; wacht bij human_test_pending."""
+    """Filter tickets; zonder limit alle matches. Pagineer met limit 1–500 en offset tot een
+    korte pagina. archived=true omvat archief. Gebruik get_item voor refs en get_plan zo nodig."""
     params: dict = {}
     if state is not None:
         params["state"] = state
@@ -332,10 +329,9 @@ def _test_instructions(item: dict) -> dict:
 
 
 async def get_item(ref: str, ctx: Context | None = None) -> dict:
-    """Lees ticket, discussie en relaties. Actieve guardrail_md en applicable_guardrails zijn
-    bindend. Bij has_plan geldt plan_md als plan_complete waar is en plan_content_revision gelijk
-    is aan content_revision. Gebruik anders get_plan. Herlees bij een revisieverschil.
-    Controleer werkklasse en model_for_you volgens get_work_context."""
+    """Lees ticket, discussie en relaties; guardrail_md en applicable_guardrails zijn bindend.
+    Gebruik plan_md bij plan_complete en gelijke plan_content_revision en content_revision;
+    anders get_plan. Herlees bij revisieverschil. Zie get_work_context voor model_for_you."""
     async with _client(_resolve_key(ctx)) as client:
         item = await _call(client, "GET", f"/api/v1/items/{ref}")
         if item.get("has_plan"):
@@ -436,11 +432,11 @@ async def create_item(
     coordination_only: bool = False,
     item_type: Literal["task", "plan"] = "task",
 ) -> dict:
-    """Maak een Task of Plan met plan_md. Gereed agentwerk vereist één werkklasse: routine, standaard,
-    complex of zeer-complex. Kies op basis van onzekerheid, afhankelijkheden en oordeel en motiveer
-    in één zin in omschrijving of plan. De klasse bepaalt per harnas model en redeneerinspanning.
-    Workload schat tokenkosten. Gebruik human_test_by voor menselijke tests of oordeel;
-    coordination_only voor een coördinerend hoofdticket. Zie create_items voor meerdere tickets."""
+    """Maak een Task of Plan met plan_md. Gereed agentwerk vereist één werkklasse: routine,
+    standaard, complex of zeer-complex. Kies op basis van onzekerheid, afhankelijkheden en oordeel;
+    motiveer in één zin. De klasse bepaalt per harnas model en redeneerinspanning. Workload schat
+    tokenkosten; human_test_by is voor menselijke tests of oordeel. coordination_only markeert
+    coördinerende hoofdtickets. Zie create_items."""
     body: dict = {"title": title, "description_md": description_md}
     if coordination_only:
         body["coordination_only"] = True
@@ -510,12 +506,11 @@ async def update_item(
     *,
     coordination_only: bool | None = None,
 ) -> dict:
-    """Wijzig opgegeven velden. labels vervangt de set. Lees plan_md via get_plan. Geef na discussie
-    bij wijzigingen in plan of omschrijving expected_content_revision en change_reason mee. Lees
-    opnieuw bij conflict. Vraag toestemming voor scopewijzigingen. Bij overdracht aan een mens of
-    verplichte test is handover_md nodig (één alinea, max 300 tekens). Alleen mensen wijzigen een
-    bestaande tester. Wacht bij human_test_pending. progress_percent is 0–100 of null om te
-    wissen. Gebruik coordination_only om de coördinerende rol van een hoofdticket te wijzigen."""
+    """Wijzig velden; labels vervangt de set. Lees plan via get_plan. Na discussie vereisen
+    plan of omschrijving expected_content_revision en change_reason; herlees bij conflict.
+    Vraag toestemming voor scopewijziging. Menselijke overdracht of test vereist handover_md
+    (één alinea, max 300 tekens); alleen mensen wijzigen een tester. Wacht bij human_test_pending.
+    progress_percent: 0–100 of null. coordination_only markeert een coördinerend hoofdticket."""
     body: dict = {}
     for key, value in (
         ("title", title),
@@ -577,7 +572,10 @@ async def move_item(ref: str, state: str, ctx: Context | None = None) -> dict:
 
 
 async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, reviewed_comment_id: int | None = None, summary_md: str | None = None) -> dict:
-    """Verwijs naar auteur, datum of citaat; @handle meldt. Plaats alleen nieuwe informatie. Herlees bij conflict; reviewed_comment_id alleen bij nieuw bewijs. Boven 800 tekens: samenvatting (max 300), witregel, één gesloten <details><summary>Onderbouwing</summary>...</details>-blok. Of geef losse onderbouwing als body_md en één niet-lege alinea van max 300 tekens als summary_md; Betonning maakt het blok."""
+    """Verwijs naar auteur, datum of een kort citaat; @handle meldt. Alleen nieuwe informatie;
+    herlees bij conflict, reviewed_comment_id alleen bij nieuw bewijs. Boven 800 tekens: samenvatting
+    (max 300), witregel en gesloten <details><summary>Onderbouwing</summary>...</details>.
+    Of geef body_md en een niet-lege alinea van max 300 tekens als summary_md; Betonning maakt het blok."""
     if summary_md is not None:
         if not summary_md.strip() or len(summary_md.strip()) > 300 or "\n" in summary_md or "\r" in summary_md:
             raise RuntimeError("Geef summary_md als één niet-lege alinea van maximaal 300 tekens.")
@@ -620,10 +618,9 @@ async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, re
 async def relate_items(
     ref: str, relation: str, target: str, ctx: Context | None = None, *, reason: str | None = None
 ) -> dict:
-    """Koppel ref aan target. Kies blocks of blocked_by voor harde eisen, prefer_before of
-    prefer_after met reason voor volgorde, relates_to voor verwantschap en duplicate_of of
-    duplicated_by voor duplicaten. Koppel uitvoering met implemented_by vanaf een Plan, of
-    implements vanaf een Task."""
+    """Koppel ref aan target: blocks/blocked_by voor eisen, prefer_before/prefer_after met reason
+    voor volgorde, relates_to voor verwantschap, duplicate_of/duplicated_by voor duplicaten;
+    implemented_by vanaf Plan of implements vanaf Task voor uitvoering."""
     async with _client(_resolve_key(ctx)) as client:
         return await _call(
             client,
@@ -1051,10 +1048,9 @@ async def get_work_queue(
     *, detail: Literal["compact", "execution", "full"] | None = None,
     previous_revision: str | None = None,
 ) -> dict:
-    """Lees werkvolgorde en stopvoorwaarden. Kies detail voor een revisie. Pas added, changed,
-    removed en order toe op de vorige ready-lijst. Vervang bij full de hele selectie.
-    parallel_possible betreft alleen harde afhankelijkheden. waiting_for_subtasks geeft de
-    wachtreden op coördinerende hoofdtickets."""
+    """Lees werkvolgorde en stopvoorwaarden. Bij revisie pas added, changed, removed en order toe;
+    bij full vervang alles. parallel_possible betreft alleen harde afhankelijkheden;
+    waiting_for_subtasks geeft de wachtreden van coördinerende hoofdtickets."""
     params: dict[str, int | str] = {"limit": limit}
     if detail is not None:
         params["detail"] = detail
@@ -1068,9 +1064,8 @@ async def get_work_queue(
 async def get_next_item(
     project: str, ctx: Context | None = None, *, detail: Literal["compact", "execution", "full"] | None = None,
 ) -> dict:
-    """Lees één kandidaat. Controleer actualiteit, toewijzing, regels en discussie vóór starten.
-    Controleer werkklasse en model_for_you volgens get_work_context. Stop bij null of menselijke
-    overdracht. Zie waiting_for_subtasks."""
+    """Lees kandidaat; controleer actualiteit, toewijzing, regels en discussie. Zie get_work_context.
+    Stop bij null of menselijke overdracht."""
     params: dict[str, bool | str] = {"next_only": True}
     if detail is not None:
         params["detail"] = detail
@@ -1114,10 +1109,9 @@ async def ask_question(
     options: list[str] | None = None,
     ctx: Context | None = None,
 ) -> dict:
-    """Stel één vraag aan een mens met @handle. Eén alinea, maximaal 300 tekens inclusief maximaal
-    zes unieke opties. recommended_answer is een exacte optie, open advies of expliciet null.
-    Toewijzing keert automatisch terug bij antwoord. Trek elders beantwoorde vragen in met
-    withdraw_question."""
+    """Vraag een mens via @handle; één alinea, max 300 tekens en zes unieke opties.
+    recommended_answer: exacte optie, open advies of null. Na antwoord keert toewijzing terug;
+    trek elders beantwoorde vragen in met withdraw_question."""
     payload: dict = {"body_md": question_md, "kind": "question"}
     if recommended_answer is not None:
         payload["recommended_answer"] = recommended_answer
@@ -1338,9 +1332,9 @@ async def create_items(
     project: str, items: list[dict], ctx: Context | None = None,
     *, independent_reason: str | None = None,
 ) -> list[dict]:
-    """Maak maximaal 50 tickets. Gebruik create_item-regels, motiveer elke werkklasse in één zin.
-    Gebruik key en parent, blocked_by, relates_to, implemented_by en prefer_after voor relaties.
-    Bekijk preview_impact vooraf; controleer next_step en model_for_you."""
+    """Maak maximaal 50 tickets volgens create_item-regels; motiveer elke werkklasse in één zin.
+    Gebruik key, parent, blocked_by, relates_to, implemented_by en prefer_after voor relaties.
+    Bekijk preview_impact; controleer next_step en model_for_you."""
     if len(items) > CREATE_ITEMS_MAX:
         raise RuntimeError(f"Maximaal {CREATE_ITEMS_MAX} items per call")
     reason = _independent_reason(independent_reason)

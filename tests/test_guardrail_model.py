@@ -104,8 +104,11 @@ def test_rule_scope_backfill_in_archived_project(db_path, monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(db, "_migration_files", lambda: previous_migrations)
             db.migrate(conn)
-        project_id = projects.create(conn, key="RULE", name="Rules")["id"]
-        task = items.create(conn, project_id=project_id, title="Legacy task")
+        project_id = conn.execute("INSERT INTO projects(key, name) VALUES ('RULE', 'Rules')").lastrowid
+        task = conn.execute(
+            "INSERT INTO items(project_id, seq, title) VALUES (?, 1, 'Legacy task') RETURNING *",
+            (project_id,),
+        ).fetchone()
         label_id = labels.create(conn, project_id=project_id, name="release")["id"]
         conn.execute(
             "INSERT INTO item_guardrail_labels (item_id, label_id) VALUES (?, ?)",
@@ -122,10 +125,7 @@ def test_rule_scope_backfill_in_archived_project(db_path, monkeypatch):
         )
         projects.archive(conn, project_id)
 
-        through_model = [(v, sql) for v, sql in db._migration_files() if v <= 69]
-        with monkeypatch.context() as patch:
-            patch.setattr(db, "_migration_files", lambda: through_model)
-            assert db.migrate(conn) == 69
+        conn.executescript(dict(db._migration_files())[69])
         assert items.get_required(conn, task["id"])["guardrail_scope_kind"] == "labels"
         assert guardrails.proposal(conn, task["id"])["scope_kind"] == "labels"
         with pytest.raises(sqlite3.IntegrityError, match="archived_project_readonly"):

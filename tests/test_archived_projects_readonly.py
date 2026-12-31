@@ -111,10 +111,12 @@ def test_expired_deferrals_skip_archived_projects(client, auth, conn, project, d
     assert client.delete('/api/v1/projects/SOS', headers=auth).status_code == 204
 
     # An archived due item alone must not trigger the write transaction.
+    transaction = items_api.db_module.transaction
     with monkeypatch.context() as m:
-        def unexpected_transaction(conn):
-            raise AssertionError('Archived deferral started a write transaction')
-        m.setattr(items_api.db_module, 'transaction', unexpected_transaction)
+        def read_transaction_only(conn, *, immediate=True):
+            assert not immediate, 'Archived deferral started a write transaction'
+            return transaction(conn, immediate=False)
+        m.setattr(items_api.db_module, 'transaction', read_transaction_only)
         archived = client.get('/api/v1/items/SOS-1', headers=auth)
     assert archived.status_code == 200
     assert archived.json()['state'] == 'deferred'

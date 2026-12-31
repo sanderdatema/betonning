@@ -8,6 +8,19 @@ from betonning.api.items import _apply_guardrail_review_answer_if_any
 from betonning.repo import comments, guardrails, items, labels, projects, users
 
 
+def _legacy_task(conn, *, project_id, title):
+    # This fixture predates the plan and coordination columns.
+    return conn.execute(
+        "INSERT INTO items(project_id, seq, title) VALUES (?, ?, ?) RETURNING *",
+        (project_id, projects.next_seq(conn, project_id), title),
+    ).fetchone()
+
+
+def _convert(conn):
+    # Isolate rule conversion from the later knowledge-transfer prerequisite.
+    conn.executescript(dict(db._migration_files())[70])
+
+
 @pytest.fixture
 def legacy(db_path, monkeypatch):
     migrations = db._migration_files()
@@ -19,11 +32,11 @@ def legacy(db_path, monkeypatch):
                 lambda: [(v, s) for v, s in migrations if v < 70],
             )
             db.migrate(conn)
-        project = projects.create(conn, key="RULE", name="Rules")["id"]
+        project = conn.execute("INSERT INTO projects(key, name) VALUES ('RULE', 'Rules')").lastrowid
         person, _ = users.create(
             conn, handle="person", display_name="Person", kind="human"
         )
-        source = items.create(conn, project_id=project, title="Origin")["id"]
+        source = _legacy_task(conn, project_id=project, title="Origin")["id"]
         guardrails.set_guardrail(
             conn,
             source,
@@ -53,7 +66,7 @@ def test_transfer_and_replay(legacy):
         label_ids=[other],
     )
     tasks = [
-        items.create(conn, project_id=project, title=f"Task {i}")["id"]
+        _legacy_task(conn, project_id=project, title=f"Task {i}")["id"]
         for i in range(6)
     ]
     for task in tasks[:5]:
@@ -73,7 +86,7 @@ def test_transfer_and_replay(legacy):
     original = items.get_required(conn, source)
     proposal = dict(guardrails.proposal(conn, source))
     events = conn.execute("SELECT count(*) FROM events").fetchone()[0]
-    db.migrate(conn)
+    _convert(conn)
     conn.executescript(dict(db._migration_files())[70])
     assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == events
     (rule,) = guardrails.list_rules(conn, project)
@@ -98,13 +111,13 @@ def test_transfer_and_replay(legacy):
     assert deliveries() == expected
     items.archive(conn, source)
     assert deliveries() == expected
-    assert items.create(conn, project_id=project, title="Next")["seq"] == 9
+    assert _legacy_task(conn, project_id=project, title="Next")["seq"] == 9
 
 
 def test_archive_and_interrupted_conversion(legacy):
     conn, project, source, actor = legacy
     items.archive(conn, source)
-    draft = items.create(conn, project_id=project, title="Draft")["id"]
+    draft = _legacy_task(conn, project_id=project, title="Draft")["id"]
     guardrails.propose(
         conn,
         draft,
@@ -113,7 +126,7 @@ def test_archive_and_interrupted_conversion(legacy):
         review_by="2031-01-01",
         proposed_by=actor,
     )
-    lifted = items.create(conn, project_id=project, title="Lifted")["id"]
+    lifted = _legacy_task(conn, project_id=project, title="Lifted")["id"]
     guardrails.set_guardrail(
         conn, lifted, text="Old", review_by="2029-01-01", set_by=actor
     )
@@ -127,7 +140,7 @@ def test_archive_and_interrupted_conversion(legacy):
         BEGIN SELECT RAISE(ROLLBACK, 'interrupted'); END;
     """)
     with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
-        db.migrate(conn)
+        _convert(conn)
     assert guardrails.list_rules(conn, project) == []
     assert items.get_required(conn, source)["guardrail_md"] == "Keep receipts"
     assert guardrails.proposal(conn, draft)["guardrail_md"] == "Pending"
@@ -138,7 +151,7 @@ def test_archive_and_interrupted_conversion(legacy):
         == archive
     )
     conn.execute("DROP TRIGGER interrupt_conversion")
-    db.migrate(conn)
+    _convert(conn)
     assert (
         conn.execute(
             "SELECT archived_at FROM projects WHERE id = ?", (project,)
@@ -157,13 +170,13 @@ def test_archive_and_interrupted_conversion(legacy):
 
 def test_conflicting_scope_stops_before_conversion(legacy):
     conn, project, source, _ = legacy
-    other = projects.create(conn, key="NEXT", name="Next")["id"]
+    other = conn.execute("INSERT INTO projects(key, name) VALUES ('NEXT', 'Next')").lastrowid
     label = labels.create(conn, project_id=other, name="release")["id"]
     conn.execute("INSERT INTO item_guardrail_labels VALUES (?, ?)", (source, label))
     with pytest.raises(
         sqlite3.IntegrityError, match="conflicting_guardrail_origin_or_scope"
     ):
-        db.migrate(conn)
+        _convert(conn)
     assert not conn.in_transaction
     assert guardrails.list_rules(conn, project) == []
     assert items.get_required(conn, source)["guardrail_md"] == "Keep receipts"
@@ -201,7 +214,7 @@ def test_pending_review_follows_rule(legacy, other_open):
         "UPDATE comments SET prior_assignee_id = ? WHERE id = ?",
         (worker["id"], pending),
     )
-    db.migrate(conn)
+    _convert(conn)
     (rule,) = guardrails.list_rules(conn, project)
     assert comments.get(conn, historical)["item_id"] == source
     if other_open:

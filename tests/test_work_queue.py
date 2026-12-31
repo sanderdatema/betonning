@@ -15,9 +15,9 @@ from test_mcp_server import INITIALIZE, MCP_HEADERS, agent_env as agent_env
 def test_queue_recomputes_fan_in_without_loading_all_ticket_text(agent_env):
     run = asyncio.run
     rows = run(mcp_server.create_items("SOS", [
-        *[{"key": f"task{i}", "title": f"Task {i}", "state": "todo"} for i in range(6)],
+        *[{"key": f"task{i}", "title": f"Task {i}", "state": "todo", "labels": ["routine"]} for i in range(6)],
         {"key": "join", "title": "Combine", "priority": "urgent", "state": "todo",
-         "blocked_by": [f"task{i}" for i in range(6)], "plan_md": "Combine findings."},
+         "blocked_by": [f"task{i}" for i in range(6)], "plan_md": "Combine findings.", "labels": ["routine"]},
         {"title": "Later", "state": "backlog", "blocked_by": ["join"]},
     ]))
     refs = [row["ref"] for row in rows]
@@ -41,7 +41,7 @@ def test_queue_recomputes_fan_in_without_loading_all_ticket_text(agent_env):
 def test_advice_priority_cycle_and_handoff(agent_env):
     run = asyncio.run
     a, b, c = [run(mcp_server.create_item("SOS", title, state="todo", priority=priority,
-                                        human_test_by="person" if title == "B" else None))["ref"]
+                                        human_test_by="person" if title == "B" else None, labels=["routine"]))["ref"]
                for title, priority in (("A", "low"), ("B", "urgent"), ("C", "high"))]
     run(mcp_server.relate_items(b, "prefer_after", a, reason="Shared component"))
     queue = run(mcp_server.get_work_queue("SOS"))
@@ -90,7 +90,7 @@ def test_identity_guardrails_and_restricted_blocker(client, auth, conn, project)
 def test_mcp_queue_limit_and_open_question(agent_env):
     run = asyncio.run
     server = mcp_server.build_server()
-    first, second = [run(mcp_server.create_item("SOS", title, state="todo"))["ref"]
+    first, second = [run(mcp_server.create_item("SOS", title, state="todo", labels=["routine"]))["ref"]
                      for title in ("First", "Second")]
     queue = json.loads(run(server.call_tool("get_work_queue", {"project": "SOS", "limit": 1}))[0].text)
     assert len(queue["ready"]) == 1 and queue["ready_count"] == 2
@@ -105,13 +105,13 @@ def test_mcp_queue_limit_and_open_question(agent_env):
 def test_coordination_parent_waits_for_human_review(agent_env):
     run = asyncio.run
     parent = run(mcp_server.create_item(
-        "SOS", "Coordination", state="todo", priority="urgent", coordination_only=True,
+        "SOS", "Coordination", state="todo", priority="urgent", coordination_only=True, labels=["routine"],
     ))
     ref = parent["ref"]
     reviewed = run(mcp_server.create_item(
-        "SOS", "Review", state="todo", parent=ref, human_test_by="person",
+        "SOS", "Review", state="todo", parent=ref, human_test_by="person", labels=["routine"],
     ))["ref"]
-    question = run(mcp_server.create_item("SOS", "Question", state="todo", parent=ref))["ref"]
+    question = run(mcp_server.create_item("SOS", "Question", state="todo", parent=ref, labels=["routine"]))["ref"]
     run(mcp_server.update_item(reviewed, state="done", handover_md="Review the result."))
     ready = run(mcp_server.get_next_item("SOS"))["item"]
     assert ready["ref"] == ref and ready["coordination_only"]
@@ -128,7 +128,7 @@ def test_coordination_parent_waits_for_human_review(agent_env):
         {"ref": ref, **detail["subtask_wait"]},
     ]
     assert {item["reason"] for item in queue["waiting_for_human"]} == {"human_test", "question"}
-    dependent = run(mcp_server.create_item("SOS", "Follow-up", state="todo", parent=ref))["ref"]
+    dependent = run(mcp_server.create_item("SOS", "Follow-up", state="todo", parent=ref, labels=["routine"]))["ref"]
     run(mcp_server.relate_items(dependent, "blocked_by", question))
     mixed = run(mcp_server.get_work_queue("SOS"))
     assert mixed["waiting_for_subtasks"][0]["reason"] == "human_review_and_dependencies"

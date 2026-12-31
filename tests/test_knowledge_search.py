@@ -146,7 +146,7 @@ def test_ticket_reuse_follows_installation_project_state_and_move(client, auth, 
 
 
 def test_wrong_postings_do_not_reveal_title_or_snippet_and_can_be_rebuilt_after_restore(
-    client, auth, conn, tmp_path,
+    client, auth, conn, tmp_path, caplog,
 ):
     source = page(client, auth, GLOBAL, "manual", "Current title", "Canonical orchard")
     hit = conn.execute("SELECT id, title, slug, heading, body_md FROM wiki_passages WHERE page_id=?", (source["id"],)).fetchone()
@@ -158,14 +158,18 @@ def test_wrong_postings_do_not_reveal_title_or_snippet_and_can_be_rebuilt_after_
                  (hit["id"], hit["title"], hit["slug"], "", "obsolete"))
     assert recall(client, auth, path=GLOBAL, query="obsolete") == ""
     assert recall(client, auth, path=GLOBAL, query="orchard") == ""
+    assert "Current title" in recall(client, auth, path=GLOBAL, query="current")
     assert "Canonical orchard" in recall(client, auth, path=GLOBAL, query="[[manual]]")
 
     path = tmp_path / "restored.db"
     with closing(db.connect(path)) as restored:
         conn.backup(restored)
-        # Row 10 is the FTS5 structure record. Reopen to avoid its cached copy.
-        restored.execute("DELETE FROM wiki_passages_fts_data WHERE id = 10")
+        # Remove posting pages while keeping the FTS5 structure record so the
+        # virtual table can open and its rebuild command can repair the index.
+        restored.execute("DELETE FROM wiki_passages_fts_data WHERE id > 10")
     with closing(db.connect(path)) as restored:
+        assert wiki.context_markdown(restored, None, query="current") == ""
+        assert "Local knowledge index is corrupt" in caplog.text
         assert wiki.context_markdown(restored, None, query="orchard") == ""
         assert "Canonical orchard" in wiki.context_markdown(restored, None, query="[[manual]]")
         knowledge_search.rebuild_indexes(restored)

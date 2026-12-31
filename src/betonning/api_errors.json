@@ -1,4 +1,18 @@
 {
+  "onboarding_incomplete": {
+    "en": "Onboarding is not complete yet",
+    "nl": "Onboarding is nog niet afgerond"
+  },
+  "decision_unavailable": {
+    "detail": "Decision unavailable",
+    "en": "Decision unavailable",
+    "nl": "Besluit niet beschikbaar"
+  },
+  "agent_work_class_required": {
+    "detail": "Choose exactly one work-class label: routine, standaard, complex, or zeer-complex. The work class determines the recommended model and reasoning effort.",
+    "en": "Choose exactly one work-class label: routine, standaard, complex, or zeer-complex. The work class determines the recommended model and reasoning effort.",
+    "nl": "Kies precies één werkklasse als label (routine, standaard, complex of zeer-complex). De werkklasse bepaalt het aanbevolen model en de redeneerinspanning."
+  },
   "execution_link_tickets": {
     "en": "Execution links connect a Plan to a Task",
     "nl": "Koppel met een uitvoeringsrelatie een Plan aan een Taak"

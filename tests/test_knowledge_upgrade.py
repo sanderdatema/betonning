@@ -1,6 +1,8 @@
 """Verify clean installation and guarded upgrade with disposable SQLite copies."""
 
 from contextlib import closing
+from pathlib import Path
+import runpy
 import sqlite3
 
 import pytest
@@ -96,7 +98,8 @@ def test_unprepared_upgrade_stops_without_writing(tmp_path, monkeypatch, version
 
 
 def test_coordination_schema84_copy_keeps_historical_flag_after_transfer(tmp_path, monkeypatch):
-    from tools.prepare_knowledge_source import prepare
+    script = Path(__file__).resolve().parents[1] / "tools" / "prepare_knowledge_source.py"
+    prepare = runpy.run_path(str(script))["prepare"]
 
     tmp_path.chmod(0o700)
     path = tmp_path / "source.sqlite3"
