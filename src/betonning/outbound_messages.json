@@ -535,6 +535,10 @@
     "en": "This project has no workable status for returning the ticket. The test handover is still pending.",
     "nl": "Dit project heeft geen werkstatus voor het terugsturen van het ticket. De testoverdracht staat nog open."
   },
+  "test.rejection_note_no_feedback": {
+    "en": "Human test rejected.",
+    "nl": "Menselijke test afgekeurd."
+  },
   "test.rejection_note": {
     "en": "**Human test rejected. Returned for changes.**\n\n{body}",
     "nl": "**Menselijke test afgekeurd. Teruggestuurd voor aanpassingen.**\n\n{body}"

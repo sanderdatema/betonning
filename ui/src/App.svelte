@@ -2533,6 +2533,7 @@
 
   {#if hasOverlay(overlays, "chat") && me?.kind === "human"}
     <TriageChat
+      {me}
       project={current}
       projectName={currentName}
       onclose={() => closeOverlayNamed("chat")}

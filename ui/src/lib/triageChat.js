@@ -30,3 +30,10 @@ export function summarizePreview(command, limit = 8) {
     effect: command?.effect ?? {},
   };
 }
+
+// Recognize an explicit test decision without sending the command to the model.
+export function testRejectionCommand(message) {
+  if (!/^\/reject(?:\s|$)/i.test(message)) return null;
+  const match = /^\/reject\s+([a-z0-9]+-\d+)(?:\s+([\s\S]*))?$/i.exec(message);
+  return { ref: match?.[1].toUpperCase() ?? null, feedback: match?.[2]?.trim() || null };
+}

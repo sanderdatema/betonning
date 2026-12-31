@@ -1,6 +1,13 @@
 // Algemene vaste UI-teksten; gebruikersinhoud blijft ongewijzigd.
 export const uiMessages = {
   "en": {
+    "triage.testReject.action": "Reject a human test",
+    "triage.testReject.syntax": "Enter /reject followed by a ticket reference and optional feedback.",
+    "triage.testReject.scope": "Use this ticket’s project chat or switch to the global chat.",
+    "triage.testReject.unavailable": "There is no open test assigned to you on that ticket.",
+    "triage.testReject.preview": "Review test rejection",
+    "triage.testReject.confirm": "Confirm rejection",
+    "triage.testReject.saved": "The human test for {ref} was rejected.",
     "evaluation.title": "Evaluation findings",
     "evaluation.empty": "No evaluation findings.",
     "evaluation.loading": "Loading evaluation findings…",
@@ -414,6 +421,13 @@ export const uiMessages = {
     "webhookTest.http": "Receiver returned HTTP {status}"
   },
   "nl": {
+    "triage.testReject.action": "Menselijke test afkeuren",
+    "triage.testReject.syntax": "Typ /reject gevolgd door een ticketnummer en eventueel je toelichting.",
+    "triage.testReject.scope": "Gebruik de chat van dit project of schakel over naar de algemene chat.",
+    "triage.testReject.unavailable": "Op dit ticket staat geen open test aan jou toegewezen.",
+    "triage.testReject.preview": "Afkeuring controleren",
+    "triage.testReject.confirm": "Afkeuring bevestigen",
+    "triage.testReject.saved": "De menselijke test voor {ref} is afgekeurd.",
     "evaluation.title": "Evaluatiebevindingen",
     "evaluation.empty": "Geen evaluatiebevindingen.",
     "evaluation.loading": "Evaluatiebevindingen laden…",

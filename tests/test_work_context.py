@@ -247,9 +247,11 @@ def test_assigned_tester_can_return_work_with_feedback_for_a_specific_handoff(cl
     assert client.post(endpoint, headers=auth, json=payload).status_code == 409
     assert client.get(path, headers=auth).json() == retest
 
-    response = client.post(endpoint, headers=auth, json={**payload, "handoff_id": retest["human_test_handoff_id"]})
+    response = client.post(endpoint, headers=auth, json={"handoff_id": retest["human_test_handoff_id"]})
     assert response.status_code == 200, response.text
     assert response.json()["comment_id"] != detail["comments"][-1]["id"]
+    latest = client.get(path, headers=agent).json()["comments"][-1]
+    assert latest["body_md"] == outbound("test.rejection_note_no_feedback")
 
 
 def test_rejected_feedback_failure_rolls_back_return(client, conn, auth, project, monkeypatch):

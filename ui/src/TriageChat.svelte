@@ -9,6 +9,7 @@
     needsTypedConfirm,
     typedCountValid,
     summarizePreview,
+    testRejectionCommand,
   } from "./lib/triageChat.js";
   import { MessageSquare, X, Send, Plus } from "@lucide/svelte";
   import DrawerDialog from "./DrawerDialog.svelte";
@@ -16,7 +17,7 @@
   import ErrorNote from "./ErrorNote.svelte";
   import EmptyState from "./EmptyState.svelte";
 
-  let { project, projectName, onclose, onopenref } = $props();
+  let { project, projectName, me, onclose, onopenref } = $props();
 
   // scope: 'global' of 'project'. Zonder project altijd globaal.
   let scope = $state(project ? "project" : "global");
@@ -28,6 +29,9 @@
   let acting = $state(false); // confirm/cancel onderweg
   let error = $state("");
   let listEl = $state(null);
+  let inputEl = $state(null);
+  let testRejection = $state(null);
+  let rejectedTest = $state(null);
 
   const scopeKey = $derived(scope === "global" ? null : project);
   const proposal = $derived(pending?.proposal ?? null);
@@ -72,16 +76,39 @@
   $effect(() => {
     scope; // herlaad bij scope-wissel
     typedCount = "";
+    testRejection = null;
+    rejectedTest = null;
     load();
   });
 
+  function startTestRejection() {
+    draft = "/reject ";
+    inputEl?.focus();
+  }
+
   async function send() {
     const msg = draft.trim();
-    if (!msg || busy) return;
+    if (!msg || busy || acting || testRejection) return;
     busy = true;
     error = "";
     draft = "";
     try {
+      const command = testRejectionCommand(msg);
+      if (command) {
+        if (!command.ref) throw new Error($t("triage.testReject.syntax"));
+        const requestedScope = scopeKey;
+        const item = await api.item(command.ref);
+        if (scopeKey !== requestedScope) return;
+        if (requestedScope && item.project !== requestedScope) {
+          throw new Error($t("triage.testReject.scope"));
+        }
+        if (!item.human_test_pending || !item.human_test_handoff_id ||
+            item.human_test_by !== me.handle || item.assignee !== me.handle) {
+          throw new Error($t("triage.testReject.unavailable"));
+        }
+        testRejection = { ...command, ref: item.ref, title: item.title, handoffId: item.human_test_handoff_id };
+        return;
+      }
       const res = await api.sendTriageChat(scopeKey, msg);
       // de beurt geeft alleen het antwoord terug; herlaad de hele thread.
       await load();
@@ -91,6 +118,26 @@
       draft = msg; // terugzetten zodat de mens niet opnieuw hoeft te typen
     } finally {
       busy = false;
+    }
+  }
+
+  async function confirmTestRejection() {
+    const decision = testRejection;
+    if (!decision || acting) return;
+    acting = true;
+    error = "";
+    try {
+      const result = await api.rejectHumanTest(decision.ref, decision.handoffId, decision.feedback);
+      if (testRejection === decision) {
+        rejectedTest = result.ref;
+        testRejection = null;
+        scrollDown();
+      }
+    } catch (e) {
+      error = e.message;
+      if (e.status === 403 || e.status === 409) testRejection = null;
+    } finally {
+      acting = false;
     }
   }
 
@@ -137,6 +184,8 @@
     error = "";
     try {
       const s = await api.archiveTriageChat(scopeKey);
+      testRejection = null;
+      rejectedTest = null;
       messages = s.messages;
       pending = s.pending;
       typedCount = "";
@@ -189,10 +238,20 @@
           description={$t("triage.example")}
         />
       {/each}
+      {#if rejectedTest}<p class="msg assistant" role="status">{$t("triage.testReject.saved", {ref: rejectedTest})}</p>{/if}
       {#if busy}<p class="muted chat-thinking">{$t("triage.thinking")}</p>{/if}
     </div>
 
-    {#if proposal}
+    {#if testRejection}
+      <div class="proposal" role="group" aria-label={$t("triage.testReject.preview")}>
+        <p class="proposal-summary">{testRejection.ref} · {testRejection.title}</p>
+        {#if testRejection.feedback}<p class="decision-feedback">{testRejection.feedback}</p>{/if}
+        <div class="proposal-actions">
+          <button class="danger" disabled={acting} onclick={confirmTestRejection}>{$t("triage.testReject.confirm")}</button>
+          <button class="ghost-btn" disabled={acting} onclick={() => (testRejection = null)}>{$t("triage.cancel")}</button>
+        </div>
+      </div>
+    {:else if proposal}
       <div class="proposal" role="group" aria-label={$t("triage.proposal")}>
         <div class="proposal-summary">{proposal.summary}</div>
         <ul class="proposal-cmds">
@@ -229,16 +288,19 @@
       </div>
     {/if}
 
+    <button class="ghost-btn test-action" disabled={busy || acting || !!testRejection || !!draft.trim()}
+      onclick={startTestRejection}>{$t("triage.testReject.action")}</button>
     <div class="chat-input">
       <AutoTextarea
         bind:value={draft}
+        bind:textareaRef={inputEl}
         onsubmit={send}
         placeholder={$t("triage.message")}
         rows="2"
-        disabled={busy}
+        disabled={busy || acting || !!testRejection}
         aria-label={$t("triage.inputLabel")}
       />
-      <button class="icon-btn send" onclick={send} disabled={busy || !draft.trim()} title={$t("triage.send")} aria-label={$t("triage.send")}>
+      <button class="icon-btn send" onclick={send} disabled={busy || acting || !!testRejection || !draft.trim()} title={$t("triage.send")} aria-label={$t("triage.send")}>
         <Send size={18} />
       </button>
     </div>
@@ -246,6 +308,9 @@
 </DrawerDialog>
 
 <style>
+  .decision-feedback { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .test-action { align-self: flex-start; margin-block: .35rem; }
+
   .chat-panel {
     display: flex;
     flex-direction: column;

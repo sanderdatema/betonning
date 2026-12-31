@@ -35,7 +35,7 @@ class HumanTestRejection(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     handoff_id: int = Field(gt=0, strict=True)
-    feedback_md: str = Field(min_length=1, max_length=4000)
+    feedback_md: str | None = Field(default=None, min_length=1, max_length=4000)
 
 
 @router.get("/items/{ref}/work-context")
@@ -157,8 +157,12 @@ def reject_human_test(
         updated = apply_item_update(
             conn, ref, ItemUpdate(state=state, assignee=implementer["handle"]), user, within_transaction=True,
         )
+        note_text = (
+            outbound("test.rejection_note", body=body.feedback_md)
+            if body.feedback_md else outbound("test.rejection_note_no_feedback")
+        )
         note = apply_comment(
-            conn, ref, CommentCreate(body_md=outbound("test.rejection_note", body=body.feedback_md)),
+            conn, ref, CommentCreate(body_md=note_text),
             user, within_transaction=True, deduplicate=False,
         )
         if item["locked_at"] is None:
