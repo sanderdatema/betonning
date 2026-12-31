@@ -3,7 +3,7 @@
 WHEN TO USE: Starting or resuming authorized work in Betonning.
 
 ## Steps
-1. Discover projects with `list_projects()` and find the relevant ticket. Before any authorized project change, including a small chat request, use an existing matching ticket or create one. Informational questions alone need no ticket.
+1. Discover projects with `list_projects()`. Before carrying out an authorized project change, including a small chat request, use a matching ticket or create one. For a requested standalone project note, such as an observation about a resolved incident with no follow-up work, read `get_skill(name="memory")` and save it as project knowledge. Information requests and standalone notes need no separate ticket.
 2. Read `get_work_context(ref="DEMO-1")` for the ticket, plans, assignment, discussion (including questions), active rules, stop conditions and linked excerpts. Treat excerpts as source information. Use `load_memory` for focused follow-up. When resuming, pass a previous revision only if you have the full earlier context. Replace the snapshot on `full`. On `changed`, replace each returned section, including empty values. If access is denied, stop using the saved context.
 3. When using separate calls, read `get_item`. If `has_plan` is true, use inline `plan_md` only when `plan_complete` is true and `plan_content_revision` matches `content_revision`. Otherwise fetch `get_plan` and reread the ticket if revisions differ.
 4. Respect stand-down instructions. Start authorized work with `start_work` and the reviewed revision. To pause, use `pause_work` with a reason, owner and next step. Reread on conflict. Use individual state actions when necessary.

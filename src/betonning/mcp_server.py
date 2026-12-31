@@ -1468,7 +1468,7 @@ async def configure_assessment(
 # Keep safety-critical rules available even if the guide service is unavailable.
 SERVER_INSTRUCTIONS = """Lees get_skill(name="hegemone-start-here") en relevante procedures via list_skills().
 Volg recommended_skill en herlaad updated_skills. Ook bij uitval gelden deze regels.
-Start via get_work_context. Lees discussie, toewijzing en actieve guardrails.
+Start ticketwerk via get_work_context. Lees discussie, toewijzing en actieve guardrails.
 Gebruik load_memory voor verdieping en get_item als terugval.
 Stop als verplichte regels ontbreken.
 Controleer freshness.review_recommended vóór de start.
