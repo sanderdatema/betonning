@@ -4,6 +4,7 @@ import {
   textAnswer,
   isQuestion,
   questionState,
+  displayedAnswer,
   canDismissTriageQuestion,
   matchedOptionIndex,
   openQuestionRows,
@@ -92,6 +93,18 @@ describe("questionState", () => {
     // Onbeantwoord is nooit 'editable'.
     expect(questionState({ ...base, answered_at: null }).editable).toBe(false);
     expect(questionState({ ...base }).answerOptionIndex).toBe(1);
+  });
+});
+
+describe("displayedAnswer", () => {
+  it("removes a repeated full question before a separate answer", () => {
+    expect(displayedAnswer("@person Can we proceed?", "@person Can we proceed?\n\nYes"))
+      .toBe("Yes");
+  });
+  it("preserves answers without a complete repeated question and a response", () => {
+    expect(displayedAnswer("Question?", "Question?")).toBe("Question?");
+    expect(displayedAnswer("Question?", "Question? Actually, no")).toBe("Question? Actually, no");
+    expect(displayedAnswer("Question?", "A different answer")).toBe("A different answer");
   });
 });
 

@@ -316,12 +316,16 @@ def get_item(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     _reactivate_due(conn)
-    item = _require_item(conn, ref)
-    observed_event_id = item_reads_repo.last_event_id(conn, item["id"])
+    with db_module.transaction(conn, immediate=False):
+        item = _require_item(conn, ref)
+        observed_event_id = item_reads_repo.last_event_id(conn, item["id"])
+        handoff = events_repo.latest_test_handoff(conn, item["id"]) if item["human_test_pending"] else None
     # BETON-294: has_unread is per user — serialiseer t.o.v. de aanroeper. Het
     # ophalen markeert bewust niets als gelezen; dat doet POST /items/{ref}/read.
     data = items_repo.serialize(conn, item, user["id"])
     data["last_event_id"] = observed_event_id
+    if handoff is not None:
+        data["human_test_handoff_id"] = handoff["id"]
     if items_repo.is_task(item):
         data["open_findings"] = evaluation_repo.outstanding(conn, item["id"])
         data["freshness"] = freshness_repo.for_item(conn, item)
@@ -375,6 +379,14 @@ def get_item(
         for group, related in data["relations_detail"].items():
             data["relations_detail"][group] = [r for r in related if r["ref"].rsplit("-", 1)[0] in allowed]
         data["relations"] = {group: [r["ref"] for r in rows] for group, rows in data["relations_detail"].items()}
+    if data["item_type"] == "plan":
+        execution_tickets = data["relations_detail"].get("implemented_by", [])
+        if not execution_tickets:
+            data["execution_status"] = "unscheduled"
+        elif all(ticket["state_group"] == "completed" for ticket in execution_tickets):
+            data["execution_status"] = "complete"
+        else:
+            data["execution_status"] = "open"
     return data
 
 
@@ -1055,6 +1067,10 @@ def lift_guardrail(
         return _rule_result(conn, item, user)
 
 
+def _mirrored_relation_type(relation_type: str) -> str:
+    return {"implemented_by": "implements", "implements": "implemented_by"}.get(relation_type, relation_type)
+
+
 @router.post("/items/{ref}/relations", status_code=201)
 def add_relation(
     ref: str,
@@ -1077,6 +1093,11 @@ def add_relation(
         src, dst = target["id"], item["id"]
     else:
         src, dst = item["id"], target["id"]
+
+    if stored_type == "implemented_by":
+        plan, execution = (target, item) if reversed_ else (item, target)
+        if items_repo.item_type(plan) != "plan" or items_repo.item_type(execution) != "task":
+            raise HTTPException(422, CATALOG["execution_link_tickets"]["nl"])
 
     if stored_type == "prefer_before":
         if not body.reason or len(body.reason) > 300:
@@ -1102,20 +1123,18 @@ def add_relation(
             item_id=item["id"],
             actor_id=user["id"],
             payload={"type": body.type, "target": body.target},
-            observe_execution=stored_type != "prefer_before",
+            observe_execution=stored_type not in ("prefer_before", "implemented_by"),
         )
         webhooks.fanout(conn, event=event)
-        # BETON-138: relates_to is symmetrisch, dus het doel-ticket hoort óók
-        # een relation.created-event te zien (live-activity + UI-tweeweg).
-        # Gerichte types (blocks, duplicate_of) niet: daar is de richting juist
-        # het punt (alleen de bron "blokkeert iets", niet het doel).
-        if stored_type == "relates_to":
+        # Beide tickets tonen de wijziging in hun activiteit en live-detail.
+        if stored_type in ("relates_to", "implemented_by"):
             mirror = events_repo.record(
                 conn,
                 type="relation.created",
                 item_id=target["id"],
                 actor_id=user["id"],
-                payload={"type": body.type, "target": ref},
+                payload={"type": _mirrored_relation_type(body.type), "target": ref},
+                observe_execution=stored_type != "implemented_by",
             )
             webhooks.fanout(conn, event=mirror)
     return relations_repo.for_item(conn, item["id"])
@@ -1325,7 +1344,7 @@ def add_comment(
 
 def apply_comment(
     conn: sqlite3.Connection, ref: str, body: CommentCreate, user: sqlite3.Row,
-    *, within_transaction: bool = False,
+    *, within_transaction: bool = False, deduplicate: bool = True,
 ) -> dict:
     """Apply comment guards and events inside a larger write when needed."""
     item = _require_item(conn, ref)
@@ -1378,11 +1397,12 @@ def apply_comment(
         if body.kind == "comment":
             if user["kind"] == "human":
                 item = _require_item(conn, ref)
-            dup = comments_repo.recent_duplicate(
-                conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
-            )
-            if dup is not None:
-                return comments_repo.serialize(conn, dup)
+            if deduplicate:
+                dup = comments_repo.recent_duplicate(
+                    conn, item_id=item["id"], author_id=user["id"], body_md=body.body_md
+                )
+                if dup is not None:
+                    return comments_repo.serialize(conn, dup)
             if user["kind"] == "human":
                 _reopen_for_human_comment(conn, item, user["id"])
         if body.kind == "comment" and user["kind"] == "agent":
@@ -2067,18 +2087,18 @@ def delete_relation(
             item_id=item["id"],
             actor_id=user["id"],
             payload={"type": body.type, "target": body.target},
-            observe_execution=stored_type != "prefer_before",
+            observe_execution=stored_type not in ("prefer_before", "implemented_by"),
         )
         webhooks.fanout(conn, event=event)
-        # BETON-138: relates_to is symmetrisch → mirror-event op het doel-ticket
-        # (zie add_relation voor dezelfde afweging).
-        if stored_type == "relates_to":
+        # Beide tickets tonen de wijziging in hun activiteit en live-detail.
+        if stored_type in ("relates_to", "implemented_by"):
             mirror = events_repo.record(
                 conn,
                 type="relation.deleted",
                 item_id=target["id"],
                 actor_id=user["id"],
-                payload={"type": body.type, "target": ref},
+                payload={"type": _mirrored_relation_type(body.type), "target": ref},
+                observe_execution=stored_type != "implemented_by",
             )
             webhooks.fanout(conn, event=mirror)
     return relations_repo.for_item(conn, item["id"])

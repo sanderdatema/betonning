@@ -50,8 +50,15 @@ An upgrade from 0.1.0 preserved a ticket and a legacy knowledge source with
 its revision through the verified migration procedure.
 
 The GitHub workflow includes a Linux x86-64 Compose smoke test. Consult the
-workflow result for the release revision. Docker Desktop is a separate
-installation target.
+workflow result for the release revision.
+
+The published 0.2.0 archive also passed the full Compose memory smoke test on
+Apple Silicon with Docker Desktop 4.91.0 (Docker Engine 29.8.0, Compose 5.5.1).
+The test used temporary volumes and 13.6 GiB of memory visible to Docker. It
+verified first setup, the dashboard and internal service ports, scoped English
+and Dutch MCP recall after Hindsight recreation, and restoration of the ticket,
+attachment and memory into a separate Compose project. An initial run with
+7.7 GiB timed out on the first memory source.
 
 ## 0.1.0
 

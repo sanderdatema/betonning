@@ -10,6 +10,6 @@ WHEN TO USE: A human decision, explicit test checkpoint or session handoff is ne
 For an agreed blind comparison, the assigned agent calls `configure_assessment` before handover. Use neutral filenames for ticket attachments and keep the answer key out of comments. The designated tester submits one answer before deciding on approval.
 
 ## Pitfalls and completion
-When `human_test_pending` is true, stop the sequence until human approval. Do not manually reverse a question's automatic reassignment. Check existing questions before requesting another session handoff; avoid duplicates.
+When `human_test_pending` is true, stop the sequence. The assigned tester can approve completion or choose **Reject and return** with feedback. On return, reread the feedback and work context before starting. Do not manually reverse a question's automatic reassignment. Check existing questions before requesting another session handoff; avoid duplicates.
 
 If another session must continue, first check open questions. Reuse an existing handoff. Otherwise call `request_session_handoff` with the human @handle in `question_md`, the destination in `target`, the reason and a self-contained prompt. Never repeat an unchanged request.

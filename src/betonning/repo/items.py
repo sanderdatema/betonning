@@ -19,7 +19,7 @@ from .item_reads import _in_clause
 from . import projects as projects_repo
 from . import states as states_repo
 from .users import handle_of
-from .relations import NORMALIZE as _RELATION_NORMALIZE
+from .relations import EXECUTION_VERBS, NORMALIZE as _RELATION_NORMALIZE
 from ..mentions import parse as parse_mentions
 from ..models import PRIORITIES, WORKLOADS  # noqa: F401 — BETON-327: één bron
 
@@ -30,6 +30,10 @@ def is_task(row: sqlite3.Row | None) -> TypeGuard[sqlite3.Row]:
 
 def task_sql(alias: str = "items") -> str:
     return f"{alias}.item_type = 'task'"
+
+
+def item_type(row: sqlite3.Row) -> str:
+    return row["ticket_type"] if is_task(row) else row["item_type"]
 
 
 def parse_ref(ref: str) -> tuple[str, int]:
@@ -202,7 +206,7 @@ def serialize(
         "project": project["key"],
         "project_archived_at": project["archived_at"],
         "seq": row["seq"],
-        "item_type": row["item_type"],
+        "item_type": item_type(row),
         "title": row["title"],
         "description_md": row["description_md"],
         "content_revision": row["content_revision"],
@@ -331,10 +335,9 @@ def _to_compact(m: dict) -> dict:
         "work_signals": m.get("work_signals"),
         "has_unread": m.get("has_unread", False),
         # BETON-344: relaties op de kaart, zelfde vorm als de volledige
-        # `relations.for_item` (verb → refs). Ontbreekt de sleutel (een
-        # aanroeper die geen relaties heeft aangeleverd) → lege set per verb,
-        # geen relatierij op de kaart.
-        "relations": m.get("relations") or {t: [] for t in RELATION_VERBS},
+        # `relations.for_item` (verb → refs). Uitvoeringsrelaties staan in
+        # het ticketdetail. Ontbrekende sleutels krijgen een lege lijst.
+        "relations": {t: (m.get("relations") or {}).get(t, []) for t in RELATION_VERBS},
         # BETON-344 (vervolg): "subtaak van" — zit niet in `relations` (die
         # tabel kent geen parent), komt uit `items.parent_id`. `serialize()`
         # levert dit al als "parent"; `_compact_rows` bouwt 'm zelf op uit de
@@ -423,7 +426,7 @@ def _open_questions_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> set[i
 # User-facing verba (RELATION_VERBS) + de twee richtingskaarten, afgeleid van
 # relations.NORMALIZE (dezelfde bron als de single-item `for_item`) zodat er
 # maar één plek is die weet welke verba er bestaan.
-RELATION_VERBS = tuple(_RELATION_NORMALIZE)
+RELATION_VERBS = tuple(verb for verb in _RELATION_NORMALIZE if verb not in EXECUTION_VERBS)
 _OUTGOING_VERB = {stored: verb for verb, (stored, rev) in _RELATION_NORMALIZE.items() if not rev}
 # relates_to is symmetrisch — geen aparte rev-vorm in NORMALIZE, dus zonder de
 # expliciete regel hieronder zou een inkomende relates_to-rij geen verb vinden.
@@ -447,7 +450,8 @@ def _relations_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> dict[int, 
             FROM relations r
             JOIN items i ON i.id = r.related_item_id
             JOIN projects p ON p.id = i.project_id
-            WHERE r.item_id IN ({placeholders}) AND (r.type = 'relates_to' OR {task_sql("i")})""",
+            WHERE r.item_id IN ({placeholders}) AND r.type <> 'implemented_by'
+              AND (r.type = 'relates_to' OR {task_sql("i")})""",
         item_ids,
     ).fetchall():
         bucket = out.setdefault(r["src"], {t: [] for t in RELATION_VERBS})
@@ -458,7 +462,8 @@ def _relations_bulk(conn: sqlite3.Connection, item_ids: list[int]) -> dict[int, 
             FROM relations r
             JOIN items i ON i.id = r.item_id
             JOIN projects p ON p.id = i.project_id
-            WHERE r.related_item_id IN ({placeholders}) AND (r.type = 'relates_to' OR {task_sql("i")})""",
+            WHERE r.related_item_id IN ({placeholders}) AND r.type <> 'implemented_by'
+              AND (r.type = 'relates_to' OR {task_sql("i")})""",
         item_ids,
     ).fetchall():
         bucket = out.setdefault(r["src"], {t: [] for t in RELATION_VERBS})
@@ -561,7 +566,7 @@ def _compact_rows(
         _to_compact(
             {
                 "ref": f"{r['pkey']}-{r['seq']}",
-                "item_type": r["item_type"],
+                "item_type": item_type(r),
                 "title": r["title"],
                 "state": r["state"],
                 "priority": r["priority"],
@@ -619,7 +624,7 @@ def list_assigned_open(
     placeholders = _in_clause(ids)
     rows = conn.execute(
         f"""SELECT i.id AS id, i.seq AS seq, i.title AS title, i.priority AS priority,
-                  i.item_type,
+                  i.item_type, i.ticket_type,
                   i.workload AS workload, i.progress_percent AS progress_percent,
                   ({guardrail_active_sql("i")}) AS has_guardrail,
                   ({GUARDRAIL_PROPOSAL_EXISTS.format(a="i")}) AS has_guardrail_proposal,
@@ -690,6 +695,7 @@ def create(
     plan_md: str | None = None,
     human_test_by_id: int | None = None,
     coordination_only: bool = False,
+    item_type: str = "task",
 ) -> sqlite3.Row:
     if seq is None:
         seq = projects_repo.next_seq(conn, project_id)
@@ -699,31 +705,30 @@ def create(
             (project_id,),
         ).fetchone()
         state_id = default["id"] if default else None
+    fields = {
+        "project_id": project_id,
+        "seq": seq,
+        "title": title,
+        "description_md": description_md,
+        "state_id": state_id,
+        "priority": priority,
+        "workload": workload,
+        "assignee_id": assignee_id,
+        "created_by": created_by,
+        "parent_id": parent_id,
+        "milestone_id": milestone_id,
+        "due_date": due_date,
+        "deferred_until": deferred_until,
+        "plane_id": plane_id,
+        "plan_md": plan_md,
+        "human_test_by_id": human_test_by_id,
+        "coordination_only": int(coordination_only),
+    }
+    if item_type != "task":
+        fields["ticket_type"] = item_type
     cur = conn.execute(
-        """INSERT INTO items
-           (project_id, seq, title, description_md, state_id, priority, workload,
-            assignee_id, created_by, parent_id, milestone_id, due_date,
-            deferred_until, plane_id, plan_md, human_test_by_id, coordination_only)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            project_id,
-            seq,
-            title,
-            description_md,
-            state_id,
-            priority,
-            workload,
-            assignee_id,
-            created_by,
-            parent_id,
-            milestone_id,
-            due_date,
-            deferred_until,
-            plane_id,
-            plan_md,
-            human_test_by_id,
-            int(coordination_only),
-        ),
+        f"INSERT INTO items ({', '.join(fields)}) VALUES ({_in_clause(fields)})",
+        tuple(fields.values()),
     )
     assert cur.lastrowid is not None
     return get_required(conn, cur.lastrowid)
@@ -874,7 +879,7 @@ def guardrail_active_sql(alias: str = "items") -> str:
 # parent is een 400 bij het zetten, api/items.py:_resolve_parent_id), dus geen
 # aparte project-key-lookup nodig: `pkey` geldt voor beide.
 _COMPACT_SELECT = (
-    "SELECT DISTINCT items.id AS id, items.seq AS seq, items.title AS title, items.item_type, "
+    "SELECT DISTINCT items.id AS id, items.seq AS seq, items.title AS title, items.item_type, items.ticket_type, "
     # BETON-420: op de kaart alleen de boolean, berekend uit de item-rij zelf —
     # nul extra query's, geen bulk-helper nodig. De tekst hoort niet in het
     # list-pad.

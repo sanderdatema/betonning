@@ -71,6 +71,16 @@ export function questionState(comment) {
   };
 }
 
+/** Remove a repeated question only when it prefixes a separate answer. */
+export function displayedAnswer(question, answer) {
+  if (!question || !answer) return answer;
+  const prompt = question.trim();
+  if (!prompt || !answer.startsWith(prompt)) return answer;
+  const remainder = answer.slice(prompt.length);
+  if (!/^\r?\n/.test(remainder) || !remainder.trim()) return answer;
+  return remainder.replace(/^(?:\r?\n)+/, "");
+}
+
 /**
  * Welke optie is gekozen? De backend kopieert de gekozen optietekst letterlijk
  * naar de body van het antwoord-comment, dus matchen we de antwoordtekst tegen

@@ -1,4 +1,4 @@
-"""Read work context and apply explicit start or pause transitions."""
+"""Read work context and apply explicit work and human test transitions."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import db
-from ..deps import current_user, get_db, require_item
+from ..deps import current_human, current_user, get_db, require_item
 from ..models import CommentCreate, ItemUpdate
 from ..outbound import outbound
-from ..repo import comments, execution, item_reads, items, projects, states, users, work_context
+from ..repo import access, comments, events, execution, item_reads, items, projects, states, users, work_context
 from .items import _require_task_mutation, apply_comment, apply_item_update, check_comment_auto_lock
 
 router = APIRouter(tags=["items"])
@@ -29,6 +29,13 @@ class WorkPause(WorkTransition):
     reason: str = Field(min_length=1, max_length=200)
     owner: str = Field(min_length=1, max_length=100)
     next_step: str = Field(min_length=1, max_length=300)
+
+
+class HumanTestRejection(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    handoff_id: int = Field(gt=0, strict=True)
+    feedback_md: str | None = Field(default=None, min_length=1, max_length=4000)
 
 
 @router.get("/items/{ref}/work-context")
@@ -122,3 +129,42 @@ def pause_work(
         check_comment_auto_lock(conn, items.get_required(conn, item["id"]))
         return {**_confirmation(conn, item["id"], updated), "owner": body.owner, "next_step": body.next_step,
                 "comment_id": note["id"]}
+
+
+@router.post("/items/{ref}/human-test/reject")
+def reject_human_test(
+    ref: str, body: HumanTestRejection, conn: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(current_human),
+) -> dict:
+    with db.transaction(conn):
+        item = require_item(conn, ref)
+        _require_task_mutation(item)
+        projects.require_writable(conn, item["project_id"])
+        if item["archived_at"] or not item["human_test_pending"]:
+            raise HTTPException(409, outbound("test.review_changed"))
+        if user["id"] != item["human_test_by_id"] or user["id"] != item["assignee_id"]:
+            raise HTTPException(403, outbound("test.only_assigned_tester"))
+        handoff = events.latest_test_handoff(conn, item["id"])
+        if handoff is None or handoff["id"] != body.handoff_id:
+            raise HTTPException(409, outbound("test.review_changed"))
+        implementer = users.get(conn, handoff["actor_id"]) if handoff["actor_id"] is not None else None
+        if (implementer is None or implementer["kind"] != "agent" or not implementer["active"]
+                or access.effective_level(conn, item["project_id"], implementer) != "assign"):
+            raise HTTPException(409, outbound("test.implementer_unavailable"))
+        state = states.test_queue(conn, item["project_id"])
+        if state is None:
+            raise HTTPException(409, outbound("test.return_queue_unavailable"))
+        updated = apply_item_update(
+            conn, ref, ItemUpdate(state=state, assignee=implementer["handle"]), user, within_transaction=True,
+        )
+        note_text = (
+            outbound("test.rejection_note", body=body.feedback_md)
+            if body.feedback_md else outbound("test.rejection_note_no_feedback")
+        )
+        note = apply_comment(
+            conn, ref, CommentCreate(body_md=note_text),
+            user, within_transaction=True, deduplicate=False,
+        )
+        if item["locked_at"] is None:
+            check_comment_auto_lock(conn, items.get_required(conn, item["id"]))
+        return {**_confirmation(conn, item["id"], updated), "comment_id": note["id"]}

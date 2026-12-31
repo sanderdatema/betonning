@@ -529,25 +529,25 @@ def _seed_agents(conn):
     conn.commit()
 
 
-def test_access_default_all_assign(client, auth, conn):
+def test_new_project_defaults_to_webhook_agents_off(client, auth, conn):
     _make_project(client, auth)
     _seed_agents(conn)
     r = client.get("/api/v1/projects/SOS/access", headers=auth)
     assert r.status_code == 200
     body = r.json()
-    assert body["type_defaults"] == {}
+    assert body["type_defaults"] == {"hermes": "none"}
     eff = {a["handle"]: a["effective"] for a in body["agents"]}
-    assert eff == {"claude": "assign", "smid": "assign"}
+    assert eff == {"claude": "assign", "smid": "none"}
 
 
 def test_set_type_access(client, auth, conn):
     _make_project(client, auth)
     _seed_agents(conn)
-    r = client.put("/api/v1/projects/SOS/access/type/hermes", json={"level": "none"},
+    r = client.put("/api/v1/projects/SOS/access/type/hermes", json={"level": "assign"},
                    headers=auth)
     assert r.status_code == 200
     eff = {a["handle"]: a["effective"] for a in r.json()["agents"]}
-    assert eff["smid"] == "none" and eff["claude"] == "assign"
+    assert eff["smid"] == "assign" and eff["claude"] == "assign"
 
 
 def test_set_agent_override_and_inherit(client, auth, conn):

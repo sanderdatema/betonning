@@ -10,6 +10,6 @@ WANNEER TE GEBRUIKEN: Als een menselijk besluit, expliciet testmoment of overdra
 Bij een afgesproken blinde vergelijking gebruikt de toegewezen agent vóór overdracht `configure_assessment`. Kies neutrale bestandsnamen voor bijlagen en houd de antwoordsleutel buiten de reacties. De aangewezen tester dient één antwoord in en beslist daarna over goedkeuring.
 
 ## Valkuilen en afronding
-Stop de reeks bij `human_test_pending` tot menselijke goedkeuring. Draai automatische hertoewijzing door een vraag niet zelf terug. Controleer bestaande vragen vóór een nieuwe sessieoverdracht en voorkom duplicaten.
+Stop de reeks bij `human_test_pending`. De toegewezen tester kan de afronding goedkeuren of kiezen voor **Afkeuren en terugsturen** met feedback. Lees na terugsturen eerst de feedback en werkcontext opnieuw. Draai automatische hertoewijzing door een vraag niet zelf terug. Controleer bestaande vragen vóór een nieuwe sessieoverdracht en voorkom duplicaten.
 
 Controleer de open vragen voordat je om een andere sessie vraagt. Hergebruik een bestaande overdracht. Gebruik anders `request_session_handoff` met de menselijke @handle in `question_md`, de doelsessie in `target`, de reden en een zelfstandig leesbare prompt. Herhaal een ongewijzigd verzoek niet.

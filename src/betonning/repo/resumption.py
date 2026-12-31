@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from .. import credential_policy, question_assign
 from . import (
-    access, comments, completion, decisions, evaluation, guardrails, items, rollouts,
+    access, comments, completion, decisions, evaluation, events, guardrails, items, rollouts,
     users, work_packages, work_queue,
 )
 from .work_context import _digest
@@ -95,16 +95,6 @@ def _rollout(conn, item_id, rollout):
             "environments": environments}
 
 
-def _pending_test_steps(conn, item_id):
-    row = conn.execute(
-        """SELECT json_extract(payload, '$.handover_md') AS steps
-           FROM events WHERE item_id=? AND type='item.updated'
-             AND json_extract(payload, '$.human_test_pending.to')=1
-           ORDER BY id DESC LIMIT 1""", (item_id,),
-    ).fetchone()
-    return row["steps"] if row is not None else None
-
-
 def _evidence(conn, row, item, progress):
     if row is None:
         return {"recovery_point": None, "local_completion": None,
@@ -128,10 +118,11 @@ def _evidence(conn, row, item, progress):
             "created_at": question["created_at"], "question_md": question["body_md"],
         })
     if row["human_test_by"] and progress["status"] != "completed":
+        handoff = events.latest_test_handoff(conn, item_id) if row["human_test_pending"] else None
         human_checks.append({
             "kind": "human_test", "owner": row["human_test_by"],
             "status": "pending" if row["human_test_pending"] else "required",
-            "handover_md": _pending_test_steps(conn, item_id) if row["human_test_pending"] else None,
+            "handover_md": handoff["handover_md"] if handoff else None,
         })
 
     findings = evaluation.outstanding(conn, item_id)

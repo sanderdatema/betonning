@@ -104,6 +104,7 @@ export const api = {
   onboarding: () => req("GET", "/onboarding"),
   onboardingProject: (body) => req("POST", "/onboarding/project", body),
   onboardingComplete: () => req("POST", "/onboarding/complete"),
+  onboardingTourComplete: () => req("POST", "/onboarding/tour/complete"),
   setupStatus: () => req("GET", "/setup"),
   setup: async (body, token) => {
     const response = await fetch("/api/v1/setup", {
@@ -280,6 +281,8 @@ export const api = {
   assessment: (ref) => req("GET", `/items/${ref}/assessment`),
   submitAssessment: (ref, optionId) =>
     req("POST", `/items/${ref}/assessment/submit`, { option_id: optionId }),
+  rejectHumanTest: (ref, handoffId, feedback) =>
+    req("POST", `/items/${ref}/human-test/reject`, { handoff_id: handoffId, feedback_md: feedback }),
   archiveItem: (ref) => req("DELETE", `/items/${ref}`),
   restoreItem: (ref) => req("POST", `/items/${ref}/restore`),
   deleteItem: (ref) => req("DELETE", `/items/${ref}?hard=true`),

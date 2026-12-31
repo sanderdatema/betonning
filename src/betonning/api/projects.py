@@ -568,6 +568,7 @@ def create_item(
             project_id=project["id"],
             title=body.title,
             description_md=body.description_md,
+            item_type=body.item_type,
             priority=body.priority,
             workload=body.workload,
             created_by=user["id"],
@@ -622,7 +623,7 @@ def create_linked_items(
     links: list[tuple[int, RelationType, str, str | None]] = []
     parents: TopologicalSorter[int] = TopologicalSorter()
     blockers: TopologicalSorter[int] = TopologicalSorter()
-    relation_kinds: tuple[RelationType, ...] = ("blocked_by", "relates_to")
+    relation_kinds: tuple[RelationType, ...] = ("blocked_by", "relates_to", "implemented_by")
     for i, spec in enumerate(body):
         parents.add(i)
         if spec.parent in keys:
@@ -668,6 +669,7 @@ def create_linked_items(
             result.append({
                 "key": spec.key, "ref": item["ref"], "parent": item["parent"],
                 "labels": item["labels"], "has_plan": item["has_plan"],
+                **({"item_type": "plan"} if item["item_type"] == "plan" else {}),
                 "relations": relations_repo.for_item(conn, item["id"]),
             })
     return result

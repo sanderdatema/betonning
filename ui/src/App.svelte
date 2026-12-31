@@ -61,6 +61,7 @@
   import { locale, setLocale, t } from "./lib/i18n.js";
   import LanguagePicker from "./LanguagePicker.svelte";
   import Onboarding from "./Onboarding.svelte";
+  import OnboardingTour from "./OnboardingTour.svelte";
   import Setup from "./Setup.svelte";
   import Drawer from "./Drawer.svelte";
   import DrawerDialog from "./DrawerDialog.svelte";
@@ -216,6 +217,13 @@
   let me = $state(null);
   let setupStatus = $state(null);
   let onboarding = $state(null);
+  let tourStep = $state(0);
+  const showTour = $derived(me?.kind === "human" && !onboarding?.required && onboarding?.tour_completed === false);
+
+  async function finishTour() {
+    const result = await api.onboardingTourComplete();
+    onboarding = { ...onboarding, ...result };
+  }
   onMount(async () => {
     try { setupStatus = await api.setupStatus(); } catch { /* Bestaande login blijft beschikbaar. */ }
   });
@@ -533,6 +541,8 @@
       } catch {
         /* media-afscherming faalt → afbeeldingen leeg, rest werkt door */
       }
+      onboarding = null;
+      tourStep = 0;
       me = await api.me();
       onboarding = me.kind === "human" ? await api.onboarding().catch(() => null) : null;
       if (onboarding?.required) setLocale(onboarding.locale);
@@ -1736,6 +1746,7 @@
       <nav class="tb-nav" aria-label={$t("nav.view")}>
         <button
           class="nav-tab"
+          class:tour-target={showTour && tourStep === 0}
           class:active={!showRules && activeView === "board"}
           aria-pressed={!showRules && activeView === "board"}
           title={$t("nav.board")}
@@ -1773,6 +1784,7 @@
       <!-- Inbox is een paneel en geen view: bel-icoon met badge (BETON-453). -->
       <button
         class="icon-btn tb-inbox"
+        class:tour-target={showTour && tourStep === 2}
         class:active={hasOverlay(overlays, "inbox")}
         aria-pressed={hasOverlay(overlays, "inbox")}
         title="Inbox"
@@ -1836,7 +1848,7 @@
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      <button disabled={projectReadOnly} class="primary tb-new" onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
+      <button disabled={projectReadOnly} class="primary tb-new" class:tour-target={showTour && tourStep === 1 && !projectReadOnly} onclick={() => openNew()} aria-label={$t("nav.newTicket")} title={$t("nav.newTicket")}>
         <Plus size={16} /> <span class="tb-label">{$t("nav.newTicket")}</span>
       </button>
 
@@ -1880,6 +1892,18 @@
       {/if}
     </div>
   </header>
+
+  {#if showTour}
+    <OnboardingTour
+      bind:step={tourStep}
+      actions={{
+        board: () => setActiveView("board"),
+        ticket: projectReadOnly ? null : () => openNew(),
+        inbox: () => { refreshInbox(); openOverlay("inbox"); },
+      }}
+      onfinish={finishTour}
+    />
+  {/if}
 
   <!-- Eén cross-project resultaatregel, gedeeld door de zoekresultaten en de
        "Recent gewijzigd"-lijst in de "Alle projecten"-scope (BETON-225/BETON-7). -->
@@ -2382,6 +2406,7 @@
                   />
                 {/if}
                 <span class="ref">{item.ref}</span>
+                {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
                 {#if item.archived_at}
                   <span class="card-arch-badge" title={$uiText("ui.archived")}>
                     <Archive size={11} /> {$t("drawer.archived")}
@@ -2585,6 +2610,7 @@
 
   {#if hasOverlay(overlays, "chat") && me?.kind === "human"}
     <TriageChat
+      {me}
       project={current}
       projectName={currentName}
       onclose={() => closeOverlayNamed("chat")}
@@ -2768,6 +2794,12 @@
 {/if}
 
 <style>
+  .tour-target {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .tour-target:focus-visible { outline-offset: 5px; }
+
   .rule-list { max-width: 1280px; margin: 0 auto; padding: clamp(18px, 3vw, 44px) clamp(16px, 3vw, 36px); }
   .rule-toolbar, .rule-filters, .rule-line, .rule-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .rule-toolbar { justify-content: space-between; margin-bottom: 24px; }

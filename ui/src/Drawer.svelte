@@ -100,6 +100,7 @@
     optionAnswer,
     textAnswer,
     questionState,
+    displayedAnswer,
     canDismissTriageQuestion,
     matchedOptionIndex,
   } from "./lib/question.js";
@@ -137,6 +138,7 @@
   let projectReadOnly = $derived(Boolean(item?.project_archived_at));
   let activity = $state([]);
   let deliveryCorrection = $state(null);
+  let testRejection = $state(null);
 
   async function correctDeliveryLink() {
     const correction = deliveryCorrection;
@@ -301,8 +303,10 @@
     labelPickerOpen = false;
     labelQuery = "";
     relAddOpen = false;
+    relType = "relates_to";
     confirmRelation = null;
     deliveryCorrection = null;
+    testRejection = null;
     movePickerOpen = false;
     pendingOption = null;
     answerDrafts = {};
@@ -396,6 +400,28 @@
       busy = false;
     }
     return false;
+  }
+
+  async function rejectHumanTest(event) {
+    event.preventDefault();
+    const rejection = testRejection;
+    if (busy || projectReadOnly || !item?.human_test_pending || !rejection ||
+        rejection.handoffId !== item.human_test_handoff_id || !rejection.feedback.trim()) return;
+    const source = ref;
+    busy = true;
+    rejection.error = "";
+    try {
+      await api.rejectHumanTest(source, rejection.handoffId, rejection.feedback.trim());
+      if (ref === source) {
+        testRejection = null;
+        await load();
+      }
+      onchanged?.();
+    } catch (e) {
+      rejection.error = e.displayDetail || e.message;
+    } finally {
+      busy = false;
+    }
   }
 
   function startTitle() {
@@ -909,6 +935,7 @@
   // BETON-414: de relatie-invoer opent op verzoek i.p.v. permanent open te
   // staan, dus de focus moet mee — zelfde tick/focus-patroon als pickRelTarget.
   async function openRelAdd() {
+    if (item?.item_type === "plan") relType = "implemented_by";
     relAddOpen = true;
     await tick();
     relInput?.focus();
@@ -1447,7 +1474,16 @@
     activateTicketLink(ticket);
   }
 
-  let relationList = $derived(relationGroups(item, (type) => relationLabel(type, $locale)));
+  function localizedRelationLabel(type) {
+    if (type === "implemented_by") return $t("ticket.execution.implementedBy");
+    if (type === "implements") return $t("ticket.execution.implements");
+    return relationLabel(type, $locale);
+  }
+  let relationList = $derived(relationGroups(item, localizedRelationLabel));
+  let relationOptions = $derived([
+    ...(item?.item_type === "plan" ? ["implemented_by"] : ["implements"]),
+    ...RELATION_TYPES,
+  ].map(type => ({ value: type, label: localizedRelationLabel(type) })));
   let subtaskList = $derived(subtaskGroups(item));
   // Volgers-chips (BETON-245): ontdubbeld + gesorteerd (actief vóór gemute).
   let followerRow = $derived(followerAvatars(subscribers));
@@ -1851,6 +1887,7 @@
           <span class="col-dot" style:background={stateColor(states, item.state)}></span>
           {item.state}
         </Chip>{/if}
+        {#if item.item_type === "plan"}<Chip tone="neutral">{$t("ticket.typePlan")}</Chip>{/if}
         {#if item.archived_at}<span class="arch-badge">{$t("drawer.archived")}</span>{/if}
         {#if copyMdMsg}<span class="copy-md-msg" role="status">{copyMdMsg}</span>{/if}
         <div class="dw-actions">
@@ -2083,6 +2120,32 @@
                   onapprove={(state) => patch({ state })}
                 />
               {/key}
+            {/if}
+            {#if me?.kind === "human" && item.human_test_by === me.handle && item.assignee === me.handle
+              && item.human_test_pending && item.human_test_handoff_id && !projectReadOnly && !item.archived_at}
+              {#if testRejection?.handoffId === item.human_test_handoff_id}
+                <form class="rail-seg" onsubmit={rejectHumanTest}>
+                  <label>
+                    {$t("ticket.humanTestFeedback")}
+                    <textarea bind:value={testRejection.feedback} rows="3" maxlength="4000" required disabled={busy}></textarea>
+                  </label>
+                  {#if testRejection.error}<p role="alert">{testRejection.error}</p>{/if}
+                  <div class="btn-row">
+                    <button class="sm" type="button" disabled={busy} onclick={() => { testRejection = null; }}>
+                      {$t("drawer.cancel")}
+                    </button>
+                    <button class="sm primary" type="submit" disabled={busy || !testRejection.feedback.trim()}>
+                      {$t("ticket.humanTestReject")}
+                    </button>
+                  </div>
+                </form>
+              {:else}
+                <button class="sm" disabled={busy} onclick={() => {
+                  testRejection = { handoffId: item.human_test_handoff_id, feedback: "", error: "" };
+                }}>
+                  {$t("ticket.humanTestReject")}
+                </button>
+              {/if}
             {/if}
             <div class="rail-seg">
               <span class="rail-head">{$t("drawer.status")}</span>
@@ -2390,6 +2453,15 @@
               {/if}
             </div>
 
+            {#if item.item_type === "plan" && item.execution_status}
+              <div class="prop-row">
+                <div class="prop-line static">
+                  <span class="prop-label">{$t("ticket.executionStatus")}</span>
+                  <span class="prop-val">{$t(`ticket.execution.${item.execution_status}`)}</span>
+                </div>
+              </div>
+            {/if}
+
             <!-- BETON-248: relaties in de rail; de add-UI stapelt verticaal. -->
             <div class="prop-row">
               <div class="prop-line static">
@@ -2433,7 +2505,7 @@
                 <Select disabled={projectReadOnly}
                   ariaLabel={$uiText("ui.relationType")}
                   bind:value={relType}
-                  options={RELATION_TYPES.map((t) => ({ value: t, label: relationLabel(t, $locale) }))}
+                  options={relationOptions}
                 />
                 <div class="rel-box">
                   <input disabled={projectReadOnly}
@@ -3179,7 +3251,7 @@
                               {:else if qs.answerText}
                                 <!-- Markdown zoals een comment, anders blijft een geplakte
                                      afbeelding ruwe tekst (BETON-434). -->
-                                <div class="q-answer-text md" use:lightboxClicks={openLightbox}>{@html renderMarkdown(qs.answerText, knownHandles, projectKeys)}</div>
+                                <div class="q-answer-text md" use:lightboxClicks={openLightbox}>{@html renderMarkdown(displayedAnswer(c.body_md, qs.answerText), knownHandles, projectKeys)}</div>
                               {/if}
                               <div class="q-answer-meta">
                                 <span class="q-answered-by">

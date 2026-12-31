@@ -173,7 +173,11 @@ class StateUpdate(BaseModel):
     blocks_work: bool | None = None
 
 
+TicketType = Literal["task", "plan"]
+
+
 class ItemCreate(BaseModel):
+    item_type: TicketType = "task"
     human_test_by: str | None = Field(default=None, min_length=1)
     title: str = Field(min_length=1, max_length=300)
     description_md: str = Field(default="", max_length=60000)
@@ -215,6 +219,7 @@ class BatchItem(ItemCreate):
     key: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$")
     blocked_by: list[str] = Field(default_factory=list, max_length=50)
     relates_to: list[str] = Field(default_factory=list, max_length=50)
+    implemented_by: list[str] = Field(default_factory=list, max_length=50)
     prefer_after: list[OrderingTarget] = Field(default_factory=list, max_length=50)
 
 
@@ -291,7 +296,8 @@ class MilestoneUpdate(BaseModel):
 
 
 RelationType = Literal[
-    "blocks", "blocked_by", "duplicate_of", "duplicated_by", "relates_to", "prefer_before", "prefer_after"
+    "blocks", "blocked_by", "duplicate_of", "duplicated_by", "relates_to",
+    "prefer_before", "prefer_after", "implemented_by", "implements",
 ]
 
 

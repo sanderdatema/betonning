@@ -169,6 +169,8 @@
 !src/betonning/migrations/086_wiki_passages.sql
 !src/betonning/migrations/087_local_knowledge_schema.sql
 !src/betonning/migrations/088_coordination_only.sql
+!src/betonning/migrations/089_plan_tickets.sql
+!src/betonning/migrations/090_onboarding_tour.sql
 !src/betonning/models.py
 !src/betonning/outbound.py
 !src/betonning/outbound_messages.json
@@ -292,6 +294,7 @@
 !ui/src/NewItem.svelte
 !ui/src/NewProject.svelte
 !ui/src/Onboarding.svelte
+!ui/src/OnboardingTour.svelte
 !ui/src/Overview.svelte
 !ui/src/PickerSuggestions.svelte
 !ui/src/ProjectSettings.svelte

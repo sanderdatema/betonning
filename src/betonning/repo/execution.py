@@ -106,7 +106,7 @@ def revision(conn, item, *, rules=None) -> str:
     # Ordering advice can change while a worker is preparing or running a task.
     content['relations'] = [tuple(r) for r in conn.execute(
         "SELECT item_id,related_item_id,type FROM relations "
-        "WHERE (item_id=? OR related_item_id=?) AND type!='prefer_before' ORDER BY id",
+        "WHERE (item_id=? OR related_item_id=?) AND type NOT IN ('prefer_before','implemented_by') ORDER BY id",
         (item['id'], item['id']))]
     content['attachments'] = [r['sha256'] for r in conn.execute(
         'SELECT sha256 FROM attachments WHERE item_id=? ORDER BY id', (item['id'],))]

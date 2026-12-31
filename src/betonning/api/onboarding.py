@@ -13,7 +13,7 @@ router = APIRouter(tags=['onboarding'])
 @router.get('/onboarding')
 def status(response: Response, conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(current_human)) -> dict:
     response.headers['Cache-Control'] = 'no-store'
-    return onboarding.get(conn, user['id'])
+    return {**onboarding.get(conn, user['id']), 'tour_completed': onboarding.tour_completed(conn, user['id'])}
 
 
 @router.post('/onboarding/project', status_code=201)
@@ -39,3 +39,12 @@ def complete(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Dep
             raise HTTPException(409, 'Maak eerst een project aan')
         onboarding.complete(conn, user['id'])
         return onboarding.get(conn, user['id'])
+
+
+@router.post('/onboarding/tour/complete')
+def complete_tour(conn: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(current_human)) -> dict:
+    with db.transaction(conn):
+        if onboarding.get(conn, user['id'])['required']:
+            raise HTTPException(409, 'Onboarding is nog niet afgerond')
+        onboarding.complete_tour(conn, user['id'])
+    return {'tour_completed': True}

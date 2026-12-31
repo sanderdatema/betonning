@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { needsTypedConfirm, typedCountValid, summarizePreview } from "./triageChat.js";
+import { needsTypedConfirm, typedCountValid, summarizePreview, testRejectionCommand } from "./triageChat.js";
 
 describe("needsTypedConfirm", () => {
   it("false zonder voorstel", () => {
@@ -45,5 +45,20 @@ describe("summarizePreview", () => {
     const s = summarizePreview({ verb: "create_item", refs: [], count: 1, detail: "Nieuw" });
     expect(s.shown).toEqual([]);
     expect(s.detail).toBe("Nieuw");
+  });
+});
+
+
+describe("testRejectionCommand", () => {
+  it("parses an exact command with a ticket and optional multiline feedback", () => {
+    expect(testRejectionCommand("/reject demo-12 A check failed.\nSee the notes.")).toEqual({
+      ref: "DEMO-12", feedback: "A check failed.\nSee the notes.",
+    });
+    expect(testRejectionCommand("/reject DEMO-12")).toEqual({ ref: "DEMO-12", feedback: null });
+  });
+
+  it("keeps invalid commands separate from ordinary chat messages", () => {
+    expect(testRejectionCommand("/reject DEMO")).toEqual({ ref: null, feedback: null });
+    expect(testRejectionCommand("Could we reject DEMO-12?")).toBeNull();
   });
 });

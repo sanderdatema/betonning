@@ -449,6 +449,7 @@ export function duplicateDraft(item, locale = "nl") {
   return {
     title: `${i.title ?? ""} (${locale === "en" ? "copy" : "kopie"})`,
     description: i.description_md || "",
+    ...(i.item_type === "plan" ? { itemType: "plan" } : {}),
     labels: [...(i.labels || [])],
     workload: i.workload || "",
     milestone: i.milestone || "",
