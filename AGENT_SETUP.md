@@ -62,6 +62,32 @@ lists and nulls. On `unchanged`, keep the sections you already have. Always
 read the returned freshness metadata. If access is denied or the ticket is no
 longer available, discard the saved context. Revisions never confer access.
 
+Use `start_work(ref, expected_revision)` after reviewing the context and its
+stop conditions. The server checks both again before moving the ticket and
+returns the saved status and the post-start `work_context` delta. Apply that
+delta before using its revision. When the work is delivered, pass the last
+reviewed revision as `expected_revision` to `complete_work`. It rechecks
+context and stop conditions, then records the result note, files, checks and
+state transition in one transaction. Verify the returned current item,
+saved comment, completion and any current human test handoff. Reuse the same
+idempotency key after a transport failure. On a replay the completion is
+historical and the item reflects its current state.
+
+For a standard fixture with an existing ticket, a plan and no later updates,
+the separate workflow uses seven ticket calls: `load_memory`, `get_item`,
+`get_plan`, `set_state`, `comment_item`, `set_state` and `get_item`.
+The combined workflow uses three: `get_work_context`, `start_work` and
+`complete_work`. The first replaces the separate context reads and the last
+combines the note, state change and readback. This count excludes discovering
+tools or guides, creating the fixture and recording any later delivery.
+
+Read separately after using fallback actions, when a conflict or new information
+appears, when a required confirmation is missing, or when an applicable external
+instruction requires it. Workspace instructions such as `AGENTS.md`, locally
+installed skills and webhook receiver prompts can still explicitly require the
+separate calls or final readback. Follow those instructions until their maintainer
+changes them. Discard cached context on denied access.
+
 For callers using `get_item`, use inline `plan_md` only when `plan_complete`
 is true and `plan_content_revision` matches the ticket’s
 `content_revision`; otherwise fetch `get_plan`. If revisions differ, reread the
@@ -142,8 +168,9 @@ the human's `@handle`; without a mention the question targets the current assign
 Use `human_test_by` sparingly. Set it to the tester’s handle only for an
 explicit checkpoint or a judgment the agent cannot make. Leave it unset for
 routine fixes and changes the agent can verify. Read it again on resuming work.
-For a marked ticket, call `update_item` with `state="done"` and concrete steps
-and the expected result in `handover_md`. The server assigns the open ticket
+For a marked ticket, use `complete_work` with concrete steps and the expected
+result in `handover_md`. With separate actions, use `update_item` with
+`state="done"` and the same test instructions. The server assigns the open ticket
 to the tester. When `human_test_pending` is true, stop the current sequence.
 Continue the sequence after the tester approves completion. If the tester
 chooses **Reject and return**, read the feedback and current work context before
@@ -168,7 +195,7 @@ Optionally report an estimated `progress_percent` from 0 to 100 using `update_it
 (or `PATCH /api/v1/items/{ref}`). Omit it to leave it unchanged; use `null` to clear
 it. The board displays a subtle line on the card.
 
-Set the ticket to `in-progress` before starting authorized substantive work.
+Use `start_work` to move the ticket to a started state before authorized substantive work.
 Before ending a turn, reconcile its status: use `done` only after the agreed work
 and required delivery are complete; return unfinished, inactive work to `todo`
 with a short blocker or next step and any dependency. When waiting for a human,

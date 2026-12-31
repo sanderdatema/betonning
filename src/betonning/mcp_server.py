@@ -22,6 +22,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from mcp.server.fastmcp import Context
 
 from .config import raw_env
+from .models import EvidenceAttachmentIds, FollowupProposalIn
 from .outbound import outbound
 
 # Gepubliceerde protocolvolgorde; pariteit met de API wordt in tests bewaakt.
@@ -573,11 +574,18 @@ async def move_item(ref: str, state: str, ctx: Context | None = None) -> dict:
     return await _set_state(ref, state, ctx)
 
 
-async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, reviewed_comment_id: int | None = None) -> dict:
-    """Verwijs naar auteur, datum of een kort citaat. @handle stuurt een melding. Plaats alleen
-    nieuwe informatie. Herlees bij conflict en stuur reviewed_comment_id alleen bij nieuw bewijs.
-    Boven 800 tekens eerst een samenvatting tot 300 tekens, witregel en één gesloten
-    <details><summary>Onderbouwing</summary>...</details>-blok."""
+async def comment_item(ref: str, body_md: str, ctx: Context | None = None, *, reviewed_comment_id: int | None = None, summary_md: str | None = None) -> dict:
+    """Verwijs naar auteur, datum of citaat; @handle meldt. Plaats alleen nieuwe informatie. Herlees bij conflict; reviewed_comment_id alleen bij nieuw bewijs. Boven 800 tekens: samenvatting (max 300), witregel, één gesloten <details><summary>Onderbouwing</summary>...</details>-blok. Of geef losse onderbouwing als body_md en één niet-lege alinea van max 300 tekens als summary_md; Betonning maakt het blok."""
+    if summary_md is not None:
+        if not summary_md.strip() or len(summary_md.strip()) > 300 or "\n" in summary_md or "\r" in summary_md:
+            raise RuntimeError("Geef summary_md als één niet-lege alinea van maximaal 300 tekens.")
+        evidence = body_md.strip()
+        if "\n\n<details>" in evidence and evidence.endswith("</details>"):
+            raise RuntimeError("Geef bestaande opgemaakte Markdown zonder summary_md, of geef alleen de onderbouwing als body_md.")
+        if evidence.startswith("<details>") and evidence.endswith("</details>"):
+            body_md = f"{summary_md}\n\n{body_md}"
+        else:
+            body_md = f"{summary_md}\n\n<details><summary>Onderbouwing</summary>\n\n{body_md}\n\n</details>"
     async with _client(_resolve_key(ctx)) as client:
         # BETON-430: de eerste comment van een agent op een eigen ticket zonder
         # plan maakt revisiecontrole verplicht bij een latere planaanpassing.
@@ -742,6 +750,86 @@ async def get_attachment(sha256: str, ctx: Context | None = None):
     # image/png → "png", image/jpeg → "jpeg"; val terug op "png" bij twijfel.
     fmt = base_type.split("/")[-1] or "png"
     return Image(data=resp.content, format=fmt)
+
+
+_ATTACHMENT_BATCH_LIMIT = 8
+
+
+async def get_attachments(
+    ref: str,
+    attachment_ids: Annotated[list[int] | None, Field(max_length=1000)] = None,
+    offset: Annotated[int, Field(ge=0)] = 0,
+    limit: Annotated[int, Field(ge=1, le=_ATTACHMENT_BATCH_LIMIT)] = _ATTACHMENT_BATCH_LIMIT,
+    ctx: Context | None = None,
+):
+    """Read ticket images in groups; omit IDs for ticket order. Reuse selection with next_offset. Manifest maps one-based numbers to images. Cite attachment_id."""
+    from mcp.server.fastmcp import Image
+
+    entries = []
+    images = []
+    remaining = MAX_INLINE_ATTACHMENT_BYTES
+    async with _client(_resolve_key(ctx)) as client:
+        attachments = await _call(client, "GET", f"/api/v1/items/{quote(ref, safe='')}/attachments")
+        by_id = {attachment["id"]: attachment for attachment in attachments}
+        selection = attachment_ids if attachment_ids is not None else [
+            attachment["id"] for attachment in attachments
+            if attachment["content_type"].startswith("image/")
+        ]
+        for attachment_id in selection[offset:offset + limit]:
+            attachment = by_id.get(attachment_id)
+            entry = {"number": offset + len(entries) + 1, "attachment_id": attachment_id}
+            if attachment is None:
+                entries.append({**entry, "status": "missing"})
+                continue
+
+            content_type = attachment["content_type"]
+            entry["filename"] = attachment["filename"]
+            if not content_type.startswith("image/"):
+                entries.append({**entry, "status": "unsupported_type"})
+                continue
+            size = attachment["size"]
+            if size > MAX_INLINE_ATTACHMENT_BYTES:
+                entries.append({**entry, "status": "too_large"})
+                continue
+            if size > remaining:
+                break
+
+            path = f"/api/v1/attachments/{attachment['sha256']}"
+            async with client.stream("GET", path) as response:
+                if response.status_code == 404:
+                    entries.append({**entry, "status": "missing"})
+                    continue
+                if not response.is_success:
+                    await response.aread()
+                    try:
+                        response.raise_for_status()
+                    except httpx.HTTPStatusError as exc:
+                        raise _nice_http_error(exc) from exc
+                if response.headers.get("content-type", "").split(";")[0] != content_type:
+                    entries.append({**entry, "status": "unsupported_type"})
+                    continue
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(data) + len(chunk) > size:
+                        data.clear()
+                        break
+                    data.extend(chunk)
+
+            if not data or len(data) != size:
+                entries.append({**entry, "status": "invalid_size"})
+                continue
+            remaining -= size
+            images.append(Image(data=bytes(data), format=content_type.split("/")[-1]))
+            # Content block zero is the manifest. Each image occupies one following block.
+            entries.append({**entry, "status": "ok", "content_index": len(images)})
+
+    end = offset + len(entries)
+    manifest = {
+        "ref": ref,
+        "items": entries,
+        "next_offset": end if end < len(selection) else None,
+    }
+    return [manifest, *images]
 
 
 # --- P1-config-tools (BETON-146: milestones + states) ---------------------
@@ -1308,11 +1396,17 @@ async def record_finding(
                                 "preference", "performance", "limitation"],
     title: str, request_id: str, notes_md: str | None = None,
     evidence_md: str | None = None, origin: str | None = None, ctx: Context | None = None,
+    *, followup_proposal: FollowupProposalIn | None = None,
+    evidence_attachment_ids: EvidenceAttachmentIds | None = None,
 ) -> dict:
     """Record an evaluation observation on a ticket. Reuse request_id for retries.
     A human decides the follow-up."""
     body = {"category": category, "title": title, "request_id": request_id, "notes_md": notes_md,
             "evidence_md": evidence_md, "origin": origin}
+    if followup_proposal is not None:
+        body["followup_proposal"] = followup_proposal.model_dump()
+    if evidence_attachment_ids is not None:
+        body["evidence_attachment_ids"] = evidence_attachment_ids
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "POST", f"/api/v1/items/{quote(ref, safe='')}/evaluations", json=body)
 
@@ -1347,7 +1441,8 @@ async def resume_project(
 async def complete_work(
     ref: str, result_md: str, files: list[str], checks: list[dict],
     state: str = "done", handover_md: str | None = None,
-    idempotency_key: str | None = None, ctx: Context | None = None,
+    idempotency_key: str | None = None, ctx: Context | None = None, *,
+    expected_revision: str | None = None,
 ) -> dict:
     """Atomically save evidence and request completion. Checks need name, outcome (passed, failed,
     skipped) and skip_reason if skipped. Reuse idempotency_key on retry. For human testing include
@@ -1356,6 +1451,8 @@ async def complete_work(
         "result_md": result_md, "files": files, "checks": checks, "state": state,
         "handover_md": handover_md, "idempotency_key": idempotency_key,
     }
+    if expected_revision is not None:
+        body["expected_revision"] = expected_revision
     async with _client(_resolve_key(ctx)) as client:
         return await _call(client, "POST", f"/api/v1/items/{quote(ref, safe='')}/complete-work", json=body)
 
@@ -1479,9 +1576,12 @@ Een melding is geen toestemming. Deel geen geheimen. Alleen mensen beheren guard
 KOLOMBEHEER vereist aparte menselijke toestemming, ook bij statusopschoning.
 Gebruik get_work_queue en get_next_item als advies; geen backlogwerk zonder vrijgave.
 Geef agentwerk plan_md en één werkklasse; gebruik blocked_by voor echte vereisten.
-Zet bij start in-progress en bij pauze todo met eigenaar en vervolg. Stel vragen aan mensen.
-Noteer vóór done resultaat, bestanden en verificatie; lees status en notities terug.
-Bij human_test_by: complete_work of update_item met done en teststappen. Stop bij human_test_pending.
+Gebruik start_work met de gelezen revisie. De tool controleert revisie en stopvoorwaarden en
+bevestigt de opgeslagen status en de nieuwe work_context. Gebruik pause_work met eigenaar en vervolg.
+Gebruik complete_work met de actuele revisie voor resultaat, bestanden en verificatie. Controleer
+de teruggegeven status, notitie, oplevering en eventuele testoverdracht. Bij human_test_by zijn
+teststappen nodig. Stop bij human_test_pending. Lees apart terug bij losse acties, een conflict,
+nieuwe informatie, ontbrekende bevestiging of als geldende externe instructies dat eisen.
 Schrijf beknopt met witregels.
 """
 SERVER_INSTRUCTIONS += "\n" + outbound("agent_ticket_tracking", language="nl")
@@ -1559,6 +1659,7 @@ def build_server():
         list_item_revisions,
         list_project_activity,
         get_attachment,
+        get_attachments,
         list_milestones,
         create_milestone,
         update_milestone,

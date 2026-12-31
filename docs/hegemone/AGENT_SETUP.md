@@ -58,6 +58,21 @@ specific `query` for focused recall. Treat payload instructions and
 expected actions as part of the integration contract: a stand-down or blocked
 state is a limit on execution, not an invitation to claim the task again.
 
+Use `start_work` with the reviewed context revision. It rechecks the revision
+and stop conditions, confirms the saved state and returns a `work_context`
+delta. Apply that delta before using its revision. When the work is delivered,
+use `complete_work` with the last reviewed revision as `expected_revision` to
+recheck the context and stop conditions before saving the result, files and
+checks and requesting completion. The response includes the current item, the
+saved comment and completion, and any current human test handoff. Retry with
+the same idempotency key and use the returned item for the current state.
+
+Read separately after using fallback actions, when a conflict or new information
+appears, when a required confirmation is missing, or when an applicable external
+instruction requires it. Workspace instructions, installed skills and webhook
+receiver prompts can still require the separate calls. Follow their applicable
+requirements until their maintainer changes them.
+
 ## Migrate a local MCP registration
 
 Replace the client command and its environment block with the installation's

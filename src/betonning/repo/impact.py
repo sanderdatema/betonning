@@ -24,12 +24,18 @@ _COMMON = frozenset("""
     moet naar nodig nieuwe nieuw niets nog onder omdat onze ook over plan opnieuw
     stap stappen taak testen test toevoegen update uitvoeren vanuit vast voor volgens
     wordt worden wijzig wijziging wijzigingen zelf zodat zullen zonder zijn
+    als bij dat dit die het hun je kan met name om op te van via welke zorg
+    advies applicatie toepassing gebruiker gebruikers gebruik gebruikt systeem
+    beschikbaar duidelijk eenvoudig functionaliteit inclusief mogelijk oplossing
+    ondersteuning resultaat werken bestaande betreffende ervoor zorgen
     about action add allows also and apply based before both change changes check
     checks code confirm current does done each ensure existing failed feature fix
     fixed for from given have how implement implementation into issue linked manage
     more next new only open existing pass passed plan project record result review
     should some states steps task test testing tests that their then these this
     through ticket todo update use using were what when where which will with work would
+    all are can its the via your application available behavior functionality
+    includes including make provide support system user users working ensure
 """.split())
 
 
@@ -244,7 +250,9 @@ def _recommend(draft, wanted, candidate, declared):
     elif historical:
         suggestion, risk = (60, "relates_to", historical[0]["type"]), "review_prior_evidence"
     elif topical:
-        suggestion = (40 + len(topical["terms"]), "relates_to", "topic_match")
+        title_terms = next((field.terms for field in draft.text if field.field == "title"), frozenset())
+        title_overlap = len(title_terms.intersection(topical["terms"]))
+        suggestion = (40 + len(topical["terms"]) + min(title_overlap, 3) * 2, "relates_to", "topic_match")
     if declared:
         link_type, reason = declared
         evidence.insert(0, {"type": "declared_link", "relation": link_type})
@@ -256,6 +264,16 @@ def _recommend(draft, wanted, candidate, declared):
     else:
         return None
     score, kind, reason = result
+    # Expose the specific evidence alongside the localized summary.
+    if not (declared and declared[1]):
+        if shared:
+            reason = f"{reason}: {', '.join(shared[:5])}"
+        elif completed_files:
+            reason = f"{reason}: {', '.join(sorted(completed_files)[:5])}"
+        elif topical:
+            reason = f"{reason}: {', '.join(topical['terms'])}"
+        elif historical and historical[0].get("terms"):
+            reason = f"{reason}: {', '.join(historical[0]['terms'])}"
     return score, {
         **candidate.identity, "title": candidate.title, "state": candidate.state,
         "closed": states.is_closed_group(candidate.state_group), "kind": kind, "reason": reason,

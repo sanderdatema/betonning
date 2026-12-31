@@ -11,7 +11,7 @@ from .. import db
 from ..deps import current_user, get_db, require_item
 from ..models import CommentCreate, ItemUpdate
 from ..outbound import outbound
-from ..repo import comments, completion, evaluation, items, states
+from ..repo import comments, completion, evaluation, events, item_reads, items, states, work_context
 from .items import (
     _require_task_mutation,
     apply_comment,
@@ -48,11 +48,30 @@ class CompleteWorkIn(BaseModel):
     checks: list[CompletionCheck] = Field(min_length=1, max_length=30)
     handover_md: str | None = Field(default=None, min_length=1, max_length=300)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    expected_revision: str | None = Field(default=None, min_length=1, max_length=512)
 
     @field_validator("handover_md", mode="before")
     @classmethod
     def validate_handover(cls, value):
         return ItemUpdate.validate_handover(value)
+
+
+def _saved_response(conn, item_id, current, result, *, replayed):
+    stored_note = comments.get(conn, result["comment_id"]) if result["comment_id"] else None
+    handoff = events.latest_test_handoff(conn, item_id) if current["human_test_pending"] else None
+    current["last_event_id"] = item_reads.last_event_id(conn, item_id)
+    if handoff is not None:
+        current["human_test_handoff_id"] = handoff["id"]
+    return {
+        "item": current,
+        "comment": comments.serialize(conn, stored_note) if stored_note is not None else None,
+        "completion": completion.serialize(result),
+        "human_test_handoff": (
+            {"id": handoff["id"], "tester": current["human_test_by"], "handover_md": handoff["handover_md"]}
+            if handoff is not None else None
+        ),
+        "replayed": replayed,
+    }
 
 
 @router.post("/items/{ref}/complete-work")
@@ -63,7 +82,7 @@ def complete_work(
     user: sqlite3.Row = Depends(current_user),
 ) -> dict:
     request_json = json.dumps(
-        body.model_dump(exclude={"idempotency_key"}), ensure_ascii=False, sort_keys=True,
+        body.model_dump(exclude={"idempotency_key", "expected_revision"}), ensure_ascii=False, sort_keys=True,
     )
     with db.transaction(conn):
         item = require_item(conn, ref)
@@ -86,12 +105,14 @@ def complete_work(
             ):
                 previous = latest
         if previous is not None:
-            stored_note = comments.get(conn, previous["comment_id"]) if previous["comment_id"] else None
-            return {
-                "item": current,
-                "comment": comments.serialize(conn, stored_note) if stored_note is not None else None,
-                "completion": completion.serialize(previous),
-            }
+            return _saved_response(conn, item["id"], current, previous, replayed=True)
+
+        if body.expected_revision is not None:
+            snapshot = work_context.snapshot(conn, item, user)
+            if snapshot["revision"] != body.expected_revision:
+                raise HTTPException(409, outbound("work.context_changed"))
+            if snapshot["context"]["stop_conditions"]:
+                raise HTTPException(409, detail={"stop_conditions": snapshot["context"]["stop_conditions"]})
 
         destination = states.get_by_name(conn, item["project_id"], body.state)
         if destination is None or destination["grp"] != "completed":
@@ -113,4 +134,4 @@ def complete_work(
             idempotency_key=body.idempotency_key, request_json=request_json,
             effective_state=saved["state"], human_test_pending=saved["human_test_pending"],
         )
-        return {"item": saved, "comment": note, "completion": completion.serialize(result)}
+        return _saved_response(conn, item["id"], saved, result, replayed=False)

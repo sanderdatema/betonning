@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import db
 from ..deps import current_human, current_user, get_db
+from ..models import EvidenceAttachmentIds, FollowupProposalIn, TicketRef
 from ..outbound import outbound
 from ..repo import evaluation
 
@@ -24,6 +25,8 @@ class FindingIn(BaseModel):
     evidence_md: str | None = Field(default=None, min_length=1, max_length=6000)
     origin: str | None = Field(default=None, min_length=1, max_length=300)
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    followup_proposal: FollowupProposalIn | None = None
+    evidence_attachment_ids: EvidenceAttachmentIds = Field(default_factory=list)
 
 
 class DecisionIn(BaseModel):
@@ -31,11 +34,11 @@ class DecisionIn(BaseModel):
 
     decision: Decision
     reason: str = Field(min_length=1, max_length=1200)
-    followup_ref: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9]{1,20}-[0-9]{1,18}$")
+    followup_ref: TicketRef | None = None
 
     @model_validator(mode="after")
     def validate_followup(self):
-        if (self.decision == "linked") != (self.followup_ref is not None):
+        if self.decision != "linked" and self.followup_ref is not None:
             raise ValueError("Provide a follow-up ticket reference for a linked decision only.")
         return self
 
@@ -51,6 +54,8 @@ _ERROR_STATUS = {
     "missing_backlog": 409,
     "request_reuse": 409,
     "invalid_target": 422,
+    "invalid_evidence": 422,
+    "proposal_requires_link": 422,
 }
 
 

@@ -140,7 +140,18 @@ class SessionUpdatesMCP(FastMCP):
             schema = tool.inputSchema
             properties = {}
             for name, parameter in schema.get("properties", {}).items():
-                properties[name] = {k: v for k, v in parameter.items() if k != "title"}
+                field = {k: v for k, v in parameter.items() if k != "title"}
+                # A JSON Schema type array expresses the same nullable scalar
+                # without repeating two schemas for every optional argument.
+                options = field.get("anyOf", [])
+                if len(options) == 2 and all(
+                    set(option) == {"type"} and isinstance(option["type"], str)
+                    for option in options
+                ):
+                    field["type"] = [option["type"] for option in field.pop("anyOf")]
+                if field.get("default") is None:
+                    field.pop("default", None)
+                properties[name] = field
             tool.inputSchema = {k: v for k, v in schema.items() if k != "title"}
             tool.inputSchema["properties"] = properties
         return tools
