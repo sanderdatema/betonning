@@ -6,7 +6,7 @@ import sqlite3
 
 from . import items as items_repo
 from . import states as states_repo
-from . import project_template, model_classes
+from . import access, model_classes, project_template
 
 # Default state-set voor een nieuw project
 # (naam, groep, kleur, is_default, closed, blocks_work).
@@ -189,6 +189,7 @@ def create(
         (key, name, description),
     )
     project_id = cur.lastrowid
+    access.set_type_access(conn, project_id, "hermes", "none")
     if with_default_states:
         for order, state in enumerate(project_template.get(conn)):
             conn.execute(
