@@ -723,6 +723,7 @@ def create(
         "plan_md": plan_md,
         "human_test_by_id": human_test_by_id,
         "coordination_only": int(coordination_only),
+        "comment_limit": 20,
     }
     if item_type != "task":
         fields["ticket_type"] = item_type

@@ -109,7 +109,7 @@ def test_completion_applies_comment_limit_after_creating_the_test_handoff(
 ):
     _, agent = worker
     path = create_ticket(client, auth, project, human_test_by="person")
-    for index in range(9):
+    for index in range(19):
         comment = client.post(f"{path}/comments", headers=auth, json={"body_md": f"Work note {index}"})
         assert comment.status_code == 201
 
