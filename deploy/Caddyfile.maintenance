@@ -1,0 +1,33 @@
+# Import inside the existing site block, replacing its Betonning reverse_proxy.
+# BETONNING_UPSTREAM is the existing application's host:port.
+(betonning_with_maintenance) {
+	route {
+		reverse_proxy {$BETONNING_UPSTREAM} {
+			method GET
+			rewrite /health
+			header_up -Authorization
+			header_up -Cookie
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 3s
+			}
+			@ready status 200
+			handle_response @ready {
+				reverse_proxy {$BETONNING_UPSTREAM}
+			}
+			handle_response {
+				header Retry-After 30
+				header Cache-Control no-store
+				respond "Betonning is temporarily unavailable. Please try again later." 503
+			}
+		}
+	}
+	handle_errors {
+		@unavailable expression `{err.status_code} == 502 || {err.status_code} == 503 || {err.status_code} == 504`
+		handle @unavailable {
+			header Retry-After 30
+			header Cache-Control no-store
+			respond "Betonning is temporarily unavailable. Please try again later." 503
+		}
+	}
+}

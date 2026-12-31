@@ -221,3 +221,42 @@ summaries and accepts reports at `/api/v1/feedback/peer`. The credential applies
 only to this endpoint. Source links and project identifiers stay local. The
 receiver attributes reports to one relay identity and deduplicates per session.
 If the inbox is unavailable, retry the same report after connectivity returns.
+
+## Temporary unavailable response at a Caddy entrance
+
+`deploy/Caddyfile.maintenance` is an example site snippet for an existing Caddy
+reverse proxy. Integrate it into the existing site, retain that site's access
+controls, proxy headers and transport settings, and validate the complete Caddy
+configuration before a reload. Merge its `handle_errors` with any existing site
+error handler. Set `BETONNING_UPSTREAM` to the existing upstream. Do not expose a
+new listener or change the public URL. Keep a private rollback copy and use the
+proxy's normal configuration reload. This example does not change any deployment.
+
+For each incoming request, Caddy checks the upstream's existing `/health` endpoint.
+Only HTTP 200 permits the original request to proceed. An unreachable or unready
+upstream gets HTTP 503, `Retry-After: 30` and a short explanation, with no cached
+response. Once `/health` succeeds, the next request goes through automatically.
+Ordinary upstream responses, including their own errors, pass through. The check
+adds one upstream request and up to three seconds for a connection and three
+seconds for response headers; it tests this endpoint, not every dependency.
+
+The proxy does not replay a request. If the connection fails after the application
+received a write, a 503 cannot establish whether the write completed; inspect its
+result before deciding whether to repeat it. The Python MCP client tested with
+this configuration reports an HTTP 503 transport error on initialization, rather
+than displaying the response body as a tool message. Client behavior and automatic
+retries are not guaranteed. Existing streaming sessions may disconnect and need
+to reconnect.
+
+The response remains available during an application-process outage while Caddy,
+its connection to the client and the host running it remain available. It cannot
+cover an outage of that proxy host or its network path; if the proxy shares the
+application's host, a whole-host outage also takes down the response. A proxy on a
+separate host can cover loss of the application host as long as that proxy and its
+incoming route remain healthy.
+
+Run the focused local integration test with Caddy installed:
+
+```sh
+CADDY_BIN=/path/to/caddy uv run pytest -s tests/test_maintenance_proxy.py
+```
